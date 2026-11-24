@@ -1,0 +1,121 @@
+package app.luma.core.data.people
+
+import app.luma.core.database.model.FaceConstraintEntity
+import app.luma.core.database.model.FaceEntity
+import app.luma.core.model.FaceAssignment
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PeopleStrongAttachmentsTest {
+    @Test
+    fun aStrongAmbiguousFaceAttachesToTheSupportedPerson() {
+        val rows = hostFaces() + ambiguous(10, 4, 1f, 0f)
+        val result = PeopleStrongAttachments.attach(rows, emptyList())
+        assertEquals(1, result.attached)
+        val row = result.rows.first { it.id == 10L }
+        assertEquals(1L, row.personId)
+        assertEquals(10L, row.clusterId)
+        assertEquals(FaceAssignment.Suggested.ordinal, row.assignment)
+        assertFalse(row.ambiguous)
+    }
+
+    @Test
+    fun anAutomaticClusterHostAttachesByClusterKeyBeforePublication() {
+        // Before publication an automatic cluster has no person id; the face joins the cluster and
+        // publication maps it to the person. This is the production path for the 10k catalog.
+        val host =
+            (1L..3L).map { id ->
+                face(id, id, 1f, 0f).copy(
+                    personId = null,
+                    clusterId = 10L,
+                    assignment = FaceAssignment.Suggested.ordinal,
+                )
+            }
+        val result = PeopleStrongAttachments.attach(host + ambiguous(10, 4, 1f, 0f), emptyList())
+        assertEquals(1, result.attached)
+        val row = result.rows.first { it.id == 10L }
+        assertNull(row.personId)
+        assertEquals(10L, row.clusterId)
+        assertEquals(FaceAssignment.Suggested.ordinal, row.assignment)
+    }
+
+    @Test
+    fun aWeakFaceStaysAmbiguous() {
+        val rows = hostFaces() + ambiguous(10, 4, .60f, .80f)
+        val result = PeopleStrongAttachments.attach(rows, emptyList())
+        assertEquals(0, result.attached)
+        assertTrue(result.rows.first { it.id == 10L }.ambiguous)
+    }
+
+    @Test
+    fun aHostAlreadyOnThePhotoCannotTakeADuplicate() {
+        val rows = hostFaces() + ambiguous(10, 1, 1f, 0f)
+        val result = PeopleStrongAttachments.attach(rows, emptyList())
+        assertEquals(0, result.attached)
+        assertTrue(result.rows.first { it.id == 10L }.ambiguous)
+    }
+
+    @Test
+    fun aCannotLinkDecisionWins() {
+        val rows = hostFaces() + ambiguous(10, 4, 1f, 0f)
+        val cannot = listOf(FaceConstraintEntity(0, 10, 1, FaceConstraintEntity.CANNOT_LINK, 0))
+        val result = PeopleStrongAttachments.attach(rows, cannot)
+        assertEquals(0, result.attached)
+        assertNull(result.rows.first { it.id == 10L }.personId)
+    }
+
+    @Test
+    fun twoFacesFromOnePhotoCannotBothJoinTheSameHost() {
+        val rows =
+            hostFaces() +
+                ambiguous(10, 4, 1f, 0f) +
+                ambiguous(11, 4, 1f, 0f)
+        val result = PeopleStrongAttachments.attach(rows, emptyList())
+        assertEquals(1, result.attached)
+        assertEquals(1, result.rows.count { it.personId == 1L && it.id in 10L..11L })
+    }
+
+    private fun hostFaces(): List<FaceEntity> =
+        (1L..3L).map { id ->
+            face(id, id, 1f, 0f).copy(
+                personId = 1L,
+                clusterId = 10L,
+                assignment = FaceAssignment.Suggested.ordinal,
+            )
+        }
+
+    private fun ambiguous(id: Long, media: Long, x: Float, y: Float): FaceEntity =
+        face(id, media, x, y).copy(
+            personId = null,
+            clusterId = null,
+            assignment = FaceAssignment.None.ordinal,
+            ambiguous = true,
+        )
+
+    private fun face(id: Long, media: Long, x: Float, y: Float): FaceEntity =
+        FaceEntity(
+            id = id,
+            mediaId = media,
+            boxLeft = .1f,
+            boxTop = .1f,
+            boxRight = .3f,
+            boxBottom = .3f,
+            quality = .95f,
+            sizePx = 120,
+            frontal = true,
+            sharp = true,
+            occluded = false,
+            personId = null,
+            clusterId = null,
+            assignment = FaceAssignment.None.ordinal,
+            ambiguous = false,
+            sortKey = media,
+            embedding = byteArrayOf((x * 127).toInt().toByte(), (y * 127).toInt().toByte(), 0),
+            createdAtMillis = 0,
+            embeddingProducer = "test.strong",
+            embeddingRevision = 0,
+        )
+}

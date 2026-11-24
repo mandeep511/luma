@@ -91,14 +91,17 @@ internal object PeopleRegrouper {
                 checkpoint = checkpoint,
             )
         val refined = PeopleEvidenceRefiner.refine(batch.rows, constraints, checkpoint = checkpoint)
+        // The main plan is bounded at 8M comparisons. A targeted second pass recovers observations
+        // that still have overwhelming evidence when the main pass stops at its cap.
+        val strong = PeopleStrongAttachments.attach(refined.rows, constraints, checkpoint = checkpoint)
         val owners = LinkedHashMap<Long, Long>()
-        for (row in refined.rows) {
+        for (row in strong.rows) {
             if (row.assignment >= 2 && row.personId != null && row.clusterId != null) {
                 owners[row.clusterId!!] = row.personId!!
             }
         }
         return Plan(
-            refined.rows,
+            strong.rows,
             owners,
             "comparable=${batch.comparableFaces} clusters=${batch.clusters} " +
                 "separated=${batch.separated} protected=${batch.protectedPeople} " +
@@ -106,7 +109,8 @@ internal object PeopleRegrouper {
                 "fragments=${batch.fragmentsMerged} attachments=${batch.singletonsAttached} " +
                 "ms=${batch.elapsedMillis} dismantled=${refined.dismantled} " +
                 "review=${refined.review} reattached=${refined.attached} " +
-                "comparisons=${refined.comparisons} capped=${refined.capped}",
+                "strong=${strong.attached} strongCapped=${strong.capped} " +
+                    "comparisons=${refined.comparisons} capped=${refined.capped}",
         )
     }
 
