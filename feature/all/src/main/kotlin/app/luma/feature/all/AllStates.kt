@@ -1,6 +1,7 @@
 package app.luma.feature.all
 
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,22 +9,21 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.luma.core.model.MediaAccessLevel
-import app.luma.core.model.TimelineDay
-import app.luma.core.model.TimelineLayout
 import app.luma.designsystem.component.LumaButton
 import app.luma.designsystem.component.LumaButtonStyle
 import app.luma.designsystem.component.LumaIconButton
@@ -36,10 +36,11 @@ import app.luma.designsystem.component.LumaSkeletonGrid
 import app.luma.designsystem.component.LumaStateKind
 import app.luma.designsystem.component.LumaStatePanel
 import app.luma.designsystem.component.lumaHeaderLight
+import app.luma.designsystem.foundation.LumaText
+import app.luma.designsystem.foundation.lumaClickable
 import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.theme.LumaTheme
 import java.text.NumberFormat
-import kotlinx.coroutines.flow.collectLatest
 
 /**
  * Title block (mock 01): serif "All", the accessible-library count and View options. The count is
@@ -140,40 +141,101 @@ internal fun EmptyPanel(limited: Boolean, onChooseMore: () -> Unit) {
 }
 
 /**
- * Sticky-ish month landmark: once the day headers scroll away, a small "Aug 2026" pill rides at the
- * top while the grid moves and fades after it settles. Text changes at month granularity (a derived
- * state), opacity is a layer property, so scrolling recomposes nothing here.
+ * The date locator that appears when the real day header has scrolled away. It stays while the
+ * header is gone (the date is the one fact a timeline must never make the user guess), says the
+ * full day, and opens the date picker. It is the compact form of the header, not a second one:
+ * hidden while the header itself is on screen, and at the very top.
+ *
+ * [shown] and [text] are coarse values: the caller derives them at day granularity, so scrolling
+ * does not recompose this pill per item. Only opacity and a 4dp focus lift animate.
  */
 @Composable
-internal fun FloatingMonth(
-    grid: LazyGridState,
-    layout: TimelineLayout,
-    labels: DateLabels,
+internal fun FloatingDatePill(
+    text: () -> String,
+    shown: () -> Boolean,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val alpha = remember { Animatable(0f) }
     val motion = LumaTheme.motion
-    LaunchedEffect(grid, motion) {
-        snapshotFlow { grid.isScrollInProgress && grid.firstVisibleItemIndex > 1 }
-            .collectLatest { show ->
-                if (show) alpha.animateTo(1f, motion.datePillIn)
-                else {
-                    kotlinx.coroutines.delay(600)
-                    alpha.animateTo(0f, motion.datePillOut)
-                }
+    val colors = LumaTheme.colors
+    val show = shown()
+    val appear by
+        animateFloatAsState(
+            targetValue = if (show) 1f else 0f,
+            animationSpec = motion.arrive,
+            label = "datePill",
+        )
+    Row(
+        modifier
+            .graphicsLayer {
+                alpha = appear
+                if (!motion.reduced) translationY = (1f - appear) * -4.dp.toPx()
             }
+            .background(colors.accentContainer, LumaTheme.shapes.pill)
+            .then(
+                if (show)
+                    Modifier.lumaClickable(
+                        shape = LumaTheme.shapes.pill,
+                        onClickLabel = "Choose a date",
+                        onClick = onClick,
+                    )
+                else Modifier.clearAndSetSemantics {}
+            )
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        LumaText(
+            text(),
+            style = LumaTheme.typography.dateBubble,
+            color = colors.onAccentContainer,
+            maxLines = 1,
+        )
     }
-    val text by
-        remember(layout, labels) {
-            derivedStateOf {
-                labels.monthYear(TimelineDay.monthKey(dayAt(layout, grid.firstVisibleItemIndex)))
-            }
-        }
+}
+
+/**
+ * The live density readout. Google Photos surfaces grid density as a control; ours is already a
+ * direct pinch, so the honest thing is a readout of the ramp the pinch is on: it appears under the
+ * fingers, names the stop in the product's own words ("4 per row"), and leaves when the pinch does.
+ * It is a leaf, not chrome: the count changes only when a commit happens.
+ */
+@Composable
+internal fun DensityReadout(
+    columns: () -> Int,
+    shown: () -> Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val motion = LumaTheme.motion
+    val show = shown()
+    val appear by
+        animateFloatAsState(
+            targetValue = if (show) 1f else 0f,
+            animationSpec = motion.arrive,
+            label = "densityPill",
+        )
+    val count = columns()
+    val text = pluralStringResource(R.plurals.all_density_readout, count, count)
     LumaLabelChip(
         text = text,
-        modifier = modifier.graphicsLayer { this.alpha = alpha.value },
+        icon = LumaIcons.Grid,
         container = LumaTheme.colors.surfaceRaised,
         content = LumaTheme.colors.content,
+        modifier =
+            modifier
+                .graphicsLayer {
+                    alpha = appear
+                    val s = if (motion.reduced) 1f else 0.96f + 0.04f * appear
+                    scaleX = s
+                    scaleY = s
+                }
+                .then(
+                    if (show)
+                        Modifier.semantics {
+                            contentDescription = text
+                            liveRegion = LiveRegionMode.Polite
+                        }
+                    else Modifier.clearAndSetSemantics {}
+                ),
     )
 }
 

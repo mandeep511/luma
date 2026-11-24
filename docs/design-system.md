@@ -187,7 +187,7 @@ The motion language is the lens (`docs/design/motion.md`): weighted, critically 
 
 - **Press:** `LumaIndication(shape, pressScale = true)` (or `LumaIndication.pressScaling(shape)`) scales cards to 0.975 inside its own draw. `LumaMediaTile` uses the warm wash with fixed photo bounds, preserving its shared-element source geometry.
 - **Reduced motion** (system "Remove animations" or the app override) gives fades only: no travel, no scale, no settle, shared elements off, shimmer static, petals static, no glint. Direct input is never slowed.
-- **Scrub detents:** the de-clicked warp `LumaDetentWarp` (pure); the older capture-window `LumaDateAttraction` stays for the date rail until it moves over. Haptic ticks at least 80ms apart, bubble 56dp from the finger.
+- **Scrub detents:** the de-clicked warp `LumaDetentWarp` (pure). Since 25 November 2026 the date rail uses it, with a rest mark, speed-adaptive label and year/month levels; the older capture-window `LumaDateAttraction` remains only for legacy previews and its own tests. Haptic ticks at least 80ms apart, bubble 56dp from the finger.
 - **Haptics:** `LumaHaptics` maps events to `HapticFeedbackConstants`:
   - ScrubEnter → GESTURE_THRESHOLD_ACTIVATE (API 34) / GESTURE_START (30) / CLOCK_TICK
   - MonthCross → SEGMENT_FREQUENT_TICK (34) / CLOCK_TICK

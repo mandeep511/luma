@@ -60,6 +60,10 @@
     </plurals>
 
     <string name="all_density">Density</string>
+    <plurals name="all_density_readout">
+        <item quantity="one">%1$d per row</item>
+        <item quantity="other">%1$d per row</item>
+    </plurals>
     <string name="all_sort">Sort by</string>
     <string name="all_sort_taken">Taken</string>
     <string name="all_sort_added">Added</string>

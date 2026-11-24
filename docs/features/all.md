@@ -2,13 +2,18 @@
 
 Current status: [project state](../project-state.md), [verification ledger](../development/verification-ledger.md) and [roadmap](../roadmap.md) govern implementation and qualification. Dated integration notes below preserve historical scope.
 
+The interaction study behind the 25 November date instrument is [Google Photos 8.0.0: the date
+instrument](../research/competitive/google-photos-ui-re-2026-11-25.md).
+
 ## 1. What it does
 
 All shows every photo and video Gallery can access in one stable, date-sectioned grid (mocks 01/02):
 
 - day headers, square `LumaMediaTile` cells;
-- pinch density;
-- a transient date rail with soft month attraction;
+- pinch density with a live "per row" readout;
+- a date rail that rests as a quiet mark, then becomes a de-clicked instrument with a
+  speed-adaptive label;
+- a floating day pill that takes over when the real header scrolls away;
 - long-press and drag selection;
 - permission, limited-access, discovering and empty states;
 - position restore across process death.
@@ -24,15 +29,15 @@ All shows every photo and video Gallery can access in one stable, date-sectioned
 | `AllFirstGrid`, `AllFirstGridState` | `AllFirstGrid.kt` | The app bridge: the first-run warm-up probe (`bounds`, `thumbnail`, counters), and the viewer flight's `boundsOf(id)`, `ensureVisible(id)`, `setHidden(id)`/`isHidden(id)`. |
 | `TimelineWindow` | `TimelineWindow.kt` | Resident media blocks over a `TimelineLayout`. |
 | `TimelineGrid`, `PrefetchEffect`, `GridProbe` | `TimelineGrid.kt` | Renderer, prefetch, test probe. |
-| `DateRail` | `DateRail.kt` | Rail wiring, scrub gesture, attraction, a11y actions. |
+| `DateRail`, `DateRailMath` | `DateRail.kt`, `DateRailMath.kt` | Rail wiring, rest mark and gesture, detent level/label/settle math, a11y actions. |
 | `gridGestures`, `hitTest`, `GridDragSelect` | `GridGestures.kt` | Long-press drag-select (slop-gated) and pinch, in the Initial pass. |
 | `SelectionState` | `SelectionState.kt` | Id-based selection with inverted select-all, `sticky` mode for the viewer round trip, day holds ("the day closes"), saveable. |
 | `DayHold`, `DaySweep`, `heldDaySpans` | `DayPivot.kt` | The day-as-a-batch-unit scope: one day's ids plus the ordinal span they came from, and the one shared 160 ms sweep a whole day joins or leaves on. |
 | `ViewerReturnRequest`, `viewerReturnOrdinal` | `ViewerReturn.kt` | The close-time continuity request and the pure "should the grid move, and where" rule. |
 | `TileExpandButton` | `TimelineGrid.kt` | The selected tile's quiet expand affordance (48dp target, bottom-end). |
 | `ViewOptionsSheet`, `DatePickerSheet` | `AllSheets.kt` | Density/sort sheet and month picker. |
-| `AllTitle`, `PermissionPanel`, `FloatingMonth`… | `AllStates.kt` | Title and state panels, floating pills. |
-| `DateLabels` | `DateLabels.kt` | Cached, localized day and month strings. |
+| `AllTitle`, `PermissionPanel`, `FloatingDatePill`, `DensityReadout`… | `AllStates.kt` | Title and state panels, the header-replacing date pill, the live pinch readout. |
+| `DateLabels` | `DateLabels.kt` | Cached, localized day, month and year strings. |
 
 Data comes from `core/data` (`TimelineRepository`, `LibrarySync`, `MediaRepository`, `TrashRepository`). Pixels come from `core/imageloading`.
 
@@ -65,17 +70,44 @@ LazyVerticalGrid: [title] [header d0][cells d0…][header d1]…   (grid index =
   - On release the layer eases back to 1.
   - The committed count is written to `appearance.grid_columns`, the same key Settings → Appearance edits; `AllViewModel.columns` adopts a change made there. The grid waits for the store to load (`densityLoaded`) so it never lays out at the default and reflows.
 - **Rail.** The scale is photo count: fraction = grid index / last index.
-  - Month ticks are header fractions.
-  - A slow drag near a month boundary gets `LumaDateAttraction` pull; a slow release settles with `animateScrollToItem`.
-  - Haptics fire on month and year crossings. A cancelled gesture restores the previous viewport.
-  - A drag of 120 items or more offers "Back to where you were". A tap on the rail opens the month picker.
-  - The hit area exists only while the rail is visible.
+  - Month ticks are header fractions; year starts are major. A month tick closer than 16dp to the
+    previous tick is omitted rather than smeared into a second rail.
+  - **At rest it is a mark.** A 2dp pill with a 1dp canvas edge sits at the current place in the
+    library, using the same two-tone grammar as the list scroll thumb. It is ink, not a control:
+    the 48dp finger strip exists only while the rail is really up, so it never eats a photo's tap.
+    A scroll brings the full rail, ticks and thumb in; 1.5s after motion stops it fades back to the
+    mark. Reduced motion snaps the fade and keeps the mark.
+  - **De-clicked detents.** The content follows `LumaDetentWarp`: it lingers at a year or month
+    boundary while the finger keeps moving, then catches up. The finest level whose neighbours are
+    at least 16dp apart under the finger wins (months in a small library, years in a large one);
+    detent strength fades out between 80 and 240dp/s, so a fast scrub is never slowed. The thumb is
+    drawn at the finger; only the content is warped.
+  - **Release** settles with `animateScrollToItem` only when the detent was on (>0.5), the finger is
+    inside half its window and the content is within 1.5 rows. Otherwise the library stays where
+    the finger left it.
+  - **Label.** The bubble says the year above 700dp/s, the month above 150dp/s and the day below
+    (`RailLabelLevel`). The level changes only when the smoothed speed crosses a threshold, so no
+    recomposition per frame. Haptics fire on real boundary crossings: a year always, a month only
+    below 400dp/s, never per row.
+  - A cancelled gesture restores the previous viewport. A drag of 120 items or more offers "Back to
+    where you were". A tap on the mark (or a no-move press on the visible rail) opens the date
+    picker. The rail's semantics live on its own 48dp node, never the width of the grid.
+- **Floating day pill.** Once the real day header has scrolled off (first visible item is media, or a
+  header dragged past 28dp), a sand pill at the top centre says the full day and opens the date
+  picker. It stays while the header is gone instead of fading after scroll, and yields to the "New
+  items" pill and to an active pinch. The date text is a derived state at day granularity, so
+  scrolling does not recompose it per row.
+- **Density readout.** A pinch names the stop it is on ("4 per row") in a leaf pill over the grid,
+  with one `Detent` tick per committed stop. `PinchState.previewColumns` changes only on commit;
+  the readout is not chrome and is absent when the fingers are.
 - **Selection.** Long press (Initial pass, consumed only once recognized) starts it, selecting exactly the pressed photo. Extending the range — and the 72dp edge auto-scroll that moves content under the finger — waits for a real drag past touch slop, so a still press can never sweep the row and the row below. Dragging applies a range relative to the press, and leaving the range restores each cell's prior state. Selection is by stable `MediaId`; select-all is stored inverted (all minus exclusions), so the count covers the whole snapshot including unloaded blocks. The top bar shows the live count, Select all / Deselect all, and Back or the close control exits selection. Tapping a selected tile toggles it off; a selection that reaches zero exits unless it is `sticky`.
-- **The day is a batch unit (the header pivot).** While selection is active and the selection is
-  not inverted, a day header is a handle for its own day. A tap resolves that day's ids against the
-  layout the header was under (`AllViewModel.dayIdsNow` from the resident window, else
-  `dayIds` in bounded pages off Main), adds them in **one** `SelectionState.hold(DayHold)` call, and
-  starts the day's single sweep. A second tap calls `releaseHold`, which removes exactly those ids.
+- **The day is a batch unit (the header pivot).** A day header is a handle for its own day. From a
+  cold grid, a **long press** on the header opens selection mode (`SelectionState.begin()`, so Back
+  and the close control are live while ids resolve) and takes the day; while selecting, a tap does
+  the same. It resolves that day's ids against the layout the header was under
+  (`AllViewModel.dayIdsNow` from the resident window, else `dayIds` in bounded pages off Main), adds
+  them in **one** `SelectionState.hold(DayHold)` call, and starts the day's single sweep. A second
+  press calls `releaseHold`, which removes exactly those ids.
   The header then reads `24 · 24 Aug` with tabular figures and a bronze rule in place of the
   hairline; the selection bar's count becomes a sentence with a scope (`24 photos · one day`, and
   `All 1 204` for inverted select-all). While a day is held the date rail appears as a read-only
@@ -184,7 +216,8 @@ LazyVerticalGrid: [title] [header d0][cells d0…][header d1]…   (grid index =
 - Deleting a very large select-all is bounded but has no determinate progress: the confirmation closes, the system consent dialog may appear, and the success snackbar (with Undo) arrives when the repository completes. The action is disabled while one trash command is in flight.
 - A failed or declined trash leaves the library untouched but clears the All selection (the same as Folders); the snackbar says nothing changed and the user reselects. A system-trash consent ticket lives in memory, so process death while the dialog is open is resolved by sync rather than by the snackbar.
 - A trash command that needs system consent is optimistic in the catalog before the dialog returns; leaving the app or process death while the dialog is open is resolved by the next sync, exactly like Folders. Do not add a second permanent-delete path to All.
-- The bubble only shows while scrubbing, so the date picker opens from a rail tap.
+- The bubble only shows while scrubbing. The date picker opens from a no-move press on the rail,
+  from the resting mark, or from the floating day pill.
 - Robolectric tests must `Dispatchers.setMain(main looper)`. The first test in a JVM can take 100 s or more to warm up.
 - The module build enables `androidResources` and Roborazzi; this should move into the feature convention plugin.
 
@@ -201,7 +234,7 @@ LazyVerticalGrid: [title] [header d0][cells d0…][header d1]…   (grid index =
 - every explicitly selected item is trashed; select-all is resolved across the whole timeline and trashed;
 - View options opens Recently deleted and closes the sheet.
 
-`SelectionStateTest` covers stable-id multi-selection, inverted counts, select-only, clear, sticky mode (viewer round trip), the single-selected-photo query used by the bar's Open action, and the saveable snapshot (including select-all exclusions). `DayPivotTest` covers the day scope: taking a day selects exactly its ids and no neighbours, a second tap drops exactly that day, single selections and holds compose (full → partial → outside → release), the scope sentence counts days only when the whole selection is inside them, select-all/clear leave no scope, a hold is refused under select-all, a held day survives the saveable round trip (process death / rotation), the sweep's wave is exact at both ends for every row and lower rows lag, only changed cells take part, and the rail interval maps a day onto the photo-count scale. `GridDragSelectTest` covers the slop gate. `ViewerReturnTest` pins the close-time rule (settled photo present / gone / same as opened) and the ordinal→grid-index mapping through a real `TimelineLayout`. `AllScreenTest` covers long-press selecting exactly one photo, the tile expand affordance opening the viewer with the mode kept, and the selection bar's Open action existing only at exactly one selected photo (leading, sticky, opening the selecting viewer). It also covers the day pivot end to end: tapping a header selects exactly the day's items with no neighbour and a bounded recomposition count, a second tap drops only that day, the header reports full/partial/none through its label and `stateDescription`, leaving selection mode restores a plain, non-clickable date with nothing selected, and the rail interval exists while a day is held. `GridScrollContractTest` pins the contract the close flight relies on: after the follow's `requestScrollToItem(index, 0)` the tile is fully inside the viewport, even with content padding. `AllMessageTest` pins the move-failure copy and its neutral, actionless tone. The shared `PhotoActionRunner` and its copy moved to `core:data`/`core:designsystem`; `PhotoActionRunnerTest` covers the same consequence matrix, the vault move-in consent, a refused move and a thrown move, `PhotoActionsTest` pins the availability matrix, and `ViewerNoticeMappingTest` pins the viewer's Undo token per action and its single `VaultMoveFailed` notice. Recently deleted restore/empty/permanent-delete and consent remain covered by `:feature:folders` (`ChildScreensTest`).
+`SelectionStateTest` covers stable-id multi-selection, inverted counts, select-only, clear, sticky mode (viewer round trip), the single-selected-photo query used by the bar's Open action, the cold `begin()` mode (active, empty, non-sticky, and never clearing a chosen item), and the saveable snapshot (including select-all exclusions). `DayPivotTest` covers the day scope: taking a day selects exactly its ids and no neighbours, a second tap drops exactly that day, single selections and holds compose (full → partial → outside → release), the scope sentence counts days only when the whole selection is inside them, select-all/clear leave no scope, a hold is refused under select-all, a held day survives the saveable round trip (process death / rotation), the sweep's wave is exact at both ends for every row and lower rows lag, only changed cells take part, and the rail interval maps a day onto the photo-count scale. `GridDragSelectTest` covers the slop gate. `DateRailMathTest` pins the second-generation instrument: month/year legibility at a given track length, nearest-boundary choice, the speed-to-label thresholds, one-pole smoothing (one sample cannot flip the label), the release-settle conditions, one-sided end spacing and the row conversion. `ViewerReturnTest` pins the close-time rule (settled photo present / gone / same as opened) and the ordinal→grid-index mapping through a real `TimelineLayout`. `AllScreenTest` covers long-press selecting exactly one photo, the tile expand affordance opening the viewer with the mode kept, and the selection bar's Open action existing only at exactly one selected photo (leading, sticky, opening the selecting viewer). It also covers the day pivot end to end: long-pressing a header takes the whole day from a cold grid (no photo selected first, mode opened first), a drag that starts on a header still scrolls the grid, tapping a header while selecting selects exactly the day's items with no neighbour and a bounded recomposition count, a second press drops only that day, the header reports full/partial/none through its label and `stateDescription`, leaving selection mode restores a plain, non-clickable date with nothing selected, the rail interval exists while a day is held, and the rail's accessible node is 48dp wide rather than the grid (the previously ignored case now runs). `GridScrollContractTest` pins the contract the close flight relies on: after the follow's `requestScrollToItem(index, 0)` the tile is fully inside the viewport, even with content padding. `AllMessageTest` pins the move-failure copy and its neutral, actionless tone. The shared `PhotoActionRunner` and its copy moved to `core:data`/`core:designsystem`; `PhotoActionRunnerTest` covers the same consequence matrix, the vault move-in consent, a refused move and a thrown move, `PhotoActionsTest` pins the availability matrix, and `ViewerNoticeMappingTest` pins the viewer's Undo token per action and its single `VaultMoveFailed` notice. Recently deleted restore/empty/permanent-delete and consent remain covered by `:feature:folders` (`ChildScreensTest`).
 
 Record with `-Proborazzi.test.record=true`; goldens are in `src/test/snapshots/`. Data-layer coverage is in `core/data` tests (keyset, seeks, anchors, plans).
 

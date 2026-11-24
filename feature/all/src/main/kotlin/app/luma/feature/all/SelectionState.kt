@@ -63,6 +63,18 @@ class SelectionState {
         set(id, true)
     }
 
+    /**
+     * Opens selection mode before its first item is known. The cold day-header long press needs
+     * Back and the close control to be live while that day's ids resolve, without pretending a
+     * photo is already selected.
+     */
+    fun begin() {
+        if (active) return
+        active = true
+        sticky = false
+        version++
+    }
+
     fun toggle(id: Long) = set(id, !isSelectedNow(id))
 
     /**

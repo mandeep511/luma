@@ -211,28 +211,31 @@ private fun DayHeader(
     val held = hold != null && selectedCount > 0
     val total = hold?.ids?.size ?: 0
     val tappable = onToggleDay != null && selection.active && !selection.allSelected
+    // A long press is the cold-grid entry into the same scope: no photo has to be selected first.
+    // Under inverted select-all the day cannot be expressed exactly, so the header stays a label.
+    val longTappable = onToggleDay != null && !selection.allSelected
+    val holdLabel =
+        if (held)
+            pluralStringResource(
+                R.plurals.all_day_drop,
+                total,
+                total.toString(),
+                labels.day(day),
+            )
+        else
+            pluralStringResource(
+                R.plurals.all_day_take,
+                layout.count(dayIndex),
+                layout.count(dayIndex).toString(),
+                labels.day(day),
+            )
     LumaDateHeader(
         date = labels.day(day),
         selectedCount = if (held) selectedCount else null,
         onClick = if (tappable) ({ onToggleDay(dayIndex) }) else null,
-        onClickLabel =
-            when {
-                !tappable -> null
-                held ->
-                    pluralStringResource(
-                        R.plurals.all_day_drop,
-                        total,
-                        total.toString(),
-                        labels.day(day),
-                    )
-                else ->
-                    pluralStringResource(
-                        R.plurals.all_day_take,
-                        layout.count(dayIndex),
-                        layout.count(dayIndex).toString(),
-                        labels.day(day),
-                    )
-            },
+        onClickLabel = if (tappable) holdLabel else null,
+        onLongPress = if (longTappable) ({ onToggleDay(dayIndex) }) else null,
+        onLongPressLabel = if (longTappable) holdLabel else null,
         stateDescription =
             when {
                 !held -> null

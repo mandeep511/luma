@@ -124,8 +124,8 @@ class LumaScrubTokens(
     val thumbWidth: Dp = 6.dp,
     val thumbHeight: Dp = 28.dp,
     val thumbActiveWidth: Dp = 8.dp,
-    // Lens v2 (motion.md 4.4), consumed by LumaDetentWarp. The capture-window fields above stay for
-    // LumaDateAttraction until the date rail moves to the warp.
+    // Lens v2 (motion.md 4.4), consumed by LumaDetentWarp and DateRail. The capture-window fields
+    // above remain for the legacy LumaDateAttraction (previews and its own tests).
     /** Warp half-width at a year boundary. Capped at [detentMaxSpacingShare] of local spacing. */
     val detentHalfWidthYear: Dp = 14.dp,
     /** Warp half-width at a month boundary. */
@@ -148,6 +148,11 @@ class LumaScrubTokens(
     val settleMaxRows: Float = 1.5f,
     /** Month ticks fire only below this speed when months aren't detentable (per second). */
     val monthTickMaxSpeed: Dp = 400.dp,
+    /** Bubble label thresholds: the day below this speed, the month below the next, the year above. */
+    val labelDayMaxSpeed: Dp = 150.dp,
+    val labelMonthMaxSpeed: Dp = 700.dp,
+    /** One-pole smoothing constant for finger speed, so one sample cannot flip a label. */
+    val speedSmoothingMillis: Long = 60L,
 ) {
     /** Critically damped spring that settles (to 2%) in about [settleMillis]. */
     fun <T> settleSpec(): SpringSpec<T> =

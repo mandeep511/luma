@@ -460,7 +460,12 @@ fun AllScreen(
                 val pending = inFlightDays.remove(dayIndex)
                 if (pending != null && pending.isActive) {
                     pending.cancel()
+                    // A cold second press may have opened the mode with nothing in it yet.
+                    selection.exitIfEmpty()
                 } else {
+                    // The cold-grid long press opens the mode immediately, so Back and the close
+                    // control are live while the day resolves. A no-op while already selecting.
+                    selection.begin()
                     inFlightDays[dayIndex] = scope.launch {
                         // Resident ids need no query at all; that is the ordinary case,
                         // because the header is on screen with its photos.
@@ -468,8 +473,14 @@ fun AllScreen(
                         // The mode ended or the grid moved on since the tap: this answer is
                         // for a surface the user is no longer looking at.
                         if (!selection.active) return@launch
-                        if (window.layout !== current) return@launch
-                        if (ids.isEmpty()) return@launch
+                        if (window.layout !== current) {
+                            selection.exitIfEmpty()
+                            return@launch
+                        }
+                        if (ids.isEmpty()) {
+                            selection.exitIfEmpty()
+                            return@launch
+                        }
                         val start = current.mediaStart(dayIndex)
                         val changed =
                             changedOrdinals(start, ids, selection::isSelected, want = true)
@@ -885,14 +896,59 @@ fun AllScreen(
                                             cellPx,
                                             secure = surface == GridSurface.Locked,
                                         )
-                                        FloatingMonth(
-                                            grid = grid,
-                                            layout = layout,
-                                            labels = labels,
+                                        // The compact form of the day header: it takes over only
+                                        // once the real header has scrolled away, stays while the
+                                        // date is off screen, and opens the picker.
+                                        val datePillShown =
+                                            remember(grid, layout, density) {
+                                                val headerGonePx =
+                                                    with(density) { 28.dp.roundToPx() }
+                                                derivedStateOf {
+                                                    val first = grid.firstVisibleItemIndex
+                                                    if (first <= 0) return@derivedStateOf false
+                                                    val index =
+                                                        first - AllViewModel.FIRST_TIMELINE_INDEX
+                                                    if (index < 0 || index >= layout.itemCount)
+                                                        return@derivedStateOf false
+                                                    if (!layout.isHeader(index)) true
+                                                    else
+                                                        grid.firstVisibleItemScrollOffset >
+                                                            headerGonePx
+                                                }
+                                            }
+                                        val datePillText =
+                                            remember(layout, labels) {
+                                                derivedStateOf {
+                                                    if (layout.itemCount == 0) ""
+                                                    else
+                                                        labels.day(
+                                                            dayAt(
+                                                                layout,
+                                                                grid.firstVisibleItemIndex,
+                                                            )
+                                                        )
+                                                }
+                                            }
+                                        FloatingDatePill(
+                                            text = { datePillText.value },
+                                            shown = {
+                                                datePillShown.value &&
+                                                    !vm.newItemsPending &&
+                                                    !pinch.active
+                                            },
+                                            onClick = { showDatePicker = true },
                                             modifier =
-                                                Modifier.align(Alignment.TopStart)
+                                                Modifier.align(Alignment.TopCenter)
                                                     .statusBarsPadding()
-                                                    .padding(start = 16.dp, top = 8.dp),
+                                                    .padding(top = 8.dp),
+                                        )
+                                        DensityReadout(
+                                            columns = { pinch.previewColumns },
+                                            shown = { pinch.active },
+                                            modifier =
+                                                Modifier.align(Alignment.TopCenter)
+                                                    .statusBarsPadding()
+                                                    .padding(top = 8.dp),
                                         )
                                     }
                                     // While a day is held the rail is the one place the
@@ -905,6 +961,7 @@ fun AllScreen(
                                             grid = grid,
                                             labels = labels,
                                             pipeline = pipeline,
+                                            columns = columns,
                                             heldSpans = heldSpans,
                                             scrubbable = !selection.active,
                                             onDeepJump = { index, offset ->
@@ -1540,6 +1597,10 @@ private class ScreenMemory(val sort: MediaSort? = null, val anchor: GridAnchor? 
 internal class PinchState {
     var scale by mutableFloatStateOf(1f)
     var origin by mutableStateOf(TransformOrigin.Center)
+    /** True between pinch start and end; read only by the density readout. */
+    var active by mutableStateOf(false)
+    /** The stop the grid is actually on. Changes only when a commit lands. */
+    var previewColumns by mutableIntStateOf(DEFAULT_COLUMNS)
 }
 
 /**
@@ -1625,6 +1686,8 @@ private class AllGestureHandler(
     override fun onPinchStart(centroid: Offset) {
         accumulated = 1f
         committed = 1f
+        pinch.previewColumns = columns
+        pinch.active = true
         setOrigin(centroid)
     }
 
@@ -1642,6 +1705,7 @@ private class AllGestureHandler(
     }
 
     override fun onPinchEnd() {
+        pinch.active = false
         val from = pinch.scale
         if (from == 1f) return
         // Ease the layer back to rest (transform only; nothing re-lays out).
@@ -1670,6 +1734,10 @@ private class AllGestureHandler(
         }
         columns = next
         committed *= old.toFloat() / next
+        // One quiet tick per stop, the same grammar as the rail's detents. The readout names the
+        // stop in the product's own words; the tick confirms it without becoming a notification.
+        pinch.previewColumns = next
+        haptics.perform(view, LumaHapticEvent.Detent)
     }
 }
 

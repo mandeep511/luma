@@ -149,6 +149,11 @@ threshold calibration sits behind it. The measured starting state is in the
    thermal status 0.
 4. The cutout gate sequence: forced `SEVERE` → the warm line; battery below the AI floor → the
    battery line; runtime contention → the busy line; each retires after 4.5 s, no spinner, no red.
+5. The date instrument (25 November build): at rest the rail mark is visible and does not steal a
+   photo tap; a scroll brings the rail; a slow scrub names the day, a medium one the month, a fast
+   one the year; release settles only near a boundary; the floating day pill appears when the header
+   leaves and opens the picker; a pinch names "N per row" and ticks once per stop. Screenshot a white
+   sky, a night frame and a document, then record a 240 fps scrub.
 
 ### 2. The cutout breeze adaptation
 

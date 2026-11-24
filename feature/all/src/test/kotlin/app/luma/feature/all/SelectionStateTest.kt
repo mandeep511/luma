@@ -31,6 +31,22 @@ class SelectionStateTest {
     }
 
     @Test
+    fun beginOpensTheModeBeforeItsFirstPhotoIsKnown() {
+        val selection = SelectionState()
+        selection.begin()
+        assertTrue("the cold day long press opens the mode immediately", selection.active)
+        assertFalse("nothing is selected yet", selection.count > 0)
+        assertFalse("it is not the viewer's sticky mode", selection.sticky)
+        assertNull(selection.onlySelected())
+
+        selection.set(41, true)
+        selection.begin()
+        assertEquals("begin never clears an item the user already chose", 1, selection.count)
+        selection.clear()
+        assertFalse(selection.active)
+    }
+
+    @Test
     fun selectionIsStableByMediaIdAndTogglingDoesNotDuplicateIds() {
         val selection = SelectionState()
         assertEquals(0, selection.count)

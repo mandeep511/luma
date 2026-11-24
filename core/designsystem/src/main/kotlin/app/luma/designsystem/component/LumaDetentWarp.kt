@@ -24,9 +24,9 @@ import kotlin.math.sign
  * `s` is the detent strength in 0..1 ([strength] from finger speed); pass 0 under reduced motion,
  * which turns the warp off while detent haptics stay.
  *
- * This supersedes [LumaDateAttraction] (capture window, max pull, hysteresis). The date rail still
- * uses that class until it moves to this model; new code should use this one. Every function here
- * is pure and allocation-free, so it is safe in gesture and draw callbacks.
+ * This supersedes [LumaDateAttraction] (capture window, max pull, hysteresis). `DateRail` uses this
+ * model; `LumaDateAttraction` remains only for older previews and its own tests. Every function
+ * here is pure and allocation-free, so it is safe in gesture and draw callbacks.
  */
 object LumaDetentWarp {
 

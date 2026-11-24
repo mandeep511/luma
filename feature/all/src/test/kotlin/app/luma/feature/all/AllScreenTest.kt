@@ -495,6 +495,48 @@ class AllScreenTest {
     }
 
     @Test
+    fun longPressingADayHeaderTakesTheWholeDayFromAColdGrid() {
+        val selection = SelectionState()
+        val vm = show(selection = selection)
+        val layout = vm.window.layout
+        val day = layout.day(0)
+        val dayCount = layout.count(0)
+        val labels = DateLabels(Locale.getDefault(), "Undated")
+        assertFalse("the grid starts outside selection mode", selection.active)
+
+        // Google Photos' own a11y label for this control is "select all items for this date".
+        // The gesture must reach the same day scope without a photo being selected first.
+        rule.onNodeWithTag(dayHeaderTag(0)).performTouchInput { longClick() }
+        rule.waitUntil(WARMUP_TIMEOUT) { selection.active && selection.holds.isNotEmpty() }
+
+        rule.runOnIdle {
+            assertEquals("the whole day, no neighbours", dayCount, selection.count)
+            assertEquals(dayCount, requireNotNull(selection.holdFor(day)).ids.size)
+        }
+        rule.onNodeWithText("$dayCount · ${labels.day(day)}").assertExists()
+    }
+
+    @Test
+    fun aDayHeaderDoesNotBlockTheGridScroll() {
+        show()
+        val before =
+            rule.onAllNodesWithContentDescription("Photo")[0]
+                .getUnclippedBoundsInRoot()
+                .top
+                .value
+        // The header owns a long-press recognizer; it must stay passive, so a drag that starts on
+        // the date still reaches the grid instead of becoming a dead strip.
+        rule.onNodeWithTag(dayHeaderTag(0)).performTouchInput { swipeUp() }
+        rule.waitForIdle()
+        val after =
+            rule.onAllNodesWithContentDescription("Photo")[0]
+                .getUnclippedBoundsInRoot()
+                .top
+                .value
+        assertTrue("a header drag must scroll the grid: $before -> $after", after < before)
+    }
+
+    @Test
     fun theDateRailMarksTheHeldDay() {
         val selection = SelectionState()
         val vm = show(selection = selection)
@@ -734,10 +776,6 @@ class AllScreenTest {
         }
     }
 
-    // Pre-existing, surfaced when this module's tests were made to compile again: the node carrying
-    // the "Choose a date" custom action is now the whole grid (0..412dp), not a 48dp rail, so this
-    // assertion no longer tests what it names. Re-point it at the rail's own node before enabling.
-    @Ignore("Matcher resolves to the grid, not the rail; needs the rail's semantics node")
     @Test
     fun dateRailAccessibilityTargetDoesNotCoverThePhotoGrid() {
         show()

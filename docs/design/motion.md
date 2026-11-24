@@ -377,6 +377,13 @@ These densities come from this brief. `docs/design-system.md` lists 2/3/4/6. Rec
 | Back to where you were | After a jump of more than 3 viewports, a chip "Back to 24 Aug 2026" fades in on `focus` beneath the header for 6s. Tapping it cuts back. Abandoning a scrub (system back during the drag) restores the start position the same way. |
 | Accessibility | The rail is an adjustable control: Up and Down move a month, Page Up and Page Down move a year. TalkBack reads the landed value only. The date picker remains the alternative. |
 
+**Implementation status (25 November 2026).** The All rail now implements the rest mark, the label
+granularity table (year above 700dp/s, month above 150, day below), the de-clicked warp with
+year/month levels and the release-settle rule. The bubble is the finger-clear label; the small
+month label remains next to the thumb. A floating day pill replaces the header once it scrolls
+away, and the pinch names its stop. See
+[the Google Photos study](../research/competitive/google-photos-ui-re-2026-11-25.md).
+
 ### d. Sheets, dialogs, predictive back (`d-sheets.html`)
 
 - **Enter:** visible height 0 → half stop (470dp in the prototype; real stops come from the content) on `carry`. The scrim is not animated separately: `alpha = 0.32 × clamp(h / halfStop)`, so drag and animation can never disagree. Content does not stagger in.

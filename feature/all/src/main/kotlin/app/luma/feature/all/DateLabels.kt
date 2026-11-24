@@ -18,10 +18,12 @@ internal class DateLabels(locale: Locale, private val undated: String) {
     private val monthYearFormat =
         DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "MMMyyyy"), locale)
     private val monthFormat = DateTimeFormatter.ofPattern("LLL", locale)
+    private val yearFormat = DateTimeFormatter.ofPattern("yyyy", locale)
 
     private val days = MutableIntObjectMap<String>(512)
     private val months = MutableIntObjectMap<String>(128)
     private val shortMonths = MutableIntObjectMap<String>(128)
+    private val years = MutableIntObjectMap<String>(64)
 
     /** "24 Aug 2026" (order and spelling follow the locale). */
     fun day(day: Int): String {
@@ -49,6 +51,19 @@ internal class DateLabels(locale: Locale, private val undated: String) {
             return it
         }
         return monthDate(monthKey).format(monthFormat).also { shortMonths[monthKey] = it }
+    }
+
+    /**
+     * "2026" — the coarse fact a fast scrub is allowed to say. Cached by year, because the rail
+     * asks for the same few answers for the length of a gesture.
+     */
+    fun year(monthKey: Int): String {
+        if (monthKey == TimelineDay.UNDATED) return undated
+        val year = TimelineDay.yearOf(monthKey)
+        years[year]?.let {
+            return it
+        }
+        return yearFormat.format(LocalDate.of(year, 1, 1)).also { years[year] = it }
     }
 
     private fun monthDate(monthKey: Int): LocalDate =

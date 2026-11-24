@@ -1,6 +1,8 @@
 package app.luma.designsystem.component
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,13 +22,16 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.util.fastFirstOrNull
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
@@ -42,6 +47,7 @@ import app.luma.designsystem.theme.LumaScrubTokens
 import app.luma.designsystem.theme.LumaTheme
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Editorial date group header (mock 01): serif "24 Aug 2026", muted " · Goa", then a hairline to
@@ -62,6 +68,13 @@ fun LumaDateHeader(
     selectedCount: Int? = null,
     onClick: (() -> Unit)? = null,
     onClickLabel: String? = null,
+    /**
+     * The cold-grid entry into the day scope: a long press takes the whole day without selecting a
+     * photo first. It shares the same state path as [onClick]; only the gesture differs. A header
+     * with only this action is not made clickable: a tap that does nothing must not be announced.
+     */
+    onLongPress: (() -> Unit)? = null,
+    onLongPressLabel: String? = null,
     stateDescription: String? = null,
 ) {
     val colors = LumaTheme.colors
@@ -91,12 +104,68 @@ fun LumaDateHeader(
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .then(
-                if (onClick != null)
-                    Modifier.lumaClickable(
-                        onClickLabel = onClickLabel,
-                        onClick = onClick,
-                    )
-                else Modifier
+                when {
+                    onClick != null ->
+                        Modifier.lumaClickable(
+                            onClickLabel = onClickLabel,
+                            onLongClickLabel = onLongPressLabel,
+                            onLongClick = onLongPress,
+                            onClick = onClick,
+                        )
+                    onLongPress != null ->
+                        Modifier
+                            .pointerInput(onLongPress) {
+                                // A passive recognizer: the header must still scroll. Nothing is
+                                // consumed, so a vertical drag reaches the grid; a press that stays
+                                // inside touch slop for the platform timeout fires once.
+                                awaitEachGesture {
+                                    val down =
+                                        awaitFirstDown(
+                                            requireUnconsumed = false,
+                                            pass = PointerEventPass.Initial,
+                                        )
+                                    val deadline =
+                                        down.uptimeMillis + viewConfiguration.longPressTimeoutMillis
+                                    var last = down.uptimeMillis
+                                    var fired = false
+                                    while (true) {
+                                        val remaining = deadline - last
+                                        val event =
+                                            withTimeoutOrNull(remaining.coerceAtLeast(0)) {
+                                                awaitPointerEvent(PointerEventPass.Initial)
+                                            }
+                                        if (event == null) {
+                                            fired = true
+                                            break
+                                        }
+                                        val c =
+                                            event.changes.fastFirstOrNull { it.id == down.id }
+                                                ?: break
+                                        last = c.uptimeMillis
+                                        if (!c.pressed) break
+                                        if (
+                                            (c.position - down.position).getDistance() >
+                                                viewConfiguration.touchSlop
+                                        )
+                                            break
+                                        if (last >= deadline) {
+                                            fired = true
+                                            break
+                                        }
+                                    }
+                                    if (fired) onLongPress()
+                                }
+                            }
+                            .semantics {
+                                onLongPressLabel?.let { label ->
+                                    onLongClick(label = label) {
+                                        onLongPress()
+                                        true
+                                    }
+                                }
+                            }
+                    else -> Modifier
+                }
             )
             .padding(
                 start = LumaTheme.spacing.screenMargin,
@@ -182,8 +251,8 @@ class LumaRailTicks(
 }
 
 /**
- * The transient date rail plus finger-clear bubble (spec, mock 02). Visual only: the grid owns
- * gestures and maps the rail with [LumaDateAttraction].
+ * The transient date rail plus finger-clear bubble (spec, mock 02). Visual only: the host owns the
+ * gesture and maps the rail with [LumaDetentWarp].
  *
  * Every moving input is a lambda: [thumbFraction] (0..1), [visibility] (0..1 fade) and [active]
  * (finger on rail) are read in layout/draw; [monthLabel] is read in draw; [bubbleText] is read only
@@ -211,6 +280,13 @@ fun LumaDateScrubber(
     monthLabel: () -> String? = { null },
     ticks: LumaRailTicks? = null,
     heldSpans: List<ClosedFloatingPointRange<Float>> = emptyList(),
+    /**
+     * The quiet mark that lets the rail exist before a scroll. Drawn at the current thumb position
+     * as a 2dp pill with a 1dp canvas edge (the same grammar as the list scroll thumb), at
+     * [restMark] alpha, and cross-faded out as [visibility] brings the full instrument in. The full
+     * rail keeps its own alpha, so nothing about this mark makes the ticks or bubble permanent.
+     */
+    restMark: () -> Float = { 0f },
 ) {
     lumaProbe("LumaDateScrubber")
     val scrub = LumaTheme.motion.scrub
@@ -222,11 +298,7 @@ fun LumaDateScrubber(
             caption.copy(color = colors.contentSecondary, fontFeatureSettings = "tnum")
         }
     Layout(
-        modifier =
-            modifier
-                .fillMaxHeight()
-                .graphicsLayer { alpha = visibility() }
-                .semantics { contentDescription = bubbleText() },
+        modifier = modifier.fillMaxHeight().semantics { contentDescription = bubbleText() },
         content = {
             // 0: rail
             Spacer(
@@ -241,6 +313,13 @@ fun LumaDateScrubber(
                     val edge = 4.dp.toPx()
                     val labelGap = 2.dp.toPx()
                     val thumbStroke = Stroke(1.dp.toPx())
+                    // Adaptive landmark density: a month tick is only legible while it has room.
+                    // Years are always drawn; crowded month ticks disappear instead of smearing
+                    // into a second rail.
+                    val minTickGap = 16.dp.toPx()
+                    val restW = 2.dp.toPx()
+                    val restH = 22.dp.toPx()
+                    val restEdge = Stroke(1.dp.toPx())
                     val cx = size.width - edge - thumbWActive / 2f
                     val top = thumbH / 2f
                     val bottom = size.height - thumbH / 2f
@@ -253,9 +332,13 @@ fun LumaDateScrubber(
                             Offset(cx, bottom),
                             strokeWidth = railW / 2f,
                         )
+                        var lastTickY = Float.NEGATIVE_INFINITY
                         ticks?.fractions?.forEachIndexed { i, f ->
                             val y = top + (bottom - top) * f
-                            val len = if (ticks.isMajor(i)) majorTick else tick
+                            val major = ticks.isMajor(i)
+                            if (!major && y - lastTickY < minTickGap) return@forEachIndexed
+                            lastTickY = y
+                            val len = if (major) majorTick else tick
                             drawLine(
                                 colors.outline,
                                 Offset(cx - len / 2f, y),
@@ -268,56 +351,95 @@ fun LumaDateScrubber(
                     var measuredLabel: String? = null
                     var label: TextLayoutResult? = null
                     onDrawBehind {
-                        drawLayer(railLayer)
-                        // A held day is an interval of time, not a point: mark its whole span
-                        // before the thumb is drawn over it.
-                        for (span in heldSpans) {
-                            val a = top + (bottom - top) * span.start.coerceIn(0f, 1f)
-                            val b = top + (bottom - top) * span.endInclusive.coerceIn(0f, 1f)
-                            val h = (b - a).coerceAtLeast(railW * 2f)
+                        val full = visibility().coerceIn(0f, 1f)
+                        val rest = (restMark() * (1f - full)).coerceIn(0f, 1f)
+                        if (full > 0.002f) {
+                            // A held day is an interval of time, not a point: mark its whole span
+                            // before the thumb is drawn over it.
+                            for (span in heldSpans) {
+                                val a = top + (bottom - top) * span.start.coerceIn(0f, 1f)
+                                val b = top + (bottom - top) * span.endInclusive.coerceIn(0f, 1f)
+                                val h = (b - a).coerceAtLeast(railW * 2f)
+                                drawRoundRect(
+                                    colors.accent,
+                                    topLeft = Offset(cx - railW / 2f, a),
+                                    size = Size(railW, h),
+                                    cornerRadius = CornerRadius(railW / 2f),
+                                    alpha = full,
+                                )
+                            }
+                            // The recorded rail is static; only its alpha moves, so the fade is a
+                            // layer property with no re-record and no per-frame allocation.
+                            railLayer.alpha = full
+                            drawLayer(railLayer)
+                            val f = thumbFraction().coerceIn(0f, 1f)
+                            val y = top + (bottom - top) * f
+                            val w = if (active()) thumbWActive else thumbW
+                            val thumbTopLeft = Offset(cx - w / 2f, y - thumbH / 2f)
+                            val thumbSize = Size(w, thumbH)
+                            val corner = CornerRadius(w / 2f)
                             drawRoundRect(
-                                colors.accent,
-                                topLeft = Offset(cx - railW / 2f, a),
-                                size = Size(railW, h),
-                                cornerRadius = CornerRadius(railW / 2f),
+                                colors.accentContainer,
+                                topLeft = thumbTopLeft,
+                                size = thumbSize,
+                                cornerRadius = corner,
+                                alpha = full,
                             )
+                            drawRoundRect(
+                                colors.selectionFillStroke,
+                                topLeft = thumbTopLeft,
+                                size = thumbSize,
+                                cornerRadius = corner,
+                                style = thumbStroke,
+                                alpha = full,
+                            )
+                            val month = monthLabel()
+                            if (month != measuredLabel) {
+                                measuredLabel = month
+                                label =
+                                    if (month != null && measurer != null)
+                                        measurer.measure(month, labelStyle)
+                                    else null
+                            }
+                            val l = label
+                            if (l != null) {
+                                drawText(
+                                    l,
+                                    // Color is an inline value; the alpha-carrying copy costs no
+                                    // allocation and keeps the label on the same fade as the rail.
+                                    color = labelStyle.color.copy(alpha = full),
+                                    topLeft =
+                                        Offset(
+                                            size.width - edge - l.size.width,
+                                            y - thumbH / 2f - l.size.height - labelGap,
+                                        ),
+                                )
+                            }
                         }
-                        val f = thumbFraction().coerceIn(0f, 1f)
-                        val y = top + (bottom - top) * f
-                        val w = if (active()) thumbWActive else thumbW
-                        val thumbTopLeft = Offset(cx - w / 2f, y - thumbH / 2f)
-                        val thumbSize = Size(w, thumbH)
-                        val corner = CornerRadius(w / 2f)
-                        drawRoundRect(
-                            colors.accentContainer,
-                            topLeft = thumbTopLeft,
-                            size = thumbSize,
-                            cornerRadius = corner,
-                        )
-                        drawRoundRect(
-                            colors.selectionFillStroke,
-                            topLeft = thumbTopLeft,
-                            size = thumbSize,
-                            cornerRadius = corner,
-                            style = thumbStroke,
-                        )
-                        val month = monthLabel()
-                        if (month != measuredLabel) {
-                            measuredLabel = month
-                            label =
-                                if (month != null && measurer != null)
-                                    measurer.measure(month, labelStyle)
-                                else null
-                        }
-                        val l = label
-                        if (l != null) {
-                            drawText(
-                                l,
-                                topLeft =
-                                    Offset(
-                                        size.width - edge - l.size.width,
-                                        y - thumbH / 2f - l.size.height - labelGap,
-                                    ),
+                        if (rest > 0.002f) {
+                            // The instrument at rest: a mark, not a lane. It sits at the place the
+                            // grid is showing, so it is true before anyone touches it, and it is
+                            // quiet enough that photos still lead.
+                            val f = thumbFraction().coerceIn(0f, 1f)
+                            val y = top + (bottom - top) * f
+                            val left = cx - restW / 2f
+                            val topLeft = Offset(left, y - restH / 2f)
+                            val size = Size(restW, restH)
+                            val corner = CornerRadius(restW / 2f)
+                            drawRoundRect(
+                                colors.content,
+                                topLeft = topLeft,
+                                size = size,
+                                cornerRadius = corner,
+                                alpha = rest * 0.70f,
+                            )
+                            drawRoundRect(
+                                colors.canvas,
+                                topLeft = topLeft,
+                                size = size,
+                                cornerRadius = corner,
+                                style = restEdge,
+                                alpha = rest * 0.50f,
                             )
                         }
                     }
@@ -366,6 +488,7 @@ fun LumaDateScrubber(
     monthLabel: String? = null,
     ticks: LumaRailTicks? = null,
     heldSpans: List<ClosedFloatingPointRange<Float>> = emptyList(),
+    restMark: () -> Float = { 0f },
 ) =
     LumaDateScrubber(
         thumbFraction = thumbFraction,
@@ -377,6 +500,7 @@ fun LumaDateScrubber(
         monthLabel = { monthLabel },
         ticks = ticks,
         heldSpans = heldSpans,
+        restMark = restMark,
     )
 
 @Composable
