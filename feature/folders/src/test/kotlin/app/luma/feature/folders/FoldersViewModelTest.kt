@@ -1,9 +1,11 @@
 package app.luma.feature.folders
 
 import app.luma.core.model.MediaAccessLevel
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -36,23 +38,40 @@ class FoldersViewModelTest {
 
     @After fun tearDown() = Dispatchers.resetMain()
 
-    private fun vm(): FoldersViewModel {
-        val context = org.robolectric.RuntimeEnvironment.getApplication()
-        return FoldersViewModel(
+    private fun vm(
+        trash: FakeTrash = FakeTrash(org.robolectric.RuntimeEnvironment.getApplication())
+    ): FoldersViewModel =
+        FoldersViewModel(
             folders = folders,
             collections = collections,
-            trash = FakeTrash(context),
+            trash = trash,
             media = FakeMedia(),
             sync = sync,
             thumbnails = FakePipeline(),
         )
-    }
 
     @Test
     fun publishesOnePartitionedStateWithoutTouchingStorage() = runTest {
         val state = vm().state.first { it.loaded }
         assertEquals(listOf(1L, 2L, 3L), state.folders.map { it.idValue })
         assertEquals(setOf(1L, 3L), state.ambiguousIds)
+    }
+
+    @Test
+    fun foldersRenderBeforeTheOptionalTrashCountArrives() = runBlocking {
+        val trash = FakeTrash(org.robolectric.RuntimeEnvironment.getApplication())
+        trash.countGate = CompletableDeferred()
+        val now = System.currentTimeMillis()
+        trash.items.value = listOf(trashItem(7, 12, now), trashItem(8, 4, now))
+        val vm = vm(trash)
+
+        val loaded = vm.state.first { it.loaded }
+        assertEquals(listOf(1L, 2L, 3L), loaded.folders.map { it.idValue })
+        assertEquals("the optional badge must not hold the folder list", 0, loaded.trashCount)
+
+        trash.countGate?.complete(Unit)
+        val counted = vm.state.first { it.trashCount == 2 }
+        assertEquals(2, counted.trashCount)
     }
 
     @Test

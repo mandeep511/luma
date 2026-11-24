@@ -53,6 +53,74 @@ class PerformanceDetectorTest : LintDetectorTest() {
             )
             .indented()
 
+    private val androidDecodeApis =
+        kotlin(
+                """
+                package android.graphics
+
+                object ImageDecoder {
+                    fun decodeBitmap(source: Any?): Bitmap = Bitmap
+                    fun decodeDrawable(source: Any?): Any = Any()
+                }
+
+                object Bitmap {
+                    fun createBitmap(width: Int, height: Int): Bitmap = this
+                    fun createScaledBitmap(
+                        src: Any?,
+                        width: Int,
+                        height: Int,
+                        filter: Boolean,
+                    ): Bitmap = this
+                }
+                """
+            )
+            .indented()
+
+    private val mediaRetriever =
+        kotlin(
+                """
+                package android.media
+
+                class MediaMetadataRetriever {
+                    fun getFrameAtTime(time: Long, option: Int = 0):
+                        android.graphics.Bitmap? = null
+                    fun extractMetadata(key: Int): String? = null
+                }
+                """
+            )
+            .indented()
+
+    private val modifier =
+        kotlin(
+                """
+                package androidx.compose.ui
+                class Modifier
+                """
+            )
+            .indented()
+
+    private val drawLambdas =
+        kotlin(
+                """
+                package androidx.compose.ui.draw
+
+                import androidx.compose.ui.Modifier
+
+                fun Modifier.drawBehind(onDraw: () -> Unit): Modifier = this
+                fun Modifier.drawWithContent(onDraw: () -> Unit): Modifier = this
+                """
+            )
+            .indented()
+
+    private val canvas =
+        kotlin(
+                """
+                package androidx.compose.foundation
+                fun Canvas(onDraw: () -> Unit) {}
+                """
+            )
+            .indented()
+
     @Test
     fun testLintCanLoadTheGalleryRegistry() {
         val registry =
@@ -175,5 +243,92 @@ class PerformanceDetectorTest : LintDetectorTest() {
             .expectErrorCount(3)
             .expectContains("[LumaBlockingComposition]")
             .expectContains("[LumaRoomMainThread]")
+    }
+
+    @Test
+    fun testBlocksDecodeAndMetadataWorkInsideDrawLambdas() {
+        lint()
+            .allowMissingSdk()
+            .files(
+                androidDecodeApis,
+                mediaRetriever,
+                modifier,
+                drawLambdas,
+                canvas,
+                kotlin(
+                        """
+                        package gallery
+
+                        import android.graphics.Bitmap
+                        import android.graphics.ImageDecoder
+                        import android.media.MediaMetadataRetriever
+                        import androidx.compose.foundation.Canvas
+                        import androidx.compose.ui.Modifier
+                        import androidx.compose.ui.draw.drawBehind
+
+                        fun Modifier.badDraw() = drawBehind {
+                            ImageDecoder.decodeBitmap(null)
+                            Bitmap.createScaledBitmap(null, 10, 10, true)
+                            MediaMetadataRetriever().getFrameAtTime(0)
+                        }
+
+                        fun badCanvas() {
+                            Canvas { MediaMetadataRetriever().extractMetadata(1) }
+                        }
+
+                        class FakeDecoder { fun decodeBitmap(): Unit = Unit }
+
+                        fun Modifier.goodDraw(decoder: FakeDecoder) = drawBehind {
+                            decoder.decodeBitmap()
+                        }
+
+                        fun deferred(block: () -> Unit) = block()
+
+                        fun goodDeferred() {
+                            deferred { ImageDecoder.decodeBitmap(null) }
+                        }
+                        """
+                    )
+                    .indented(),
+            )
+            .run()
+            .expectErrorCount(4)
+            .expectContains("[LumaBlockingRender]")
+    }
+
+    @Test
+    fun testBlocksDecodeWorkDuringCompositionButAllowsADeferredCallback() {
+        lint()
+            .allowMissingSdk()
+            .files(
+                composable,
+                androidDecodeApis,
+                mediaRetriever,
+                kotlin(
+                        """
+                        package gallery
+
+                        import android.graphics.ImageDecoder
+                        import android.media.MediaMetadataRetriever
+                        import androidx.compose.runtime.Composable
+
+                        @Composable
+                        fun badComposition() {
+                            ImageDecoder.decodeBitmap(null)
+                            MediaMetadataRetriever().getFrameAtTime(0)
+                        }
+
+                        fun deferred(block: () -> Unit) = block()
+
+                        fun goodDeferred() {
+                            deferred { ImageDecoder.decodeBitmap(null) }
+                        }
+                        """
+                    )
+                    .indented(),
+            )
+            .run()
+            .expectErrorCount(2)
+            .expectContains("[LumaBlockingComposition]")
     }
 }

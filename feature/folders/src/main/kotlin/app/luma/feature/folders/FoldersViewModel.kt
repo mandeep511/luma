@@ -22,8 +22,10 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -46,12 +48,22 @@ public class FoldersViewModel(
 ) : ViewModel(), FolderMessageSource {
     public val covers: CoverRefs = CoverRefs(media)
 
+    private val catalog =
+        combine(folders.observeFolders(), collections.observeCollections()) { all, cols ->
+            buildFoldersState(all, cols, trashCount = 0)
+        }
+
+    /**
+     * The folder list must not wait for the optional trash badge. [catalog] renders as soon as the
+     * folders and collections answer; the count arrives independently and updates only that slot. A
+     * count failure keeps the list usable instead of taking the whole screen down with it.
+     */
     public val state: StateFlow<FoldersUiState> =
-        combine(folders.observeFolders(), collections.observeCollections(), trash.observeCount()) {
-                all,
-                cols,
-                trashed ->
-                buildFoldersState(all, cols, trashed)
+        combine(
+                catalog,
+                trash.observeCount().onStart { emit(0) }.catch { emit(0) },
+            ) { base, trashed ->
+                base.copy(trashCount = trashed)
             }
             .flowOn(Dispatchers.Default)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), FoldersUiState())

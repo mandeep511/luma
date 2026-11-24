@@ -3,7 +3,10 @@
 Work on main in C:\Projects\android-stuff\gallery-app\app. Run git status and git rev-parse HEAD
 before editing. Preserve other contributors' changes and use one Gradle invocation at a time.
 The implementation and checks below landed in ee7668e. Check current source before reusing
-the recorded verification results.
+the recorded verification results. The 25 November follow-up inventory is in
+[performance gates](docs/development/performance-gates.md#scoped-inventory-25-november-2026):
+`LumaBlockingRender` now rejects decode/metadata work in draw lambdas, and the Folders root no
+longer waits for the optional trash badge before rendering.
 
 
 See [performance gates](docs/development/performance-gates.md) for the checks already wired into

@@ -51,6 +51,7 @@ import app.luma.core.model.SourceKind
 import app.luma.core.model.TimelineItem
 import app.luma.core.model.TrashItem
 import app.luma.core.model.UndoToken
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -349,6 +350,9 @@ internal class FakeCollections(initial: List<MediaCollection> = emptyList()) :
  */
 internal class FakeTrash(private val context: Context) : TrashRepository {
     val items = MutableStateFlow<List<TrashItem>>(emptyList())
+
+    /** Blocks the optional count only; folder and collection flows stay independent. */
+    var countGate: CompletableDeferred<Unit>? = null
     var needsConsent = false
     val restored = mutableListOf<List<MediaId>>()
     val deleted = mutableListOf<List<MediaId>>()
@@ -363,7 +367,10 @@ internal class FakeTrash(private val context: Context) : TrashRepository {
 
     override fun observeTrash(): Flow<List<TrashItem>> = items
 
-    override fun observeCount(): Flow<Int> = items.map { it.size }
+    override fun observeCount(): Flow<Int> = flow {
+        countGate?.await()
+        items.collect { emit(it.size) }
+    }
 
     override suspend fun trash(ids: List<MediaId>): WriteAttempt<UndoToken> {
         if (needsConsent) {

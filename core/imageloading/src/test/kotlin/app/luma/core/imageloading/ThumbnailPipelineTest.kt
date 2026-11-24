@@ -80,11 +80,13 @@ class ThumbnailPipelineTest {
     private class FakeDecoder : ThumbnailDecoder {
         val decodes = AtomicInteger()
         val fileDecodes = AtomicInteger()
+        val started = java.util.Collections.synchronizedList(mutableListOf<String>())
         var gate: CompletableDeferred<Unit>? = null
         var failWith: ThumbnailResult.Failed.Reason? = null
 
         override suspend fun decode(uri: String, sizePx: Int): DecodedThumbnail {
             decodes.incrementAndGet()
+            started += uri
             gate?.await()
             failWith?.let { throw ThumbnailDecodeException(it) }
             val b = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
@@ -207,5 +209,48 @@ class ThumbnailPipelineTest {
         assertNotNull(disk.lookup("e29"))
         // A fresh instance rebuilds its index from the directory.
         assertTrue(ThumbnailDiskCache(dir, 1_000).sizeBytes in 1..1_000)
+    }
+
+    @Test
+    fun visibleLoadsStartWhileBulkIsPaused() = runBlocking {
+        val decoder = FakeDecoder().apply { gate = CompletableDeferred() }
+        val p = pipeline(decoder)
+        p.setInteracting(true)
+        val bulk = async { p.load(request(1, priority = LoadPriority.Bulk)) }
+        kotlinx.coroutines.delay(80)
+        assertTrue(
+            "bulk must wait while the user interacts: ${decoder.started}",
+            decoder.started.isEmpty(),
+        )
+
+        val visible = async { p.load(request(2, priority = LoadPriority.Visible)) }
+        kotlinx.coroutines.delay(80)
+        assertEquals(listOf("content://media/2"), decoder.started)
+
+        decoder.gate!!.complete(Unit)
+        assertTrue(visible.await() is ThumbnailResult.Ready)
+        assertTrue("the paused bulk lane must not resume on its own", bulk.isActive)
+        p.setInteracting(false)
+        assertTrue(bulk.await() is ThumbnailResult.Ready)
+        assertEquals(2, decoder.decodes.get())
+    }
+
+    @Test
+    fun cancellingAPrefetchHandleDoesNotCancelAVisibleWaiter() = runBlocking {
+        val decoder = FakeDecoder().apply { gate = CompletableDeferred() }
+        val p = pipeline(decoder)
+        val handle = p.prefetch(listOf(request(4, priority = LoadPriority.Prefetch)))
+        kotlinx.coroutines.delay(80)
+        val visible = async { p.load(request(4, priority = LoadPriority.Visible)) }
+        kotlinx.coroutines.delay(80)
+
+        handle.cancel()
+        decoder.gate!!.complete(Unit)
+        assertTrue(visible.await() is ThumbnailResult.Ready)
+        assertEquals(
+            "the visible waiter must keep the shared decode alive",
+            1,
+            decoder.decodes.get(),
+        )
     }
 }

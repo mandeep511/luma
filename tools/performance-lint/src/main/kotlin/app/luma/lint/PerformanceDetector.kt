@@ -17,9 +17,21 @@ import org.jetbrains.uast.UMethod
 
 class PerformanceDetector : Detector(), SourceCodeScanner {
     override fun getApplicableMethodNames() =
-        listOf("items", "itemsIndexed", "allowMainThreadQueries", "runBlocking", "sleep") +
-            bitmapDecodeMethods +
-            resolverMethods
+        listOf(
+            "items",
+            "itemsIndexed",
+            "allowMainThreadQueries",
+            "runBlocking",
+            "sleep",
+            "decodeBitmap",
+            "decodeDrawable",
+            "createBitmap",
+            "createScaledBitmap",
+            "getFrameAtTime",
+            "getFrameAtIndex",
+            "extractMetadata",
+            "setDataSource",
+        ) + bitmapDecodeMethods + resolverMethods
 
     override fun visitMethodCall(context: JavaContext, node: UCallExpression, method: PsiMethod) {
         if (context.isTestSource) return
@@ -34,6 +46,13 @@ class PerformanceDetector : Detector(), SourceCodeScanner {
                     node,
                     context.getNameLocation(node),
                     "Keep Room's main-thread guard enabled. Use suspend DAO calls or observable queries.",
+                )
+            isBlockingCall(method.name, pkg, owner) && runsDuringRender(node) ->
+                context.report(
+                    BLOCKING_RENDER,
+                    node,
+                    context.getNameLocation(node),
+                    "Move decode, file or metadata work out of draw; render a bitmap or value prepared off the frame.",
                 )
             isBlockingCall(method.name, pkg, owner) && runsDuringComposition(node) ->
                 context.report(
@@ -99,10 +118,33 @@ class PerformanceDetector : Detector(), SourceCodeScanner {
         return false
     }
 
+    /**
+     * True when [node] is inside a lambda that Compose runs to draw a frame. Only known Compose
+     * draw APIs count, so a callback with a colliding name never becomes a false positive.
+     */
+    private fun runsDuringRender(node: UCallExpression): Boolean {
+        for (parent in generateSequence(node.uastParent) { it.uastParent }) {
+            if (parent is UMethod) return false
+            val lambda = parent as? ULambdaExpression ?: continue
+            val call = lambda.uastParent as? UCallExpression ?: continue
+            val owner = call.resolve()?.containingClass?.qualifiedName ?: continue
+            if (call.methodName in renderLambdaMethods && isComposeDrawOwner(owner)) return true
+        }
+        return false
+    }
+
+    private fun isComposeDrawOwner(owner: String): Boolean =
+        owner.startsWith("androidx.compose.ui.") ||
+            owner.startsWith("androidx.compose.foundation.") ||
+            owner.startsWith("androidx.compose.material")
+
     private fun isBlockingCall(name: String, pkg: String, owner: String): Boolean =
         when {
             owner == "java.lang.Thread" -> name == "sleep"
             owner == "android.graphics.BitmapFactory" -> name in bitmapDecodeMethods
+            owner == "android.graphics.ImageDecoder" -> name in imageDecoderMethods
+            owner == "android.graphics.Bitmap" -> name in bitmapCreateMethods
+            owner == "android.media.MediaMetadataRetriever" -> name in metadataRetrieverMethods
             owner == "android.content.ContentResolver" -> name in resolverMethods
             pkg == "kotlinx.coroutines" -> name == "runBlocking"
             else -> false
@@ -110,7 +152,7 @@ class PerformanceDetector : Detector(), SourceCodeScanner {
 
     companion object {
         internal val issues
-            get() = listOf(LAZY_ITEM_REUSE, ROOM_MAIN_THREAD, BLOCKING_COMPOSITION)
+            get() = listOf(LAZY_ITEM_REUSE, ROOM_MAIN_THREAD, BLOCKING_COMPOSITION, BLOCKING_RENDER)
 
         private const val COMPOSABLE = "androidx.compose.runtime.Composable"
         private val lazyItemMethods = setOf("items", "itemsIndexed")
@@ -122,6 +164,19 @@ class PerformanceDetector : Detector(), SourceCodeScanner {
             )
         private val roomBuilders =
             setOf("androidx.room.RoomDatabase.Builder", "androidx.room3.RoomDatabase.Builder")
+        private val renderLambdaMethods =
+            setOf(
+                "Canvas",
+                "drawBehind",
+                "drawWithContent",
+                "drawWithCache",
+                "onDrawBehind",
+                "onDrawWithContent",
+            )
+        private val imageDecoderMethods = setOf("decodeBitmap", "decodeDrawable")
+        private val bitmapCreateMethods = setOf("createBitmap", "createScaledBitmap")
+        private val metadataRetrieverMethods =
+            setOf("getFrameAtTime", "getFrameAtIndex", "extractMetadata", "setDataSource")
         private val bitmapDecodeMethods =
             setOf(
                 "decodeFile",
@@ -152,6 +207,12 @@ class PerformanceDetector : Detector(), SourceCodeScanner {
                 "LumaBlockingComposition",
                 "Blocking work during composition",
                 "Synchronous waits, bitmap decoding and content-provider access can delay the first frame and repeat during recomposition.",
+            )
+        private val BLOCKING_RENDER =
+            issue(
+                "LumaBlockingRender",
+                "Blocking work during drawing",
+                "Decoding, metadata extraction and provider reads inside a draw lambda run on the frame that needs pixels and repeat on every redraw.",
             )
 
         private fun issue(id: String, description: String, explanation: String): Issue =
