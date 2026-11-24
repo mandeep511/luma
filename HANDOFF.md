@@ -102,3 +102,30 @@ The four detector fixtures, six Viewer action tests, seven vector lifecycle test
 Settings tests passed. Strict prototype lint returned zero errors and warnings across 32 files.
 The shared People draft had a scalar Float compile typo corrected in the working tree. That
 draft and unrelated launcher work belong to their existing lanes. Physical frame timing and a screen-off charging run remain open under the app performance and indexing work.
+
+## Review of the smaller agent's guard work
+
+Source reviewed at main db38a4c, including performance commit 2e4a603. The shared checkout
+contains ongoing unrelated feature changes. Existing verification numbers describe the recorded
+candidate and were not rerun during this documentation review.
+
+The follow-up adds LumaBlockingRender for known Android decode/metadata calls in Compose draw
+contexts, extends composition detection, unblocks the Folders root from its optional trash count,
+and adds thumbnail lane and shared-cancellation tests. The detector fixtures include same-name
+and deferred-callback controls for composition. The performance guide records the earlier gates.
+
+Two review findings remain to address when continuing the guard work.
+
+- PerformanceDetector.runsDuringRender walks through every enclosing lambda. A deferred callback
+  created within a draw callback can therefore be reported as executing during drawing. Add a
+  nested deferred-callback control, establish its execution boundary and correct the detector
+  without losing direct draw-call coverage. Also validate context-sensitive cached preparation
+  separately from per-frame drawing before broadening restrictions.
+- ThumbnailPipelineTest.visibleLoadsStartWhileBulkIsPaused and
+  cancellingAPrefetchHandleDoesNotCancelAVisibleWaiter use delay(80) for ordering. Replace that
+  coordination with explicit signals or controlled scheduling. Assert the visible waiter has
+  joined the shared decode before cancelling prefetch, so a later implementation cannot pass
+  by cancellation followed by a fresh decode.
+
+Apply the [guard design and exception policy](docs/development/performance-gates.md#promoting-findings-into-checks)
+to future findings. These are source-review findings, with regression reproduction still pending.

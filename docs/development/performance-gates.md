@@ -112,3 +112,66 @@ Results on 25 November 2026:
   `drawBehind { ImageDecoder.decodeBitmap(...) }` in `:feature:folders` produced a
   `LumaBlockingRender` error and failed that module's normal `lintDebug` gate; after deleting the
   probe the module lint passed again.
+
+## Promoting findings into checks
+
+A verified performance defect should trigger a search for the general failure mechanism and an
+existing guard. When that mechanism can recur and can be detected reliably, add or extend the
+smallest suitable check and run it through the normal Gradle or CI gate.
+
+1. Describe the cost, trigger and scope. Identify the supported use cases in which the same code
+   is legitimate. Distinguish evidence from a hypothesis about a slow API.
+2. Reuse a suitable guard. Prefer symbol-aware lint for identifiable API misuse, architecture
+   checks for dependency boundaries, and production-entry behavioral tests for ordering,
+   cancellation, bounded work or publication. Use measurements when the cost depends on inputs
+   or hardware. A single-feature regression can protect that feature while a general rule is
+   still unproven.
+3. Demonstrate detection. Introduce a representative broken variant and observe the intended
+   failure, restore the fix, and rerun. Include legitimate controls with the same API and a safe
+   context, plus relevant aliases, wrappers or deferred callbacks. Keep fixtures focused on the
+   actual semantic boundary.
+4. Check adoption. Scan applicable modules, inspect findings and repair actual violations.
+   Document scope and remaining blind spots. If a pattern cannot be enforced reliably, retain its
+   behavioral regression or measured evidence and record why broader enforcement is deferred.
+
+A check earns its place by catching the harmful behavior with acceptable false positives and
+maintenance cost. Extra rules, more errors and a green build alone do not establish that outcome.
+Review the rule when supported APIs or execution contexts change.
+
+### Preventing reward hacking
+
+Keep tests tied to observable outcomes and the intended resource or threading invariant. Moving
+the same blocking work into an unexamined helper does not resolve a rendering defect. Deleting
+assertions, weakening thresholds, excluding source paths, hiding errors in a baseline or returning
+dummy data only to pass a gate needs the same behavioral justification as any other change.
+Preserve the broken-case proof when refactoring a detector or its fixtures.
+
+Use explicit synchronization or virtual time to establish test ordering. Wall-clock timeouts can
+bound a test, but a sleep does not prove that competing work reached the point being tested.
+An assertion about a queue or counter must exercise the production ownership and delivery path.
+
+### Justified exceptions and rule changes
+
+Contributors may use a local exception when the code is safe in the actual context, when a rule is
+too broad, or when practical alternatives are unavailable. Record the exact rule, affected call,
+reason, evidence and accepted cost or tradeoff beside the exception. Add an expiry or follow-up
+only if a temporary condition warrants it. Routine justified exceptions need no extra approval
+step beyond the existing workflow.
+
+Use the narrowest suppression that expresses that exception and keep other violations detectable.
+Correct a faulty detector when a legitimate class of code is misclassified, retaining regression
+fixtures for both the valid and harmful forms. Necessary changes to a test or threshold should
+explain the changed invariant and provide replacement evidence. Evaluate exceptions on their
+technical merits and retain useful functionality.
+
+### Examples of scope
+
+- Bitmap decoding directly in a draw callback is a candidate for symbol-aware lint. A callback
+  merely declared there and executed later needs different treatment. Check execution context.
+- A panel opened with ready catalog data should remain usable while optional enrichment is
+  suspended. A required join can legitimately wait. Protect the dependency contract in a
+  production-entry test.
+- Replaying an identical vector should avoid redundant publication. A changed identity can
+  require publication even with identical vector bytes. Test both paths.
+- An allocation can be expensive for large images and harmless for a tiny one-off object.
+  Establish the harmful context or measure the cost before imposing a broad prohibition.

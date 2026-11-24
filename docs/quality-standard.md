@@ -83,6 +83,13 @@ Animate transforms/opacity in hot interactions, not expensive layout work. Gestu
 
 Apply every performance rule in [AGENTS.md](../AGENTS.md) and [the performance audit](architecture/performance-audit.md). Changing progress, counts or scroll state updates the smallest necessary leaf. Keep I/O, parsing, decoding, hashing, database work and inference off the main thread. Keep hot callbacks allocation-free; stable lazy-list keys and bounded work are mandatory.
 
+When a verified performance defect can recur across features, turn its general mechanism into an
+existing or new automated check where the signal is reliable. Define applicability and legitimate
+exceptions, prove the broken case fails, and retain valid-case controls. Prefer the smallest check
+that protects real behavior. The [guard design policy](development/performance-gates.md#promoting-findings-into-checks)
+covers false positives, meaningful tests, and justified local exceptions. Keep the assertion tied
+to the user outcome when changing code or revising a rule.
+
 Treat a large library as the normal case: paging/keyset queries rather than full materialization, bounded decode concurrency and caches, size-appropriate images, revision/orientation-aware keys and explicit cancellation. Release bitmaps, streams, model leases and jobs when their owner is gone. Background work yields to interactive work under the scheduler's policy; cancellation and process recovery must not lose or duplicate durable results.
 
 For a changed hot path, record the appropriate benchmark or profiler evidence: frame distribution/jank, memory and allocations, time to useful content, query/decode/inference latency, and storage/battery impact where relevant. Use the budgets already specified in the design/architecture docs; do not invent impressive numbers. Use a physical device with the benchmark build type for performance claims and identify the device, OS, workload and build. A debug-device smoke test proves behavior, not target performance.
