@@ -138,6 +138,25 @@ class DebugIndexReceiver : BroadcastReceiver() {
                     }
                 }
             }
+            "app.luma.debug.MOVE_FACE" -> {
+                val personId = intent.getLongExtra("personId", -1L)
+                val faceId = intent.getLongExtra("faceId", -1L)
+                if (personId <= 0L || faceId <= 0L) return
+                app.onboardingScope.launch(Dispatchers.IO) {
+                    try {
+                        val result =
+                            app.graph.peopleRepository.correct(
+                                PersonCorrection.MoveFace(FaceId(faceId), PersonId(personId))
+                            )
+                        Log.i(
+                            "LumaPeople",
+                            "manual move face=$faceId person=$personId result=$result",
+                        )
+                    } catch (error: Exception) {
+                        Log.e("LumaPeople", "manual move failed", error)
+                    }
+                }
+            }
             "app.luma.debug.SPLIT_PERSON" -> {
                 val personId = intent.getLongExtra("personId", -1L)
                 val faceIds =
