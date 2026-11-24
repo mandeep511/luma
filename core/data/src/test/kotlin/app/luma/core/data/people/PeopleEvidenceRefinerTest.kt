@@ -24,6 +24,26 @@ class PeopleEvidenceRefinerTest {
     }
 
     @Test
+    fun aCoreThatContradictsItselfOnOnePhotoIsSplit() {
+        // Two identities photographed together. Their cross-photo mean stays above the cohesion
+        // floor, so a mean-only check keeps the mixed group; the same-photo contradiction must
+        // force a split.
+        val a = (1L..3L).map { face(it, 0.0) }
+        val b = (4L..6L).map { face(it, 80.0) }
+        val faces =
+            a.mapIndexed { i, f -> f.copy(mediaId = 10L + i) } +
+                b.mapIndexed { i, f -> f.copy(mediaId = 10L + i) }
+        val result = PeopleEvidenceRefiner.refine(faces, emptyList())
+        val clusters = result.rows.filter { it.clusterId != null }.groupBy { it.clusterId }
+        assertEquals(2, clusters.size)
+        assertTrue(clusters.values.all { members -> members.size == 3 })
+        assertTrue(
+            "no photographed-together pair may share a cluster",
+            clusters.values.none { members -> members.any { it.id <= 3L } && members.any { it.id >= 4L } },
+        )
+    }
+
+    @Test
     fun anExplicitSamePersonDecisionSurvivesDifferentAppearanceCores() {
         val faces = (1L..5L).map { face(it, 0.0) } + (6L..10L).map { face(it, 100.0) }
         val rules =

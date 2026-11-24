@@ -26,6 +26,13 @@ internal object PeopleEvidenceRefiner {
         val weakSupportEdge: Float = .42f,
         val weakSupportPhotos: Int = 3,
         val weakAmbiguityMargin: Float = .10f,
+        /**
+         * A same-photo contradiction forces a split only in a small core. In a large identity the
+         * same contradiction usually means two detections of one face, a reflection or a collage;
+         * splitting the whole identity there would destroy real evidence, as the frozen replay
+         * proved (Mandeep's 1,272-face core fell to 22).
+         */
+        val samePhotoSplitFaces: Int = 12,
         val maxComparisons: Long = 8_000_000,
     )
 
@@ -118,6 +125,26 @@ internal object PeopleEvidenceRefiner {
             for (photo in photos.values) sum -= photo.sumOf { it * it }
             return (sum / denominator).toFloat()
         }
+        /**
+         * A single photo cannot contain the same identity twice at unrelated angles. When it does,
+         * the proposal fused two people (a group photo, a family portrait) and its mean is not
+         * trustworthy even if it is high. This is the split trigger that a mean-only check misses.
+         */
+        fun samePhotoConflict(indices: List<Int>): Boolean {
+            val byPhoto = HashMap<Long, MutableList<Int>>()
+            for (index in indices) {
+                byPhoto.getOrPut(nodes[index].row.mediaId) { ArrayList() }.add(index)
+            }
+            for (group in byPhoto.values) {
+                if (group.size < 2) continue
+                for (left in group.indices) {
+                    for (right in left + 1 until group.size) {
+                        if (dot(group[left], group[right]) < .50f) return true
+                    }
+                }
+            }
+            return false
+        }
         val cores = ArrayList<Core>()
         val pending = ArrayList<Int>()
         pending.addAll(
@@ -130,7 +157,12 @@ internal object PeopleEvidenceRefiner {
                 .groupBy { nodes[it].row.clusterId to nodes[it].vector.size }
                 .values) {
             checkpoint()
-            if (indices.size < config.minimumPhotos || cohesion(indices) >= config.weakCohesion) {
+            val conflictSplit =
+                indices.size <= config.samePhotoSplitFaces && samePhotoConflict(indices)
+            if (
+                indices.size < config.minimumPhotos ||
+                    (cohesion(indices) >= config.weakCohesion && !conflictSplit)
+            ) {
                 cores += Core(indices, indices.firstNotNullOfOrNull { nodes[it].owner })
                 continue
             }

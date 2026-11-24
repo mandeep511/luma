@@ -1,18 +1,29 @@
 # Current installed Gallery artifact
 
-Pixel 9 runs `app-debug-main-people-v13-2026-11-22.apk` in the normal Gallery debug package. This
-is the integrated build: People v13, the scroll skim and Explore/People states, the sheet
-touch-scroll fix, and the background publication / immediate-details commits (`38caa8b`,
-`812c3a9`, `0428737`) that landed before it was assembled.
-SHA-256 `e39924e3468594a0b9c2d061a9bd456d3fbc68f235355fea139a055ccf55fd04`.
-Size 213,633,678 bytes. Installed in place 25 November 2026 at 01:23:43 IST; the on-device hash
-matches. It supersedes the 01:12 build; no data reset.
-The v13 catalog marker is `complete` on 8,912 face rows. Read-only audit after publication:
-175 persons (172 visible), integrity `ok`, 0 anchored faces with a cluster id, 0 empty unnamed
-persons, 0 orphan clusters, 178 two-photo faces Review-reachable, 1,777 ambiguous. 599 Mandeep has
-2,031 faces / 1,953 photos; 718 is absent; 1708/1735 remain empty.
-Gate: designsystem 118, data 444, people 64, search 97 = 723 tests, 0 failures; assembly passed.
+Pixel 9 runs `app-debug-people-v14-2026-11-25.apk` in the normal Gallery debug package. This is the
+integrated build: People v14 fragment recovery and over-merge split, the scroll skim and
+Explore/People states, the sheet touch-scroll fix, and the background publication / immediate-details
+commits. SHA-256 `81369d70b145a3ad418263bf04f2516a3c79f8cada00d9fd1ca638478c49d7da`.
+Size 215,940,730 bytes. Installed in place 25 November 2026 at 03:20:52 IST; the on-device hash
+matches. No data reset.
+The catalog marker is `people.regroup.batch.v14 = complete` on **10,310** face rows. Read-only audit
+after publication and the manual split: 207 persons (204 visible), integrity `ok`, 0 anchored faces
+with a cluster id, 0 empty unnamed persons, 0 orphan clusters, 106 two-photo clusters / 214 faces
+Review-reachable, 0 one-photo unowned clusters, 2,229 ambiguous. 599 has 2,179 faces / 2,097 photos;
+600 983 / 973; 602 650 / 630; 620 586 / 545; 1709 708 / 677.
+The v14 pass folded seven duplicate people (706, 1957, 705, 703, 1960, 1959, 1958) into 620 with
+strongest cross-photo scores .774… .573, and split the two women in 1852 into 1852 and 2022 with
+cannot-link constraints. A complete-linkage .72 split was tested and rejected because it cut person
+1806 (one man, two occasions) into two. Residual lookalike pairs remain separate by design.
+Gate: designsystem 118, data 452, people 64, search 97 = 731 tests, 0 failures; assembly passed.
 See the [verification ledger](../docs/development/verification-ledger.md) for coverage and limits.
+
+# Historical v13 artifact (superseded)
+
+`app-debug-main-people-v13-2026-11-22.apk`; SHA-256
+`e39924e3468594a0b9c2d061a9bd456d3fbc68f235355fea139a055ccf55fd04`, 213,633,678 bytes,
+installed 25 November 2026 at 01:23:43 IST and superseded at 03:20. v13 marker on 8,912 faces;
+718->599 recovery 78/116, 0 identity conflicts, mixed cohorts unchanged.
 
 # Historical 01:12 artifact (superseded)
 

@@ -66,6 +66,38 @@ compatible ownership, rejection and same-photo evidence. Only mutual best matche
 Tentative attachments to the same group are also compared with each other when they come from one
 photo. Incompatible candidates without a clear winner stay in Review.
 
+### v14 fragment adoption and over-merge split
+
+Generation `people.regroup.batch.v14` adds two evidence-backed paths after the 25 November device
+audit. Both are inspectable constants, not person/name/path special cases.
+
+- **Asymmetric fragment adoption.** A small group (at most 15 photos) may fold into a large identity
+  (at least 30 photos) when at least two of its photos and three of the target's photos reach a
+  `.50` cross-photo edge, the strongest pair reaches `.55`, the runner-up is at least `.10` behind,
+  the target's exact cross-photo cohesion is at least `.42`, and the supporting detections meet the
+  `.85` seed-confidence floor. It never merges two small or two medium groups, so a pair of
+  lookalike siblings cannot be collapsed by this path. Shared photos do not veto the path: a
+  collage or a mirror selfie is not two people, and the independent-photo support carries the
+  decision. A confirmed owner decision still wins, and a cannot-link pair is never adopted.
+- **Same-photo contradiction split.** In a core of at most 12 faces, two faces on one photo below
+  `.50` force a rebuild. One photo cannot contain the same identity twice at unrelated angles; a
+  group photo that fused two people must be split. The cap is deliberate: duplicate detections and
+  reflections in a large identity are common, and the frozen replay showed an uncapped version cut
+  a 1,272-face core to 22.
+- **Reconciliation after publication.** `rebuildAutomaticGroups` calls the duplicate merger after
+  the generation commits. A promoted small appearance mode can no longer stay a separate person
+  until the next ingestion batch. The merger logs each `from -> into` pair and its strongest
+  cross-photo score.
+- **Confirmed anchors are not cluster members.** `assign(confirm = true)` clears `clusterId`, and
+  publication also detaches anchors. A maintenance action exists for an explicit split that ran
+  outside publication.
+
+A complete-linkage split at the `.72` merge floor was also implemented and **rejected**: it
+separated the two women in one cluster but cut person 1806, who is one man photographed on two
+occasions, into two people. The shipped refiner keeps only the same-photo contradiction split.
+Residual lookalike pairs (different centroid/evidence trade-offs) stay separate and are left for
+Review or a manual Merge; they are not auto-merged.
+
 ## Scheduling, publication and lifecycle
 
 A unique WorkManager startup fallback in app/people owns durable catalog maintenance across Activity
@@ -103,7 +135,8 @@ identities eligible. Stranger is unknown; Not a face excludes detector feedback 
 Merge/Split/Tag/Hide/Set cover/This is me keep their existing transaction and Undo behavior.
 A manual group merge is an owner correction and must not be counted as an automatic accuracy result.
 Naming alone changes no recognition labels. Publishing detaches confirmed anchors from automatic
-clusters while keeping their person id; an explicit decision is not a machine cluster member.
+clusters while keeping their person id; a confirmed assignment also clears the cluster id at the
+correction itself, so an explicit decision is never a machine cluster member.
 Unnamed empty automatic person shells are pruned after summary refresh. Named rows and any row with
 a face, constraint or cluster reference are retained. Review includes ambiguous None/Suggested rows,
 unassigned candidates without a proposed person, and faces in unowned clusters with at least two

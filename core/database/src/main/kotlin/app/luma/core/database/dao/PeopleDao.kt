@@ -384,6 +384,10 @@ interface PeopleDao {
     )
     suspend fun detachInvisibleAutomaticFaces()
 
+    /** Explicit decisions are not automatic cluster members; publication normally detaches them. */
+    @Query("SELECT * FROM faces WHERE assignment >= 2 AND cluster_id IS NOT NULL")
+    suspend fun anchoredClusteredFaces(): List<FaceEntity>
+
     /** Snapshot for a clean regroup. Visibility is rechecked before publication. */
     @Query(
         "SELECT f.* FROM faces f JOIN media m ON m.id = f.media_id WHERE m.accessible = 1 AND m.hidden = 0 AND f.assignment >= 0 ORDER BY f.id"

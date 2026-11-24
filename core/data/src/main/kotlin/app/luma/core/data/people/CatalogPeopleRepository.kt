@@ -302,7 +302,19 @@ class CatalogPeopleRepository(
                             kv.putKv(KvEntity(countKey, dao.regroupFaceCount().toString()))
                             true
                         }
-                        if (committed) return@withLock true
+                        if (committed) {
+                            // A rebuild can leave a small appearance mode as its own person even
+                            // though the large identity it belongs to is already in the catalog.
+                            // Reconcile after publication so the new generation is visible without
+                            // waiting for the next ingestion batch.
+                            val merged = reconcileDuplicatePeople(clock.now(), force = true)
+                            if (merged > 0)
+                                android.util.Log.i(
+                                    "LumaPeople",
+                                    "duplicate reconciliation merged=$merged",
+                                )
+                            return@withLock true
+                        }
                     }
                     false
                 } finally {
@@ -782,6 +794,7 @@ class CatalogPeopleRepository(
             refreshClusters(touchedClusters, touched, now)
             if (touched.isNotEmpty()) dao.refreshPersons(touched.toList(), now)
             reconcileDuplicatePeople(now)
+            Unit
         }
     }
 
@@ -830,10 +843,10 @@ class CatalogPeopleRepository(
      * centroid. Reconcile only strong, independently compatible matches; user names and cannot-link
      * decisions remain authoritative. Throttled because this is a catalog-wide comparison.
      */
-    private suspend fun reconcileDuplicatePeople(now: Long) {
-        if (now - lastDuplicateReconcile < DUPLICATE_RECONCILE_MS) return
+    private suspend fun reconcileDuplicatePeople(now: Long, force: Boolean = false): Int {
+        if (!force && now - lastDuplicateReconcile < DUPLICATE_RECONCILE_MS) return 0
         val people = dao.peopleWithPhotos()
-        if (people.size < 2) return
+        if (people.size < 2) return 0
         lastDuplicateReconcile = now
         val ids = people.map { it.id }
         val constraints = ids.chunked(512).flatMap { dao.constraintsOf(it) }
@@ -851,11 +864,18 @@ class CatalogPeopleRepository(
                 constraints,
                 owners,
             )
-        if (plan.isEmpty()) return
+        if (plan.isEmpty()) return 0
         val tx = Tx()
+        var merged = 0
         for (merge in plan) {
             try {
                 tx.merge(listOf(merge.from), merge.into)
+                merged++
+                android.util.Log.i(
+                    "LumaPeople",
+                    "duplicate merge from=${merge.from} into=${merge.into} " +
+                        "similarity=${"%.3f".format(merge.similarity)}",
+                )
             } catch (_: NotFound) {
                 // The plan is a snapshot. A person can disappear before its turn (another merge in
                 // this transaction, a purge, or a concurrent correction); skipping the stale entry
@@ -863,7 +883,38 @@ class CatalogPeopleRepository(
             }
         }
         if (tx.touched.isNotEmpty()) dao.refreshPersons(tx.touched.toList(), now)
+        return merged
     }
+
+    /**
+     * Debug/qualification entry point: run duplicate reconciliation even when the rebuild marker
+     * says the generation is complete. Production calls this after every rebuild and ingest.
+     */
+    suspend fun reconcileDuplicatePeopleNow(): Int =
+        withContext(io) {
+            ingestMutex.withLock {
+                if (!granted()) return@withLock 0
+                reconcileDuplicatePeople(clock.now(), force = true)
+            }
+        }
+
+    /**
+     * Debug/qualification entry point: detach explicit anchors from automatic clusters immediately
+     * instead of waiting for the next publication. Publication already applies this invariant.
+     */
+    suspend fun detachAnchoredClustersNow(): Int =
+        withContext(io) {
+            ingestMutex.withLock {
+                if (!granted()) return@withLock 0
+                val rows = dao.anchoredClusteredFaces()
+                if (rows.isEmpty()) return@withLock 0
+                db.withWriteTransaction {
+                    dao.upsertFaces(rows.map { it.copy(clusterId = null) })
+                    dao.pruneUnreferencedClusters()
+                }
+                rows.size
+            }
+        }
 
     private var lastDuplicateReconcile = 0L
 
@@ -985,6 +1036,7 @@ class CatalogPeopleRepository(
             val cluster = f.clusterId?.let { clusterById(it) }
             val targetCluster =
                 when {
+                    confirm -> null
                     cluster?.personId == personId -> cluster.id
                     f.embedding == null -> null
                     else ->

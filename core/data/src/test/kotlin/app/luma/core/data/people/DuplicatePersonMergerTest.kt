@@ -43,9 +43,9 @@ class DuplicatePersonMergerTest {
 
     @Test
     fun planNeverChainsOrReusesAPerson() {
-        // Three identical identities: one merge may run, but the survivor must never appear as a
-        // source later, and no person takes part in two merges. Chained plans crashed ingestion
-        // with NotFound when a target had already been deleted.
+        // Three identical identities: several fragments may fold into one survivor, but a person
+        // that survives must never be a later source, and no source may be reused. Chained plans
+        // crashed ingestion with NotFound when a target had already been deleted.
         val plan =
             DuplicatePersonMerger.plan(
                 people = listOf(person(1), person(2), person(3)),
@@ -57,8 +57,9 @@ class DuplicatePersonMergerTest {
                     ),
                 constraints = emptyList(),
             )
-        val participants = plan.flatMap { listOf(it.from, it.into) }
-        assertEquals(participants.size, participants.distinct().size)
+        val sources = plan.map { it.from }
+        assertEquals(sources.size, sources.distinct().size)
+        assertTrue("a survivor must not be used as a source", plan.none { it.into in sources })
     }
 
     @Test
@@ -124,6 +125,101 @@ class DuplicatePersonMergerTest {
             DuplicatePersonMerger.plan(
                     listOf(person(1), person(2)),
                     listOf(a.copy(embeddingProducer = null), b.copy(embeddingProducer = null)),
+                    emptyList(),
+                )
+                .isEmpty()
+        )
+    }
+
+    @Test
+    fun smallFragmentAdoptsIntoALargeIdentityAcrossPhotos() {
+        val large =
+            (1..30).map { face(it.toLong(), 1, 1f, 0f) }
+        val small =
+            listOf(
+                face(100, 2, .6f, .8f),
+                face(101, 2, .6f, .8f),
+            )
+        val plan = DuplicatePersonMerger.plan(listOf(person(1), person(2)), large + small, emptyList())
+        assertEquals(listOf(2L to 1L), plan.map { it.from to it.into })
+    }
+
+    @Test
+    fun twoSmallLookalikesNeverAdoptEachOther() {
+        // Both groups are the same size and only moderately similar: this is where siblings and
+        // lookalikes live. The fragment path is asymmetric and must not fire.
+        val a = listOf(face(1, 1, 1f, 0f), face(2, 1, 1f, 0f))
+        val b = listOf(face(3, 2, .6f, .8f), face(4, 2, .6f, .8f))
+        assertTrue(DuplicatePersonMerger.plan(listOf(person(1), person(2)), a + b, emptyList()).isEmpty())
+    }
+
+    @Test
+    fun fragmentAdoptionUsesCorroboratingPhotosOverOneHardAngle() {
+        // A profile, reflection or collage panel can be a very low match in the one shared photo.
+        // Two independent small photos and three large photos at the fragment edge still carry the
+        // identity; a single hard angle must not veto it.
+        val large = (1..30).map { face(it.toLong(), 1, 1f, 0f) }
+        val small =
+            listOf(
+                face(2, 2, 0f, 1f), // same photo as large face 2, deliberately different angle
+                face(100, 2, .6f, .8f),
+                face(101, 2, .6f, .8f),
+            )
+        val plan = DuplicatePersonMerger.plan(listOf(person(1), person(2)), large + small, emptyList())
+        assertEquals(listOf(2L to 1L), plan.map { it.from to it.into })
+    }
+
+    @Test
+    fun fragmentAdoptionNeedsAMarginOverTheRunnerUp() {
+        val largeA = (1..30).map { face(it.toLong(), 1, 1f, 0f) }
+        val largeB = (100..129).map { face(it.toLong(), 2, 1f, 0f) }
+        val small = listOf(face(200, 3, .6f, .8f), face(201, 3, .6f, .8f))
+        val plan =
+            DuplicatePersonMerger.plan(
+                listOf(person(1), person(2), person(3)),
+                largeA + largeB + small,
+                emptyList(),
+            )
+        assertTrue(
+            "an ambiguous runner-up must block fragment adoption",
+            plan.none { it.from == 3L || it.into == 3L },
+        )
+    }
+
+    @Test
+    fun fragmentAdoptionNeverCollapsesDistinctNames() {
+        val large = (1..30).map { face(it.toLong(), 1, 1f, 0f) }
+        val small = listOf(face(100, 2, .6f, .8f), face(101, 2, .6f, .8f))
+        assertTrue(
+            DuplicatePersonMerger.plan(
+                    listOf(person(1, "Alice"), person(2, "Bob")),
+                    large + small,
+                    emptyList(),
+                )
+                .isEmpty()
+        )
+    }
+
+    @Test
+    fun fragmentAdoptionNeverMergesLowConfidenceObjectFaces() {
+        // Mixed object/plant/artwork clusters can have a coherent mean but are not people. The
+        // fragment path only counts detections that meet the same seed confidence as the refiner.
+        val large = (1..30).map { face(it.toLong(), 1, 1f, 0f) }
+        val small =
+            listOf(
+                face(100, 2, .6f, .8f).copy(
+                    quality = 0.70f,
+                    embeddingProducer = "faces.yunet-arcface_r50",
+                ),
+                face(101, 2, .6f, .8f).copy(
+                    quality = 0.72f,
+                    embeddingProducer = "faces.yunet-arcface_r50",
+                ),
+            )
+        assertTrue(
+            DuplicatePersonMerger.plan(
+                    listOf(person(1), person(2)),
+                    large.map { it.copy(embeddingProducer = "faces.yunet-arcface_r50") } + small,
                     emptyList(),
                 )
                 .isEmpty()

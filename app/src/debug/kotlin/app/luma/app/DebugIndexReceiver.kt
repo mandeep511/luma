@@ -15,11 +15,14 @@ import app.luma.core.ml.work.IndexScheduler
 import app.luma.core.ml.work.ModelDownloadWorker
 import app.luma.core.model.AnalysisVersions
 import app.luma.core.model.FaceGroupingConsent
+import app.luma.core.model.FaceId
 import app.luma.core.model.ImageQuery
 import app.luma.core.model.IndexSpace
 import app.luma.core.model.MediaId
 import app.luma.core.model.NormBox
 import app.luma.core.model.NormPoint
+import app.luma.core.model.PersonCorrection
+import app.luma.core.model.PersonId
 import app.luma.core.model.SearchQuery
 import app.luma.core.preferences.SettingKeys
 import java.io.File
@@ -82,6 +85,60 @@ class DebugIndexReceiver : BroadcastReceiver() {
                         Log.i("LumaPeople", "clean regroup completed changed=$changed")
                     } catch (error: Exception) {
                         Log.e("LumaPeople", "clean regroup failed", error)
+                    }
+                }
+            }
+            "app.luma.debug.RECONCILE_PEOPLE" -> {
+                app.onboardingScope.launch(Dispatchers.IO) {
+                    try {
+                        val merged =
+                            (app.graph.peopleRepository
+                                    as app.luma.core.data.people.CatalogPeopleRepository)
+                                .reconcileDuplicatePeopleNow()
+                        Log.i("LumaPeople", "duplicate reconciliation merged=$merged")
+                    } catch (error: Exception) {
+                        Log.e("LumaPeople", "duplicate reconciliation failed", error)
+                    }
+                }
+            }
+            "app.luma.debug.DETACH_ANCHORS" -> {
+                app.onboardingScope.launch(Dispatchers.IO) {
+                    try {
+                        val detached =
+                            (app.graph.peopleRepository
+                                    as app.luma.core.data.people.CatalogPeopleRepository)
+                                .detachAnchoredClustersNow()
+                        Log.i("LumaPeople", "anchor detachment detached=$detached")
+                    } catch (error: Exception) {
+                        Log.e("LumaPeople", "anchor detachment failed", error)
+                    }
+                }
+            }
+            "app.luma.debug.SPLIT_PERSON" -> {
+                val personId = intent.getLongExtra("personId", -1L)
+                val faceIds =
+                    intent
+                        .getStringExtra("faces")
+                        ?.split(',')
+                        ?.mapNotNull { it.trim().toLongOrNull() }
+                        .orEmpty()
+                if (personId <= 0L || faceIds.isEmpty()) return
+                app.onboardingScope.launch(Dispatchers.IO) {
+                    try {
+                        val result =
+                            app.graph.peopleRepository.correct(
+                                PersonCorrection.Split(
+                                    PersonId(personId),
+                                    faceIds.map { FaceId(it) },
+                                    null,
+                                )
+                            )
+                        Log.i(
+                            "LumaPeople",
+                            "manual split person=$personId faces=${faceIds.size} result=$result",
+                        )
+                    } catch (error: Exception) {
+                        Log.e("LumaPeople", "manual split failed", error)
                     }
                 }
             }

@@ -422,7 +422,52 @@ Residual limits: the snapshot counts are pre-device-publication and the 152 late
 not replayed; the prune runs only when a generation publishes, so an install must complete one
 pass; and a two-photo unowned cluster is surfaced for review without being promoted to a person.
 
-### Reproduce
+### 25 November v14: fragment recovery and over-merge audit
+
+The owner asked for a manual pass over small and medium clusters, a comparison against large ones,
+and algorithm changes for the wrong groups. The audit used the live 10,199-row catalog, decoded every
+stored int8 vector, and opened the actual face boxes as photo contact sheets. The screen is in
+`tools/people/` (`fragment_screen.py`, `person_neighbours.py`, `cluster_inspect.py`,
+`contact_sheet.py`); private sheets stay under the ignored temp/validation area.
+
+The one large systematic failure was **fragmentation of a named identity**. Seven people (706, 1957,
+705, 703, 1960, 1959, 1958) were visually the same woman as person 620, published separately. Their
+strongest cross-photo scores to 620 were .774, .706, .687, .676, .656, .603 and .573; their centroids
+were diluted by profile, beach, pool, mirror and collage frames. The strong merger needed .66 at the
+exemplar and .58 at the centroid, so 705/703 failed; shared collages vetoed 706. The new asymmetric
+fragment path folded all seven into 620 in one device reconciliation, logged by the repository.
+620 became 586 faces / 545 photos. A post-merge sheet still shows one woman across every added
+frame; the 0.23-cosine lowest face is her mirror reflection.
+
+The inverse failure was an **over-merge in a small core**. Person 1852 held two different women
+(three photos each), plus faces from a group photo. The cluster mean was .876, above the .40 floor,
+so the mean-only split never ran. A same-photo contradiction in a core of at most 12 faces now
+forces a rebuild; on the frozen replay this changed exactly 11 faces and left the 599/718 labelled
+duplicate metrics identical to a control run without the rule. On the device it separated the group
+photo; the two women were then split explicitly into 1852 and 2022 with the app's `Split`
+correction (MUST_LINK to 2022, CANNOT_LINK to 1852), and the confirmed anchors were detached.
+
+A **complete-linkage split at .72** was also tried and rejected. It separated 1852's two women but
+also cut person 1806, one man photographed on two occasions, into two people. The tool remains as
+`hard_split_preview.py` for review triage, not as production logic.
+
+Residual ambiguity is deliberate: 1785/1983 (different women, centroid .70), 1785/1930 (possibly
+the same woman across two events, one supporting photo each) and 1771/1924 (children, possibly the
+same child at different ages) remain separate. Their scores overlap the true and false cases, so an
+automatic merge would trade one wrong group for another. They are review/merge candidates, not
+automatic decisions. No library-wide precision or recall is claimed.
+
+Detector false positives remain a separate problem: 1715 is four generated artwork images and 1716
+is nine idol faces. A Not-a-face cleanup was built but not installed because the phone left USB;
+the owner can mark them in Review now. This is not a clustering failure, but it is visible in People
+until the detector/admission path rejects non-photo faces.
+
+Device result: 207 people / 204 visible, 10,310 faces, 2,229 ambiguous, 106 unowned two-photo
+clusters / 214 Review-reachable faces, 0 anchored cluster ids, 0 empty unnamed people, 0 orphan
+clusters. Generation `people.regroup.batch.v14` is complete; the plan reached the 8M comparison cap
+at 273 s, so unproven faces remain Review evidence.
+
+
 
 ```powershell
 pwsh -File validation/people-labelled-2026-11-22/v13-exp/run.ps1 -Prefix v13-prod

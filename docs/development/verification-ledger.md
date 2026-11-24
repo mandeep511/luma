@@ -9,7 +9,99 @@ consolidation; the original transfer ZIP is preserved. Exact commands/limits are
 [session records](session-2026-11-11.md) and commit messages; this ledger records outcomes, not
 transcripts. Do not rerun Gradle merely to update docs.
 
-## 25 November 2026 — indexing follow-up and immediate photo details
+## 25 November 2026 - People v14 fragment recovery and over-merge audit
+
+Installed in place on the Pixel 9 at 03:20:52 IST: `base.apk` SHA-256
+`81369d70b145a3ad418263bf04f2516a3c79f8cada00d9fd1ca638478c49d7da`, 215,940,730 bytes. The
+device hash was read back and matches. The catalog is intact (`pragma integrity_check = ok`) and
+generation `people.regroup.batch.v14` is `complete` on **10,310** face rows. No data was reset.
+
+What was inspected: every cluster pair was screened with a small-to-large fragment rule, then every
+hit was opened as a photo contact sheet with the stored face box. The visual pass covered the five
+large identities, the 13 clusters flagged by same-photo contradictions or 0.50 splits, and the
+newest 3-17 photo people. The concrete defects were:
+
+1. **Duplicate reconciliation never ran after a regroup.** The merger existed but was only called
+   from face ingestion. A publication could therefore leave a small appearance mode as its own
+   person indefinitely.
+2. **A small fragment of a large multi-look identity was not adoptable.** The strong merger needs a
+   .66 exemplar and a .58 centroid; profile, mirror and collage faces sit below both even when they
+   are the same person. The old shared-photo veto also rejected collages and mirror selfies by
+   treating every same-photo pair as two people.
+3. **A high-mean core could contain two people from one group photo.** The refiner split only
+   low-cohesion cores, so a mixed core at .65 cohesion survived.
+4. **A confirmed anchor kept a cluster id after a manual split**, violating the publication
+   invariant.
+
+Changes, all in the People grouping path:
+
+- `DuplicatePersonMerger` now has an asymmetric **fragment adoption** path: a group with at most 15
+  photos may fold into one with at least 30 when at least two of its photos and three of the large
+  identity's photos reach `.50`, the strongest pair reaches `.55`, the runner-up is at least `.10`
+  behind, the target's own cross-photo cohesion is at least `.42`, and the supporting detections
+  meet the `.85` seed-confidence floor. It cannot merge two small or two medium groups, which is
+  where siblings and lookalikes live. Shared photos are allowed because a collage or a mirror is
+  not two people; the photo evidence and margin carry the decision.
+- `rebuildAutomaticGroups` calls duplicate reconciliation after publication, so the generation the
+  owner sees is already consolidated.
+- `PeopleEvidenceRefiner` treats a same-photo pair below `.50` as a contradiction in a core of at
+  most 12 faces and rebuilds it. The cap is deliberate: the frozen replay showed that applying the
+  same split to a large identity cut the 1,272-face core to 22 because duplicate detections and
+  reflections are common there.
+- A confirmed assignment now clears `clusterId`, and a debug maintenance action detaches any
+  anchor that still carries one.
+- `PeopleRebuildPolicy.GENERATION` moved to `v14` so the next publication uses the new rules.
+
+Device result. Seven duplicate people folded into 620 in one reconciliation pass, each logged with
+its evidence:
+
+| From | Into | Strongest cross-photo |
+|---|---|---|
+| 706 | 620 | .774 |
+| 1957 | 620 | .706 |
+| 705 | 620 | .687 |
+| 703 | 620 | .676 |
+| 1960 | 620 | .656 |
+| 1959 | 620 | .603 |
+| 1958 | 620 | .573 |
+
+620 now has **586 faces / 545 photos** (519 / 498 before the pass). The visual sheet after the
+merge still shows one woman across the added profile, beach, pool and collage frames; the lowest
+cosine is a mirror reflection, not a second person. The other large identities are stable: 599
+2,179 faces / 2,097 photos, 600 983 / 973, 602 650 / 630, 1709 708 / 677.
+
+One over-merge was corrected explicitly: 1852 held two different women (three photos each, best
+cross-photo .674) and was split into 1852 (3 faces / 3 photos) and 2022 (3 / 3). The app's own
+`Split` correction wrote MUST_LINK to 2022 and CANNOT_LINK to 1852, so geometry at .73 cannot
+re-merge them; the three confirmed anchors were then detached from the automatic cluster. This is
+a reviewed correction, not a threshold change.
+
+Catalog after the pass: **207 people, 204 visible; 10,310 faces, 2,229 ambiguous; 106 unowned
+two-photo clusters / 214 faces Review-reachable; 0 one-photo unowned clusters; 0 anchored faces
+with a cluster id; 0 empty unnamed people; 0 orphan clusters.** The v14 plan ran 273 s and reached
+the 8,000,000-comparison cap (`capped=true`), so this is not a claim that every possible pair was
+scored; unproven faces remain Review evidence.
+
+Residual ambiguity is recorded rather than hidden. 1785 / 1983 have centroid .70 and best .65 but
+are visually different women; 1785 / 1930 look like the same woman across two events but have only
+one supporting photo each; 1771 / 1924 are children who may be the same child at different ages or
+siblings. None of these is auto-merged. A complete-linkage split at the .72 floor was implemented,
+tested against the device, and **rejected**: it separated 1852 correctly but also cut person 1806,
+who is one man across two occasions. That negative case is why the shipped refiner keeps only the
+same-photo split.
+
+Two detector-false-positive people remain visible: 1715 is four generated Sikh artwork images and
+1716 is nine idol/statue faces. They are not real people and should be marked Not a face; a debug
+`NOT_A_FACE` cleanup was written and compiled but the phone disconnected from USB before it could be
+installed, so it is deliberately not part of the verified source. The owner can mark those faces in
+People/Review now. This is a recognition/admission gap, not a clustering threshold.
+
+Gate: `:core:designsystem` **118**, `:core:data` **452**, `:feature:people` **64**,
+`:feature:search` **97** - **731 tests, 0 failures** - plus `:app:assembleDebug`. The audit tools
+and contact-sheet commands are in `tools/people/`; private photos, vectors and generated sheets
+remain outside Git.
+
+## 25 November 2026 - indexing follow-up and immediate photo details
 
 - At 00:56 IST the earlier build's hidden catalog had caught up to 9,505 searchable vectors and
   8,188 face rows (previously 8,818 and 7,938). Gallery stayed behind another app. The catalog
