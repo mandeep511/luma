@@ -1,4 +1,4 @@
-# Performance work handoff
+# Performance guardrails handoff
 
 **Start here.** Work on `main` in `C:\Projects\android-stuff\gallery-app\app`. Read the
 [performance gates](performance-gates.md), [quality standard](../quality-standard.md) and
@@ -6,14 +6,16 @@
 
 ## Copy into the goal runner
 
-> Make Gallery feel immediate and stay smooth under realistic on-device load. Turn each verified
-> performance regression into the least expensive reliable automated check. Work on main in the
-> existing checkout. Read docs/development/performance-handoff.md and follow its order. For every
-> iteration, reproduce one user-visible symptom, inspect the actual path or trace, choose the
-> smallest fix, prove the regression fails before the fix and passes after it, and record the
-> evidence. Continue through the acceptance criteria. If physical-device access is unavailable,
-> finish independent host work and record the exact remaining device run. Preserve unrelated
-> edits, use one Gradle invocation at a time on this host, and commit verified changes locally.
+> Make specific classes of performance bugs fail Gallery's normal code checks. Expand the set
+> of narrow, enforceable rules that reject regressions before merge. Work on main in the existing
+> checkout. Read docs/development/performance-handoff.md, inventory the candidate patterns, and
+> work through them in priority order. Ship each check only when you can show a failing bad case,
+> a passing legitimate case, and enforcement through the normal Gradle or CI entry point. Use
+> symbol-aware lint for identifiable API misuse and deterministic tests for behavior. Treat
+> profiling and app fixes as supporting work when they establish a rule, repair a violation, or
+> validate its signal. Stop when the scoped inventory has been implemented or each deferred
+> candidate has a specific technical reason and a practical way to revisit it. Preserve unrelated
+> edits, run one Gradle invocation at a time on this host, and commit verified changes locally.
 
 ## What we found
 
@@ -25,22 +27,22 @@
 | Resolved call mappings can be incomplete | Timeline and Recently Deleted both had the required arguments. Lint lost their mapping with the compiled grid span signature. Read explicit names from Kotlin PSI, then use argument resolution for positional calls. Both real modules pass their rule scans with this correction. |
 | Old errors blocked the normal lint gate | Replaced configuration-insensitive Compose string reads, moved the sampled Models stream to session ownership, and handled notification permission revocation at the call site. The empty baseline is preserved. |
 
-## Next work, in order
+## Enforcement queue
 
-1. **Prove recomposition stays local.** Reuse the existing test-only hooks in
-   `core/designsystem/.../NewComponentsTest.kt`. Drive frequent progress or scroll updates
-   and assert that the containing screen or row stays stable while the intended leaf updates.
-   Start with an actual Viewer, Settings or index-status path. If a test already covers the
-   invariant, trace the next hot journey instead of duplicating the test.
-2. **Measure user journeys on the benchmark build.** Extend the existing `ViewerBenchmarks`
-   and `AllGridBenchmarks` where needed. Start with open photo → swipe-up → first useful
-   details, long grid fling or rail scrub, and search while indexing competes for resources.
-   Compare the same fixture and hardware with indexing idle and active. Record refresh rate,
-   device/OS, build, fixture, power/thermal state, run count, time to useful content, and frame
-   overrun p50/p95/p99. Compare against the existing spec budgets. Inspect Perfetto for outliers.
-3. **Fix the measured bottleneck and keep its proof.** Use a behavioral test for dependency
-   ordering, cancellation, write counts or lane fairness. Use symbol-aware lint for repeated
-   misuse of a specific API. Use device traces for timing, allocation pressure and frame pacing.
+Review the existing rules and tests first. For each candidate, record the exact prohibited
+behavior, affected scope, legitimate exceptions and intended enforcement mechanism. Start with
+these candidates and advance only when the signal is reliable.
+
+| Candidate | Check to try | Proof |
+|---|---|---|
+| High-frequency state invalidates a parent screen or row | Drive a real component with the test hooks in `core/designsystem/.../NewComponentsTest.kt`. Assert bounded parent recomposition and expected leaf updates. | A parent-level state read fails the test. The leaf-level version passes. Start with one real Viewer, Settings or index-status path. |
+| Synchronous work reaches rendering through a known API | Extend symbol-aware lint for a specific call and a provable render or main-thread context. | A blocking call in the prohibited context fails. A same-named unrelated method and an off-main or deferred call pass. |
+| Ready content waits on optional work, or replay repeats writes | Extend the behavioral tests to a second production path where the same invariant holds. | Keep optional work suspended or replay identical input. Check useful state or publication counts, with a positive control for legitimate enrichment or an actual change. |
+| Scope, cancellation or queue policy allows unbounded work | Test the production entry point with competing demand, a fake clock or a blocked dependency. | A broken cancellation or fairness policy fails a deterministic assertion. The supported retry or scheduling path passes. |
+
+Reuse existing detectors, conventions and host fixtures. Keep diagnostics actionable and preserve
+the empty lint baseline. Use a targeted trace only when it helps establish the pattern or decide
+whether a candidate can be checked reliably. Device availability does not gate the host work.
 
 ## Taste and examples
 
@@ -60,13 +62,13 @@
 
 ## Web research workflow
 
-For each bottleneck, use web search with the journey, platform and symptom. Try
+For each candidate guard, use web search to identify the Android behavior and existing ways to detect it. Try
 `Android Compose lazy grid fling Perfetto frame overrun`, `Compose binder image decode
 composition trace`, or `Jetpack Compose progress drawing deferred state reads`.
 Use Android documentation and AndroidX source first. Then look for engineers' firsthand write-ups
 or open-source changes with traces, benchmark code, before/after measurements and stated device
 conditions. Check the publication date and library versions against `gradle/libs.versions.toml`.
-Record the direct link, mechanism, why it applies here, and the local experiment. Treat unsourced
+Record the direct link, mechanism, proposed check, known exceptions and local experiment. Treat unsourced
 rules of thumb as hypotheses.
 
 - [Compose performance best practices](https://developer.android.com/develop/ui/compose/performance/bestpractices) and [Compose phases](https://developer.android.com/develop/ui/compose/performance/phases).
@@ -76,11 +78,14 @@ rules of thumb as hypotheses.
 
 ## Acceptance
 
-- Custom detector fixtures, strict prototype lint, app lint and affected regression suites pass.
-- Each changed journey has a reproducible before/after result and an automated guard for the
-  underlying mechanism. Previously verified journeys stay within the existing budgets.
-- Evidence distinguishes simulated-time tests from device measurements. Record any unmeasured
-  journeys as open. Follow the device integrity rule in the [workflow](workflow.md).
+- Each shipped guard identifies a specific failure mode and runs through the normal Gradle or CI
+  gate. Its bad example fails and its legitimate controls pass.
+- The verified repo baseline passes the new checks. Keep suppressions narrow and justified.
+  Run the detector fixtures, app lint, strict prototype lint and affected regression suites.
+- The scoped candidate inventory records what shipped and why remaining patterns could not be
+  enforced reliably. Include the evidence or tooling that would make each deferred check viable.
+- Record the affected modules, reproduction, command and result. Physical traces support decisions
+  about candidate checks where needed. Follow the device integrity rule in the [workflow](workflow.md).
 
 ## Verified on 25 November 2026
 
@@ -88,5 +93,4 @@ App debug lint passed on the shared working tree with 0 errors, 155 warnings and
 The four detector fixtures, six Viewer action tests, seven vector lifecycle tests and 102
 Settings tests passed. Strict prototype lint returned zero errors and warnings across 32 files.
 The shared People draft had a scalar Float compile typo corrected in the working tree. That
-draft and unrelated launcher work belong to their existing lanes. Physical frame timing and
-a screen-off charging run remain open.
+draft and unrelated launcher work belong to their existing lanes. Physical frame timing and a screen-off charging run remain open under the app performance and indexing work.
