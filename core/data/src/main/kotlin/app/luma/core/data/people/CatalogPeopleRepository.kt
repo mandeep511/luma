@@ -544,6 +544,7 @@ class CatalogPeopleRepository(
                 tx.saveFace(
                     f.copy(
                         personId = null,
+                        clusterId = null,
                         assignment = FaceAssignment.Stranger.ordinal,
                         ambiguous = false,
                     )
@@ -554,6 +555,7 @@ class CatalogPeopleRepository(
                 tx.saveFace(
                     f.copy(
                         personId = null,
+                        clusterId = null,
                         assignment = FaceAssignment.NotAFace.ordinal,
                         ambiguous = false,
                     )
@@ -915,6 +917,22 @@ class CatalogPeopleRepository(
                 rows.size
             }
         }
+
+    /**
+     * Debug/qualification entry point: remove automatic person/cluster shells left empty by a
+     * manual Not-a-face or Stranger correction without waiting for a new generation.
+     */
+    suspend fun pruneEmptyAutomaticPeopleNow() {
+        withContext(io) {
+            ingestMutex.withLock {
+                if (!granted()) return@withLock
+                db.withWriteTransaction {
+                    dao.pruneUnreferencedClusters()
+                    dao.pruneEmptyUnnamedPersons()
+                }
+            }
+        }
+    }
 
     private var lastDuplicateReconcile = 0L
 

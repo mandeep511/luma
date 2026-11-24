@@ -114,6 +114,30 @@ class DebugIndexReceiver : BroadcastReceiver() {
                     }
                 }
             }
+            "app.luma.debug.NOT_A_FACE" -> {
+                val faceIds =
+                    intent
+                        .getStringExtra("faces")
+                        ?.split(',')
+                        ?.mapNotNull { it.trim().toLongOrNull() }
+                        .orEmpty()
+                if (faceIds.isEmpty()) return
+                app.onboardingScope.launch(Dispatchers.IO) {
+                    try {
+                        for (id in faceIds) {
+                            app.graph.peopleRepository.correct(
+                                PersonCorrection.NotAFace(FaceId(id))
+                            )
+                        }
+                        (app.graph.peopleRepository
+                                as app.luma.core.data.people.CatalogPeopleRepository)
+                            .pruneEmptyAutomaticPeopleNow()
+                        Log.i("LumaPeople", "not-a-face marked=${faceIds.size}")
+                    } catch (error: Exception) {
+                        Log.e("LumaPeople", "not-a-face failed", error)
+                    }
+                }
+            }
             "app.luma.debug.SPLIT_PERSON" -> {
                 val personId = intent.getLongExtra("personId", -1L)
                 val faceIds =

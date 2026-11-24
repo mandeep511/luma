@@ -82,22 +82,27 @@ with a cluster id; 0 empty unnamed people; 0 orphan clusters.** The v14 plan ran
 the 8,000,000-comparison cap (`capped=true`), so this is not a claim that every possible pair was
 scored; unproven faces remain Review evidence.
 
-Residual ambiguity is recorded rather than hidden. 1785 / 1983 have centroid .70 and best .65 but
-are visually different women; 1785 / 1930 look like the same woman across two events but have only
-one supporting photo each; 1771 / 1924 are children who may be the same child at different ages or
-siblings. None of these is auto-merged. A complete-linkage split at the .72 floor was implemented,
-tested against the device, and **rejected**: it separated 1852 correctly but also cut person 1806,
-who is one man across two occasions. That negative case is why the shipped refiner keeps only the
-same-photo split.
+Residual ambiguity is recorded rather than hidden. 1785 / 1983 have centroid .70 and best .65, but
+the exact high-resolution comparison shows different women: 1983 has a longer face and sharper nose,
+and 1785 is the rounder Holi portrait. 1785 / 1930 are visually similar under Holi powder, but their
+best face pair is only **.530**, below the .55 fragment floor; they are not a merge candidate.
+1771 / 1924 are children at .623 with one supporting photo each, so they stay separate. A
+complete-linkage split at the .72 floor was implemented, tested against the device, and **rejected**:
+it separated 1852 correctly but also cut person 1806, who is one man across two occasions. That
+negative case is why the shipped refiner keeps only the same-photo split.
 
 Two detector-false-positive people remain visible: 1715 is four generated Sikh artwork images and
-1716 is nine idol/statue faces. They are not real people and should be marked Not a face; a debug
-`NOT_A_FACE` cleanup was written and compiled but the phone disconnected from USB before it could be
-installed, so it is deliberately not part of the verified source. The owner can mark those faces in
-People/Review now. This is a recognition/admission gap, not a clustering threshold.
+1716 is nine idol/statue faces. They are not real people and should be marked Not a face. The
+Not-a-face path and a debug entry point are implemented in the working source and covered by a real
+Room test (`PeopleCatalogSurfaceTest`): the test marks four faces, asserts every row loses person and
+cluster, and asserts the empty person and cluster are pruned. Applying the same transaction to a
+copy of the final catalog yields **205 people / 202 visible, 13 Not-a-face rows, 0 empty unnamed,
+0 orphan clusters**. The phone disconnected from USB before the build could be installed, so this
+one correction is **source/test evidence, not device evidence**. The owner can also mark those faces
+in People/Review now. This is a recognition/admission gap, not a clustering threshold.
 
-Gate: `:core:designsystem` **118**, `:core:data` **452**, `:feature:people` **64**,
-`:feature:search` **97** - **731 tests, 0 failures** - plus `:app:assembleDebug`. The audit tools
+Gate: `:core:designsystem` **118**, `:core:data` **453**, `:feature:people` **64**,
+`:feature:search` **97** - **732 tests, 0 failures** - plus `:app:assembleDebug`. The audit tools
 and contact-sheet commands are in `tools/people/`; private photos, vectors and generated sheets
 remain outside Git.
 

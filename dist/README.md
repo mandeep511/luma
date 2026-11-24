@@ -15,8 +15,18 @@ The v14 pass folded seven duplicate people (706, 1957, 705, 703, 1960, 1959, 195
 strongest cross-photo scores .774… .573, and split the two women in 1852 into 1852 and 2022 with
 cannot-link constraints. A complete-linkage .72 split was tested and rejected because it cut person
 1806 (one man, two occasions) into two. Residual lookalike pairs remain separate by design.
-Gate: designsystem 118, data 452, people 64, search 97 = 731 tests, 0 failures; assembly passed.
+Gate: designsystem 118, data 453, people 64, search 97 = 732 tests, 0 failures; assembly passed.
 See the [verification ledger](../docs/development/verification-ledger.md) for coverage and limits.
+
+# Pending build, not installed: Not-a-face cleanup
+
+`app-debug-not-a-face-2026-11-25.apk`, SHA-256
+`99af96b9cb45fc618fec00783d19a6207b1cf558c53883ff79ec5dfc64ec4bc7`, 215,940,730 bytes. Built from
+the same source plus the Not-a-face correction and its debug action. The phone left USB before this
+build could be installed, so it is **not device evidence**. A real Room test and an offline copy of
+the final catalog both show the intended result: 13 Not-a-face rows (1715 four artwork faces, 1716
+nine idol faces), 205 people / 202 visible, 0 empty unnamed people, 0 orphan clusters. Install with
+`adb install -r`, then run `NOT_A_FACE` with `faces=181094,181089,181091,181093,181961,181963,181899,181900,181908,181909,181885,181882,181883`.
 
 # Historical v13 artifact (superseded)
 

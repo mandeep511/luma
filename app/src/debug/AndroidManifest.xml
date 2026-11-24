@@ -33,6 +33,7 @@
                 <action android:name="app.luma.debug.RECONCILE_PEOPLE" />
                 <action android:name="app.luma.debug.SPLIT_PERSON" />
                 <action android:name="app.luma.debug.DETACH_ANCHORS" />
+                <action android:name="app.luma.debug.NOT_A_FACE" />
             </intent-filter>
         </receiver>
     </application>

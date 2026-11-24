@@ -4,9 +4,13 @@ import app.luma.core.data.TestCatalog
 import app.luma.core.data.ml.UnavailableMlGateway
 import app.luma.core.data.util.Clock
 import app.luma.core.data.util.UndoRegistry
+import app.luma.core.database.model.FaceClusterEntity
 import app.luma.core.database.model.FaceConstraintEntity
 import app.luma.core.database.model.FaceEntity
 import app.luma.core.database.model.PersonEntity
+import app.luma.core.model.FaceAssignment
+import app.luma.core.model.FaceId
+import app.luma.core.model.PersonCorrection
 import app.luma.core.preferences.InMemorySettingsSource
 import app.luma.core.preferences.SettingKeys
 import app.luma.core.preferences.SourceSettingsStore
@@ -153,6 +157,43 @@ class PeopleCatalogSurfaceTest {
                 anchors.all { it.clusterId == null },
             )
             assertEquals(3, dao.person(owner)!!.photoCount)
+        }
+    }
+
+    @Test
+    fun notAFaceRemovesThePersonAndItsAutomaticCluster() = runBlocking {
+        withRepository { catalog, people, dao ->
+            catalog.seed(4)
+            val media = catalog.db.mediaDao().visibleRows((1L..4L).toList()).associateBy { it.id }
+            val person = dao.insertPerson(person(null, TestCatalog.NOW))
+            val cluster =
+                dao.insertCluster(
+                    FaceClusterEntity(0, person, 4, "1,2,3,4", TestCatalog.NOW)
+                )
+            dao.upsertFaces(
+                (1L..4L).map { id ->
+                    face(id, id, 0.0, media.getValue(id).revision)
+                        .copy(personId = person, clusterId = cluster, assignment = 1)
+                }
+            )
+            assertEquals(1, dao.clusterCount())
+
+            for (id in 1L..4L) {
+                people.correct(PersonCorrection.NotAFace(FaceId(id)))
+            }
+            people.pruneEmptyAutomaticPeopleNow()
+
+            val rows = dao.regroupFaces().filter { it.id in 1L..4L }
+            assertTrue(
+                "not-a-face rows must not keep an identity or an automatic cluster",
+                rows.all {
+                    it.personId == null &&
+                        it.clusterId == null &&
+                        it.assignment == FaceAssignment.NotAFace.ordinal
+                },
+            )
+            assertNull("the empty unnamed person is pruned", dao.person(person))
+            assertEquals("the empty automatic cluster is pruned", 0, dao.clusterCount())
         }
     }
 

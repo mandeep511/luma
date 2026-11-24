@@ -451,16 +451,17 @@ A **complete-linkage split at .72** was also tried and rejected. It separated 18
 also cut person 1806, one man photographed on two occasions, into two people. The tool remains as
 `hard_split_preview.py` for review triage, not as production logic.
 
-Residual ambiguity is deliberate: 1785/1983 (different women, centroid .70), 1785/1930 (possibly
-the same woman across two events, one supporting photo each) and 1771/1924 (children, possibly the
-same child at different ages) remain separate. Their scores overlap the true and false cases, so an
-automatic merge would trade one wrong group for another. They are review/merge candidates, not
-automatic decisions. No library-wide precision or recall is claimed.
+Residual ambiguity is deliberate: 1785/1983 have best .65 but the high-resolution crops show
+different women (1983's face is longer with a sharper nose); 1785/1930 look similar under Holi
+powder but their best face pair is only **.530**, below the .55 fragment floor; 1771/1924 are
+children at .623 with one supporting photo each. None is auto-merged, and no further merge is
+justified by the evidence. No library-wide precision or recall is claimed.
 
 Detector false positives remain a separate problem: 1715 is four generated artwork images and 1716
-is nine idol faces. A Not-a-face cleanup was built but not installed because the phone left USB;
-the owner can mark them in Review now. This is not a clustering failure, but it is visible in People
-until the detector/admission path rejects non-photo faces.
+is nine idol faces. The Not-a-face correction and a debug entry point are implemented and covered by
+a real Room test; applying the same transaction to a copy of the final catalog yields 205 people /
+202 visible, 13 Not-a-face rows, 0 empty unnamed and 0 orphan clusters. The phone left USB before
+the build could be installed, so this is source/test evidence, not device evidence.
 
 Device result: 207 people / 204 visible, 10,310 faces, 2,229 ambiguous, 106 unowned two-photo
 clusters / 214 Review-reachable faces, 0 anchored cluster ids, 0 empty unnamed people, 0 orphan
