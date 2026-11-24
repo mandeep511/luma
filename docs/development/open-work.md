@@ -13,25 +13,25 @@ in front show 81 new completed image jobs (9,153 to 9,234) and seven new complet
 jobs (4,573 to 4,580). The catalog held at 8,818 image vectors and 7,938 face rows. Object detection
 stayed at 5,384 completed jobs and OCR at 727. These are separate failures to track.
 
-1. **Background publication.** Publish revision-checked results during a worker-owned indexing
-   window. Suspend page requests between windows without polling. Keep existing cursors across
-   visibility changes and bound the hidden delivery rate. Verify both the runtime ledger and
-   searchable catalog advance with Gallery hidden. Repeat on a wall charger with USB disconnected
-   and a screen-off interval. Keep the first full index and power policy honest.
-2. **OCR and Objects inference admission.** The live logs show short periods of model loading
-   followed by lane-sharing and thermal pacing. Trace end-to-end batches and which model holds
-   residency. Give lower-priority queues a bounded opportunity to commit while preserving the
-   existing face-majority and image shares. Verify durable Done deltas for both queues and prove
-   that lower-priority retries do not unload the GPU engine on a loop.
-3. **Long-press text.** Follow OCR changes for the current photo, even when its first catalog
-   emission is empty. Read that photo on demand for an explicit gesture when its OCR is missing.
-   Verify bounds, cancellation, text selection/copy and the normal subject fallback on non-text.
-4. **Long-press subject.** Contain speculative LiteRT load errors and try the alternate point
-   segmentation slot after a failed preferred-slot load. Verify a real mask, then Copy and Save
-   through the viewer. Check the failure message, repeated holds, and cancellation on swipe.
-5. **Performance and status.** Check that delivery does not start fresh document-probe inference
-   while hidden, and that the last catalog page lands after runtime completion. Report durable
-   image/OCR/object/face progress and named waits separately from displayed catalog coverage.
+1. **Background publication.** On the first recovery build, searchable vectors rose from 8,818
+   to 9,505 and catalog face rows from 7,938 to 8,188 while another app was in front. The follow-up
+   skips no-op replay writes and removes document classification from the result-commit path.
+   Measure the final catalog catch-up and repeat on a wall charger with USB disconnected.
+2. **OCR and Objects inference admission.** The follow-up lets lower-priority lanes earn a short
+   slice while People retains its majority window. Count durable Done deltas for both queues and
+   watch for residency churn, GPU loss, and thermal deferrals. A unit-test lease alone is no proof
+   of on-device throughput.
+3. **Long-press text.** The viewer follows late OCR and reads the current photo on explicit
+   long press if catalog geometry is absent. Check selection bounds, copy, cancellation and
+   fallback on a non-text subject on the phone.
+4. **Long-press subject.** Alternate point segmentation is available if the preferred slot fails
+   to load. A real point mask passed. Check Copy, Save, repeat holds, and swipe-away on the phone.
+5. **Photo details.** Start with the open item's file facts. Bring in camera metadata, People,
+   provenance and library facts independently. Check a cold photo and a revised photo with live
+   indexing active. Measure physical gesture and enrichment latency.
+6. **Status and performance.** Compare durable job results with published catalog coverage and
+   report named waits. Confirm hidden delivery does not issue document model probes. GPU speed
+   and full-corpus quality require separate measured physical runs.
 
 The following queue records preceding People and runtime work.
 

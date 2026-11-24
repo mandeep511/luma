@@ -7,13 +7,18 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import app.luma.core.model.MediaId
+import app.luma.core.model.MediaItem
 import app.luma.core.model.PhotoSpace
 import app.luma.designsystem.theme.LumaTheme
+import app.luma.feature.viewer.details.DetailsSamples
 import app.luma.feature.viewer.details.FakeViewerDetailsSource
+import app.luma.feature.viewer.details.ViewerDetailsSource
 import app.luma.feature.viewer.fake.SampleMedia
 import app.luma.feature.viewer.pager.ViewerWindow
 import app.luma.feature.viewer.testing.FakeViewerImageLoader
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.flow
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -36,8 +41,11 @@ class ViewerActionDispatchTest {
     private val movedOut = ArrayList<MediaId>()
     private val movedIn = ArrayList<MediaId>()
 
-    private fun show(space: PhotoSpace) {
-        val item = SampleMedia.photo(1)
+    private fun show(
+        space: PhotoSpace,
+        item: MediaItem = SampleMedia.photo(1),
+        detailsSource: ViewerDetailsSource = FakeViewerDetailsSource(),
+    ) {
         rule.setContent {
             LumaTheme {
                 ViewerContent(
@@ -50,7 +58,7 @@ class ViewerActionDispatchTest {
                     initialId = item.id,
                     favourite = false,
                     images = FakeViewerImageLoader(),
-                    detailsSource = FakeViewerDetailsSource(),
+                    detailsSource = detailsSource,
                     onPageSettled = {},
                     onToggleFavourite = {},
                     onNavigate = {},
@@ -69,6 +77,19 @@ class ViewerActionDispatchTest {
     private fun openMore() {
         rule.onAllNodesWithContentDescription("More options")[0].performClick()
         rule.mainClock.advanceTimeBy(600)
+    }
+
+    @Test
+    fun detailsShowCatalogHeadlineWhileSourceIsStillWaiting() {
+        show(
+            PhotoSpace.Library,
+            DetailsSamples.whatsappItem,
+            ViewerDetailsSource { flow { awaitCancellation() } },
+        )
+        openMore()
+        rule.onNodeWithText("Details").performClick()
+        rule.mainClock.advanceTimeBy(650)
+        rule.onNodeWithText("Saved from WhatsApp").assertIsDisplayed()
     }
 
     @Test

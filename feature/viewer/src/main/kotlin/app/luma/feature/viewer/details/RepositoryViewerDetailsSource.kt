@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 
 /**
  * The story sheet over the shared contracts (docs/architecture/contracts.md): catalog + EXIF from
@@ -82,17 +83,18 @@ class RepositoryViewerDetailsSource(
                 if (consent != FaceGroupingConsent.Granted) {
                     flowOf(Faces(consent, emptyList(), emptyMap()))
                 } else {
-                    combine(
-                        people.observeFacesIn(id),
-                        people.observePeople(includeHidden = true),
-                    ) { f, all ->
-                        val wanted = f.mapNotNullTo(HashSet()) { it.personId }
-                        Faces(
-                            consent,
-                            f,
-                            if (wanted.isEmpty()) emptyMap()
-                            else all.filter { it.id in wanted }.associateBy { it.id },
-                        )
+                    people.observeFacesIn(id).distinctUntilChanged().flatMapLatest { faces ->
+                        val wanted = faces.mapNotNullTo(HashSet()) { it.personId }
+                        if (wanted.isEmpty()) flowOf(Faces(consent, faces, emptyMap()))
+                        else
+                            people
+                                .observePeople(includeHidden = true)
+                                .map { all ->
+                                    all.filter { it.id in wanted }.associateBy { it.id }
+                                }
+                                .distinctUntilChanged()
+                                .onStart { emit(emptyMap()) }
+                                .map { Faces(consent, faces, it) }
                     }
                 }
             }
@@ -125,11 +127,15 @@ class RepositoryViewerDetailsSource(
 
         return combine(
                 details.observeDetails(id),
-                provenance.observeProvenance(id),
-                faces,
-                library,
-                combine(coverage, removeDefault) { c, r -> c to r },
-            ) { d: CatalogDetails?, p: Provenance, f: Faces, l: Library, extra ->
+                provenance.observeProvenance(id).map<Provenance, Provenance?> { it }
+                    .onStart { emit(null) },
+                faces.map<Faces, Faces?> { it }.onStart { emit(null) },
+                library.map<Library, Library?> { it }.onStart { emit(null) },
+                combine(
+                    coverage.onStart { emit(null) },
+                    removeDefault.onStart { emit(true) },
+                ) { c, r -> c to r },
+            ) { d: CatalogDetails?, p: Provenance?, f: Faces?, l: Library?, extra ->
                 if (d == null) null
                 else
                     storyDetails(
@@ -137,14 +143,14 @@ class RepositoryViewerDetailsSource(
                             item = item,
                             details = d,
                             provenance = p,
-                            consent = f.consent,
-                            faces = f.faces,
-                            people = f.people,
+                            consent = f?.consent,
+                            faces = f?.faces.orEmpty(),
+                            people = f?.people.orEmpty(),
                             faceCoverage = extra.first,
-                            recipe = l.recipe,
-                            history = l.history,
-                            collectionNames = l.collectionNames,
-                            folder = l.folder,
+                            recipe = l?.recipe ?: d.recipeState,
+                            history = l?.history.orEmpty(),
+                            collectionNames = l?.collectionNames.orEmpty(),
+                            folder = l?.folder,
                             removeLocationDefault = extra.second,
                             ocrText = d.ocrText,
                             ocrVersion = d.ocrVersion,

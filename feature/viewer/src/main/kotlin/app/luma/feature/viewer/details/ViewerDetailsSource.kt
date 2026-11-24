@@ -17,8 +17,8 @@ import kotlinx.coroutines.flow.flow
 /**
  * Everything the details sheet shows for one item: catalog facts, EXIF/XMP, provenance, faces,
  * edits and where it lives. Cold; each emission is a complete snapshot built off the main thread.
- * The first emission comes from the catalog (no file I/O); EXIF and provenance arrive later as at
- * most a couple more emissions. Null means the item is gone or no longer visible: the sheet closes.
+ * The viewer starts with the facts it already has. This flow adds catalog overrides, EXIF and
+ * independent enrichment as available. Null means the item is gone or no longer visible.
  */
 fun interface ViewerDetailsSource {
     fun observe(item: MediaItem): Flow<MediaDetails?>

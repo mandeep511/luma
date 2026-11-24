@@ -147,6 +147,7 @@ import app.luma.feature.viewer.details.ViewerDetailsLayer
 import app.luma.feature.viewer.details.ViewerDetailsPane
 import app.luma.feature.viewer.details.ViewerDetailsProgress
 import app.luma.feature.viewer.details.ViewerDetailsSource
+import app.luma.feature.viewer.details.catalogDetails
 import app.luma.feature.viewer.image.ViewerImageLoader
 import app.luma.feature.viewer.image.ViewerPhoto
 import app.luma.feature.viewer.pager.ViewerPageGestureHandler
@@ -1475,10 +1476,13 @@ private fun DetailsHost(
     onGone: () -> Unit,
     content: @Composable (MediaDetails?) -> Unit,
 ) {
-    var loaded by remember(item.id) { mutableStateOf<MediaDetails?>(null) }
+    var loaded by remember(item, source) {
+        val zone = java.time.ZoneId.systemDefault()
+        mutableStateOf(catalogDetails(item, zone, java.time.LocalDate.now(zone)))
+    }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val gone by rememberUpdatedState(onGone)
-    LaunchedEffect(item.id, item.revision, source, lifecycle) {
+    LaunchedEffect(item, source, lifecycle) {
         source.observe(item).flowWithLifecycle(lifecycle).collect { d ->
             if (d == null) gone() else loaded = d
         }

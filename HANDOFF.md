@@ -1,18 +1,16 @@
 # Continue Gallery — indexing and viewer work, 25 November 2026
 
-The combined background-delivery and viewer build is installed and hash verified on Pixel 9.
+The 25 November build on Pixel 9 includes People v13 and the background result delivery path.
 Read the [current scope and remaining work](docs/development/open-work.md#25-november--indexing-and-viewer-recovery)
-and [device evidence](docs/development/verification-ledger.md). Main includes People v13, and
-the phone's v13 generation committed over 7,938 face rows. The older install notes below are
-historical.
+and the [verification ledger](docs/development/verification-ledger.md). The older v13 install
+notes below describe the 22 November attempt.
 
-The unresolved P0 is background publication and admission. During the combined trial, the
-runtime committed 17 new image jobs and 30 face jobs, but the catalog counts stayed flat. OCR
-and Objects also stayed flat in the runtime ledger. Compare both stores per window. Check cold
-replay cost and document probes before changing GPU or thermal policy. Verify off USB and screen
-off through an entire window. Native point cutout passed one probe; Copy/Save and hardware OCR
-selection still need a viewer check.
-
+Searchable vectors rose from 8,818 to 9,505 while Gallery was hidden. The follow-up removes
+no-op replay writes and moves document scoring out of the result write path. The residency
+scheduler gives lower-priority OCR and Objects a short turn after their own wait floor even while
+People has a deep backlog. Verify both stores and all job deltas across a full charging window
+with the screen off and USB disconnected. Native point cutout passed a probe. Copy/Save,
+hardware OCR selection and real-device details latency still need viewer verification.
 
 Work on **main** in `C:\Projects\android-stuff\gallery-app\app`; embedding-open is stale.
 Read [start here](docs/start-here.md), [quality](docs/quality-standard.md),
@@ -21,7 +19,7 @@ Read [start here](docs/start-here.md), [quality](docs/quality-standard.md),
 The v13 source gate is commits `ffa5966` (evidence + catalog surfaces) and `fbc3bf4` (UI, scroll,
 sheet gesture fix). Preserve unrelated dirty launcher artwork.
 
-## Current state: v13 built and tested, not installed
+## 22 November standalone v13 install attempt
 
 The phone dropped off USB during the v13 install and had not returned. **v12 remains installed**;
 do not describe v13 as device-verified. Local artifact:
@@ -43,7 +41,7 @@ count; a quiet vertical scroll thumb covers the long surfaces; the Review person
 `LazyRow` that opens on the suggestion. The sheet's no-op overscroll effect was swallowing every
 touch scroll delta and is fixed.
 
-## Next device pass (when the cable returns)
+## Original v13 device-pass checklist
 
 1. `adb -s 51031VDAQ0008S install -r app\build\outputs\apk\debug\app-debug.apk`, verify the
    `base.apk` hash, then broadcast `app.luma.debug.REGROUP_PEOPLE`.

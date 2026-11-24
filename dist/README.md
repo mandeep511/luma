@@ -1,12 +1,12 @@
 # Current installed Gallery artifact
 
-Pixel 9 runs `app-debug-main-people-v12-2026-11-22.apk` from main `18b8c43`.
-SHA-256 `44f64f66a5a7156ee86fae580878159e4a164c1b080f1879e2131cd15824e553`.
-Size 215,878,598 bytes. Installed 22 November 2026 at 14:54:41 IST.
-The on-device hash matches. v12 catalog publication completed at 14:57:14 IST.
-See the [verification ledger](../docs/development/verification-ledger.md) for replay and quality limits.
+Pixel 9 runs `app-debug-main-indexing-details-2026-11-25.apk` in the normal Gallery debug package.
+SHA-256 `aa8d9da418283459a917c1d085001c5cf64b9cbd1cd0a6e05bad6afffc9f3a14`.
+Size 214,121,502 bytes. Installed 25 November 2026 around 01:12 IST. The on-device hash matches.
+Includes People v13, the background publication and scheduling fixes, and immediate photo details.
+See the [verification ledger](../docs/development/verification-ledger.md) for coverage and limits.
 
-# Built v13, not installed
+# Historical standalone v13 artifact
 
 `app-debug-main-people-v13-2026-11-22.apk` from main `ffa5966` + `fbc3bf4`.
 

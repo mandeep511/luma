@@ -46,7 +46,7 @@ internal class DetailsInputs(
     val details: CatalogDetails,
     /** Null until the provenance flow emits (the AI row reads "Not checked yet"). */
     val provenance: Provenance?,
-    val consent: FaceGroupingConsent,
+    val consent: FaceGroupingConsent?,
     val faces: List<Face>,
     /** The people referenced by [faces], by id. */
     val people: Map<PersonId, Person>,
@@ -355,6 +355,7 @@ private fun peopleFacts(input: DetailsInputs, d: CatalogDetails): PeopleFacts {
     // Videos are not face-scanned (the People pass reads stills). Without indexed frames there is
     // no People section, rather than a coverage panel about photos.
     if (visible.isEmpty() && input.item.kind == MediaKind.Video) return PeopleFacts.NotApplicable
+    if (input.consent == null) return PeopleFacts.Pending
     if (input.consent != FaceGroupingConsent.Granted) return PeopleFacts.GroupingOff
     if (visible.isNotEmpty()) {
         return PeopleFacts.Found(
@@ -650,7 +651,7 @@ internal fun catalogDetails(item: MediaItem, zone: ZoneId, today: LocalDate): Me
         }
     val screenshot = origin is StoryOrigin.Screenshot
     val messaging = origin as? StoryOrigin.Messaging
-    val folder = path.trimEnd('/').substringAfterLast('/').ifEmpty { "Internal storage" }
+    val folder = path.trimEnd('/').substringAfterLast('/').ifEmpty { "Folder unavailable" }
     return MediaDetails(
         origin = origin,
         date = date,
@@ -659,7 +660,6 @@ internal fun catalogDetails(item: MediaItem, zone: ZoneId, today: LocalDate): Me
         people =
             when {
                 item.kind == MediaKind.Video -> PeopleFacts.NotApplicable
-                screenshot -> PeopleFacts.NoneFound
                 else -> PeopleFacts.Pending
             },
         camera =
@@ -681,8 +681,7 @@ internal fun catalogDetails(item: MediaItem, zone: ZoneId, today: LocalDate): Me
                 trustList = "",
                 checked = false,
             ),
-        storage =
-            StorageFacts(folder = folder, location = "Internal storage, ${path.trimEnd('/')}"),
+        storage = StorageFacts(folder = folder, location = path.trimEnd('/')),
         ledger =
             persistentListOf(
                 LedgerEntry("Name", name),

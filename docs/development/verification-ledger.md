@@ -3,11 +3,35 @@
 Portable reconciliation. Historical results apply to frozen source and are not whole-app
 coverage; the device is named in each row — a **Pixel 11 Pro (API 37, 13,779 photos)** for the 11
 November AI wave, and the owner's **Pixel 9 (API 37, 23,516 photos, serial `51031VDAQ0008S`)** for
-everything since. Earlier rows describe their frozen snapshot; the **22 November section is
+everything since. Earlier rows describe their frozen snapshot; the **25 November section is
 the current integration evidence**. Under U36 stale logs/checkpoints may be removed after
 consolidation; the original transfer ZIP is preserved. Exact commands/limits are in the
 [session records](session-2026-11-11.md) and commit messages; this ledger records outcomes, not
 transcripts. Do not rerun Gradle merely to update docs.
+
+## 25 November 2026 — indexing follow-up and immediate photo details
+
+- At 00:56 IST the earlier build's hidden catalog had caught up to 9,505 searchable vectors and
+  8,188 face rows (previously 8,818 and 7,938). Gallery stayed behind another app. The catalog
+  can advance without opening Gallery. This was a USB-connected run.
+- The follow-up APK removed replay writes and document-scoring waits from publication, and added
+  short lower-priority lease opportunities without removing the People-majority allocation.
+  From 01:06 to 01:11 IST, while Gallery was hidden, face embedding Done rose from 4,730 to 4,739.
+  Image Done held at 9,294, Objects at 5,378, OCR at 727, and the catalog at 9,547 image vectors
+  and 8,755 faces. OCR attempted cold load; diagnostics include busy CPU-big lane and
+  thermal pacing near 0.88 forecast (status LIGHT). No throughput claim or full wall-charge,
+  no-ADB qualification follows from this run.
+- The next APK started photo details from the already loaded item and let optional sections
+  join independently. The unresponsive-source regression still displayed the correct
+  catalog-derived headline. Scheduler 175, ML 252, data 444, app 127 and viewer 295 tests
+  passed with no failures or skips. APK assembly passed.
+- Pixel 9 installed the normal Gallery debug package with the details change at approximately
+  01:12 IST. Device and local SHA-256 match
+  `aa8d9da418283459a917c1d085001c5cf64b9cbd1cd0a6e05bad6afffc9f3a14`.
+  APK: `dist/app-debug-main-indexing-details-2026-11-25.apk`, 214,121,502 bytes.
+  The shared checkout also had separately owned uncommitted launcher assets. The digest
+  identifies the binary. Actual swipe timing, viewer OCR selection and cutout Copy/Save
+  still need the physical interaction pass.
 
 ## 25 November 2026 — background delivery and viewer candidate
 

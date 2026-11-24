@@ -43,6 +43,11 @@ sheet buttons ─▶ DetailsActions (ViewerViewModel) ─▶ repositories ─▶
   previews are kept. The new photo never queues behind the previous page's preview job.
 - **Chrome scrim (14 November 2026).** The date, Back and More sit over the edge-to-edge photo. A constant canvas fade under the top chrome (`ViewerTopScrim`) and a lighter one under the bottom action bar (`ViewerBottomScrim`) keep them legible on white skies, document scans, panoramas and dark photos in both viewer themes. The gradient uses `colors.canvas` (Umber night → a dark scrim; light viewer → an ivory veil), so it is the surface's own material, not a new overlay colour. It rides `chromeAlpha`: shown only while chrome is shown, reduced motion snaps with it. No blur and no per-photo sampling.
 - `details/DetailsMapper.kt` is a pure mapping from repository facts to the sheet model, and `DetailsCopy` writes every sentence.
+- **First details frame** uses the viewer's in-memory media item for the date, file size,
+  dimensions, format and path. The sheet then takes catalog/EXIF, provenance, People and library
+  updates without waiting for every optional stream's first result. No metadata read is started
+  before the pane is engaged. The pane resets on item/revision change and closes on a catalog
+  removal.
 - **Things and text** come from the catalog, not fixtures: `CatalogMediaDetailsRepository` joins
   `media_objects` and `media_text` on the media row's current revision, so the sheet only shows
   labels and OCR the photo really has right now. `OcrEvidence` marks card/email/phone-like
