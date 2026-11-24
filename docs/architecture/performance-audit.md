@@ -205,14 +205,15 @@ Result at the end of the audit: **0 errors in 42 files**. Motion is now at 0 err
 
 ### Compose
 
+The [performance gates](../development/performance-gates.md) describe the native lint checks and behavioral tests enforced today. The remaining proposals below are candidates for measured hot paths.
+
 Four layers, cheapest first:
 
 1. **Static checks in CI.**
    - Add Slack's `com.slack.lint.compose:compose-lint-checks`, which flags unstable parameters, Modifier ordering and `remember` misuse.
-   - Add three small custom lint or detekt rules for this codebase:
+   - Evaluate these additional custom lint rules for measured hot paths:
      - (a) `Stroke(`, `Path(`, `Paint(`, `Brush.*Gradient(` or `TextStyle.copy(` inside a `drawBehind`, `onDrawBehind`, `drawWithContent` or `Canvas` lambda, or in a composable body. Allowed only inside `drawWithCache {}` (outside its `onDraw*`) or `remember {}`.
      - (b) `Modifier.offset(x.dp)`, `.alpha(state)`, `.padding(state)` or `.size(state)` fed by an `animate*AsState` or `Animatable` value. Use `offset {}` or `graphicsLayer {}`.
-     - (c) `items(`, `itemsIndexed(` or `LazyVerticalGrid` items without `key =` and `contentType =`.
 2. **Compose compiler reports gate.** CI builds `-Pluma.composeReports=true` and runs a script over `build/compose-reports/*-composables.txt`. It fails on any `restartable` composable that is not `skippable` in `core/designsystem` or `feature/*`, and on any new `unstable class` used as a parameter. Baseline today: 121 of 121 skippable, 1 unstable class, which is internal.
 3. **Recomposition-count tests** (Compose ui-test, JVM, Robolectric). Add a test-only `RecompositionCounter` (`SideEffect { count++ }`, wrapped around the composable under test and around its leaf). For each hot component, drive the moving input N times inside `composeRule.runOnIdle` and assert the counts:
    - `LumaDateScrubber`: 120 thumb moves and 10 label changes → outer at most 1, bubble leaf at most 10. Guards K-DS-1.

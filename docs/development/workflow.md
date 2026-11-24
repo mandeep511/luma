@@ -49,6 +49,11 @@ Broader compilation/test/lint is batched after multiple coherent implementations
 
 Independent review reports separately on spec/quality correctness, compilation, tests, lint, real runtime/visual behavior and physical performance. Give the responsible builder actionable findings with reproduction, path and failed assertion/observation. Fix the cause, retain correct assertions, then run focused regression and affected integration gates. Coordinate review fixes with the owning builder and current dependency contract; do not let independent workers silently collide. Repeat when evidence shows a defect; skip redundant full reruns without new changes or unresolved concerns. [U17/U19](user-intent-audit.md#u17) require the independent test stage, not endless testing as a substitute for product progress.
 
+For rendering, indexing or other hot-path changes, apply the [performance gates](performance-gates.md).
+When the defect is a dependency stall, exercise the real entry point with the dependency suspended
+and assert the useful state before it is released. Run the app lint gate for native performance
+rules and the lint fixtures when changing a detector.
+
 ## 5. Prove the production journey
 
 Use the [Windows guide](windows.md) for invocation/environment and current [verification ledger](../project-state.md) links for prior results. Select focused Gradle module/test tasks for the actual dependency boundary, then the appropriate combined integration gates. The repository's broad gate is `assembleDebug testDebugUnitTest :app:lintDebug`; its exact scope and outcome must be recorded rather than assumed from a narrower green suite. Partial/interrupted runs remain incomplete. Do not run broad gates for documentation consolidation.

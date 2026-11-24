@@ -1,5 +1,11 @@
 # Continue Gallery — indexing and viewer work, 25 November 2026
 
+## Performance goal and next agent
+
+Use the [performance handoff](docs/development/performance-handoff.md) for the copy-ready goal,
+examples, research instructions and next measurement. The [performance gates](docs/development/performance-gates.md)
+describe the automated rules and the swipe-up and replay regressions.
+
 The 25 November build on Pixel 9 includes People v13 and the background result delivery path.
 Read the [current scope and remaining work](docs/development/open-work.md#25-november--indexing-and-viewer-recovery)
 and the [verification ledger](docs/development/verification-ledger.md). The older v13 install

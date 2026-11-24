@@ -358,14 +358,9 @@ private fun DeleteFacesRow(
 
 // ---- Models -----------------------------------------------------------------------------------
 
-@OptIn(FlowPreview::class)
-private fun sampledModels(c: SettingsController) =
-    c.env.ai.models.sample(250).distinctUntilChanged()
-
 @Composable
 private fun ModelsList(c: SettingsController) {
-    val models by
-        remember(c) { sampledModels(c) }.collectAsStateWithLifecycle(c.env.ai.models.value)
+    val models by c.modelRows.collectAsStateWithLifecycle()
     Column {
         val rows = models
         if (rows == null) {

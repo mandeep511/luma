@@ -70,6 +70,28 @@ class ImageVectorLifecycleTest {
     }
 
     @Test
+    fun unchangedVectorReplayDoesNotAdvanceThePublicationSequence() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        TestCatalog().use { catalog ->
+            try {
+                catalog.seed(1)
+                val index = index(catalog, scope)
+                publish(catalog, index, 1)
+                val sequence = catalog.db.searchDao().maxSeq()
+
+                assertTrue(index.put(model, listOf(1L to vector.copyOf())).isEmpty())
+                assertEquals(sequence, catalog.db.searchDao().maxSeq())
+
+                val updated = FloatArray(256) { if (it == 1) 1f else 0f }
+                assertEquals(listOf(1L), index.put(model, listOf(1L to updated)))
+                assertTrue(catalog.db.searchDao().maxSeq() > sequence)
+            } finally {
+                scope.cancel()
+            }
+        }
+    }
+
+    @Test
     fun sequenceSurvivesDeletionToZeroAndIndexRestart() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         TestCatalog().use { c ->

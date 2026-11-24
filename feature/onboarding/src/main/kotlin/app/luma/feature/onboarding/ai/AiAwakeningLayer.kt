@@ -16,7 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.luma.designsystem.component.LumaSnackbarHost
@@ -213,8 +213,8 @@ fun AiAwakeningLayer(
 @Composable
 internal fun AiConsentFeedback(controller: AiAwakeningController, modifier: Modifier = Modifier) {
     val host = remember { LumaSnackbarHostState() }
-    val context = LocalContext.current
-    LaunchedEffect(controller, context) {
+    val resources = LocalResources.current
+    LaunchedEffect(controller, resources) {
         controller.messages.collect { message ->
             val text =
                 when (message) {
@@ -226,7 +226,7 @@ internal fun AiConsentFeedback(controller: AiAwakeningController, modifier: Modi
                     AiMessage.WaitsForRoom -> R.string.onb_ai_snack_space
                 }
             host.show(
-                context.getString(text),
+                resources.getString(text),
                 tone =
                     if (message == AiMessage.SetupFailed) LumaSnackbarTone.Error
                     else LumaSnackbarTone.Neutral,

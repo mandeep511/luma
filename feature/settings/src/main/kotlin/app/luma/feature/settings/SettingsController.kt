@@ -20,10 +20,13 @@ import app.luma.feature.settings.search.SettingsSearchState
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -77,6 +80,17 @@ class SettingsController(
      */
     var forward by mutableStateOf(true)
         private set
+
+    // One subscription per Settings session, started by the Models panel's first collector.
+    @OptIn(FlowPreview::class)
+    internal val modelRows by lazy {
+        val models = env.ai.models
+        models
+            .sample(250)
+            .onStart { emit(models.value) }
+            .distinctUntilChanged()
+            .stateIn(scope, SharingStarted.WhileSubscribed(), models.value)
+    }
 
     val snackbar = LumaSnackbarHostState()
     var sheet by mutableStateOf<SheetSpec?>(null)

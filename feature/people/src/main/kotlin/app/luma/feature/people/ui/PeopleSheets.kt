@@ -261,7 +261,7 @@ internal fun PersonPickerSheet(
                 contentPadding = PaddingValues(horizontal = 20.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                items(candidates, key = { it.key }) { p ->
+                items(candidates, key = { it.key }, contentType = { "person" }) { p ->
                     PersonAvatar(
                         p,
                         images,

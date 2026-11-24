@@ -675,7 +675,11 @@ private fun Filmstrip(
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        itemsIndexed(items, key = { _, item -> item.mediaId.value }) { index, item ->
+        itemsIndexed(
+            items,
+            key = { _, item -> item.mediaId.value },
+            contentType = { _, _ -> "story-frame" },
+        ) { index, item ->
             val selected = index == current
             val painter = remember(item.mediaId) { ThumbnailPainter() }
             Box(

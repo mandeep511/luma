@@ -32,6 +32,15 @@ jobs:
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
+      - name: Prototype performance lint
+        run: node tools/perf-lint/check_prototypes.mjs --strict
+
+      - name: Performance lint rule tests
+        run: ./gradlew :tools:performance-lint:test
+
+      - name: Lint (app lints all dependencies against app/lint-baseline.xml)
+        run: ./gradlew :app:lintDebug
+
       - name: Format check
         run: ./gradlew spotlessCheck
 
@@ -40,9 +49,6 @@ jobs:
 
       - name: Unit tests
         run: ./gradlew testDebugUnitTest :core:model:test :core:common:test
-
-      - name: Lint (app lints all dependencies against app/lint-baseline.xml)
-        run: ./gradlew :app:lintDebug
 
       - name: Release + benchmark builds (R8 full mode, keep rules, lintVital)
         run: ./gradlew :app:assembleRelease :app:assembleBenchmark

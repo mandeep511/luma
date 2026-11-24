@@ -60,4 +60,5 @@ include(
     ":feature:wardrobe",
     ":baselineprofile",
     ":benchmark",
+    ":tools:performance-lint",
 )

@@ -22,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
@@ -121,7 +122,7 @@ fun ViewerScreen(
     val snackbar = remember { LumaSnackbarHostState() }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val resources = context.resources
+    val resources = LocalResources.current
     val locked = origin is ViewerOrigin.Locked
     val space = if (locked) PhotoSpace.Locked else PhotoSpace.Library
     val openAiSetup by rememberUpdatedState(onOpenAiSetup)
@@ -153,7 +154,7 @@ fun ViewerScreen(
                         .getOrNull()
                 }
                 if (uris.isEmpty()) {
-                    snackbar.show(context.getString(R.string.viewer_notice_failed))
+                    snackbar.show(resources.getString(R.string.viewer_notice_failed))
                 } else {
                     context.shareLocked(uris, item.mimeType)
                 }

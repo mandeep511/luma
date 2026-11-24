@@ -56,7 +56,7 @@ SettingsRoute -> SettingsViewModel -> SettingsController (stack, sheet, dialog, 
 - Change dot, highlight, battery knob/fill, storage bar, spend meter, reorder offsets: read in draw / `graphicsLayer` only.
 - Battery: drag state is a local `MutableFloatState`; only a detent crossing recomposes sentence/estimate/knob label.
 - Live values are sampled: root status 4 Hz, battery estimate 1 Hz, `distinctUntilChanged`.
-- AI readiness text leaves read the sampled facts; the model list samples worker/disk/runtime at 4 Hz, and each row is one catalog pack. `IndexingStatusSource` already caps at ~4 Hz.
+- AI readiness text leaves read the sampled facts; the model list uses one lazily created, subscriber-controlled StateFlow per Settings session. It seeds the latest model snapshot and samples subsequent worker, disk and runtime changes at 4 Hz. Each row is one catalog pack. `IndexingStatusSource` already caps at ~4 Hz.
 - Unknown battery/charge renders no "Now" marker and no invented percentage; unknown ETA has no duration.
 - Search ranks on Default; results have stable keys. Storage measuring, test connection, clears run on IO inside the ports. Disk snapshots and WorkManager queries run off Main.
 - Never use `innerHTML`-style rebuilds: `CheckSequenceState` creates its rows once and mutates fields.

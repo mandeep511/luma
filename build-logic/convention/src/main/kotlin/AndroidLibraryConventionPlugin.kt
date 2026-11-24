@@ -1,4 +1,5 @@
 import app.luma.buildlogic.LUMA_JAVA_VERSION
+import app.luma.buildlogic.addLumaPerformanceLint
 import app.luma.buildlogic.addUnitTestDependencies
 import app.luma.buildlogic.compileSdkVersion
 import app.luma.buildlogic.configureKotlin
@@ -19,6 +20,7 @@ class AndroidLibraryConventionPlugin : Plugin<Project> {
     override fun apply(target: Project) {
         with(target) {
             pluginManager.apply("com.android.library")
+            addLumaPerformanceLint()
 
             extensions.configure<LibraryExtension> {
                 namespace = lumaNamespace()

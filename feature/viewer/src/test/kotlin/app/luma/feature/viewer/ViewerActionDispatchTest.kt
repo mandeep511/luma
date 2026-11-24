@@ -6,6 +6,8 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import app.luma.core.model.MediaId
 import app.luma.core.model.MediaItem
 import app.luma.core.model.PhotoSpace
@@ -88,6 +90,20 @@ class ViewerActionDispatchTest {
         )
         openMore()
         rule.onNodeWithText("Details").performClick()
+        rule.mainClock.advanceTimeBy(650)
+        rule.onNodeWithText("Saved from WhatsApp").assertIsDisplayed()
+    }
+
+    @Test
+    fun swipeUpShowsDetailsWhileEnrichmentIsBlocked() {
+        show(
+            PhotoSpace.Library,
+            DetailsSamples.whatsappItem,
+            ViewerDetailsSource { flow { awaitCancellation() } },
+        )
+        rule.onAllNodesWithContentDescription("Photo", substring = true)[0].performTouchInput {
+            swipeUp()
+        }
         rule.mainClock.advanceTimeBy(650)
         rule.onNodeWithText("Saved from WhatsApp").assertIsDisplayed()
     }

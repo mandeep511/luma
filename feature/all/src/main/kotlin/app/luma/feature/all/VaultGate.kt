@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import app.luma.core.vault.VaultAuthAvailability
@@ -38,6 +39,7 @@ internal fun VaultDoor(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val activity = remember(context) { context.findFragmentActivity() }
     val prompt = remember(activity) { activity?.let(::VaultPrompt) }
     var availability by remember(prompt) { mutableStateOf(prompt?.availability()) }
@@ -57,8 +59,7 @@ internal fun VaultDoor(
     // and the door names the missing prerequisite instead of pretending an Unlock can work.
     val copy = vaultDoorCopy(state, message)
     val noLock = copy == VaultDoorCopy.NoScreenLock
-    val title =
-        stringResource(if (noLock) R.string.all_locked_no_lock else R.string.all_locked)
+    val title = stringResource(if (noLock) R.string.all_locked_no_lock else R.string.all_locked)
     val body =
         when (copy) {
             VaultDoorCopy.NoScreenLock -> stringResource(R.string.all_locked_no_lock_body)
@@ -98,27 +99,27 @@ internal fun VaultDoor(
                     onClick = {
                         prompt.authenticate(
                             method = method,
-                            title = context.getString(R.string.all_locked),
-                            subtitle = context.getString(R.string.all_locked_sheet_description),
+                            title = resources.getString(R.string.all_locked),
+                            subtitle = resources.getString(R.string.all_locked_sheet_description),
                         ) { result ->
                             when (result) {
                                 VaultAuthResult.Unlocked -> onUnlocked()
                                 VaultAuthResult.Cancelled -> message = null
                                 VaultAuthResult.LockedOut ->
-                                    message = context.getString(R.string.all_locked_lockout)
+                                    message = resources.getString(R.string.all_locked_lockout)
                                 VaultAuthResult.PermanentlyLockedOut ->
                                     message =
-                                        context.getString(R.string.all_locked_lockout_permanent)
+                                        resources.getString(R.string.all_locked_lockout_permanent)
                                 VaultAuthResult.NoScreenLock -> {
                                     availability = prompt.availability()
-                                    message = context.getString(R.string.all_locked_no_lock_body)
+                                    message = resources.getString(R.string.all_locked_no_lock_body)
                                 }
                                 is VaultAuthResult.Unavailable -> {
                                     availability = prompt.availability()
-                                    message = context.getString(R.string.all_locked_error_body)
+                                    message = resources.getString(R.string.all_locked_error_body)
                                 }
                                 is VaultAuthResult.Failed ->
-                                    message = context.getString(R.string.all_locked_error_body)
+                                    message = resources.getString(R.string.all_locked_error_body)
                             }
                         }
                     },
@@ -154,4 +155,3 @@ internal fun vaultDoorCopy(
         message != null -> VaultDoorCopy.Message
         else -> VaultDoorCopy.Default
     }
-

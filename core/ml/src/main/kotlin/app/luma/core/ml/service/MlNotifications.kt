@@ -66,7 +66,11 @@ internal object MlNotifications {
 
     fun post(context: Context, id: Int, notification: Notification) {
         if (!canPost(context)) return
-        NotificationManagerCompat.from(context).notify(id, notification)
+        try {
+            NotificationManagerCompat.from(context).notify(id, notification)
+        } catch (_: SecurityException) {
+            // The user can revoke notification permission between the check and the post.
+        }
     }
 
     fun cancel(context: Context, id: Int) {

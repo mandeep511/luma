@@ -81,7 +81,7 @@ internal fun ThingsContent(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                items(things, key = { it.label }) { thing ->
+                items(things, key = { it.label }, contentType = { "thing" }) { thing ->
                     ThingCard(
                         thing = thing,
                         thumbnails = thumbnails,

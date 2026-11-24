@@ -145,6 +145,7 @@ Performance is the top priority. A change that makes the UI redo work it doesn't
 - **Stable keys and `contentType` for every lazy list or grid.** Immutable or stable models only.
 - **Animate only `graphicsLayer`/transform/opacity during scroll**, never layout properties.
 - **Measure, don't assume.** Benchmark build type on a physical device for performance claims, and add a Macrobenchmark or microbenchmark when touching a hot path.
+- **Run native performance gates.** The app lint gate rejects known blocking API calls and missing lazy-item reuse metadata. Use the [performance gates](docs/development/performance-gates.md) for the first-useful-render contract and hot-path regression tests.
 - **Check prototypes before committing:** `node tools/perf-lint/check_prototypes.mjs [dir]` (no deps; flags innerHTML rebuilds on timers/frames/events and layout-property animation; `/* perf-lint: ok <why> */` marks an accepted exception). Update in place with `design/explorations/_lib/patch.js`. Compose guards and the findings table: `docs/architecture/performance-audit.md`.
 
 ## Conventions

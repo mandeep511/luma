@@ -16,6 +16,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.luma.core.vault.VaultAuthAvailability
@@ -50,6 +51,7 @@ fun VaultSetupSheet(
     onComplete: (VaultUnlockMethod) -> Unit,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val activity = remember(context) { context.findFragmentActivity() }
     val prompt = remember(activity) { activity?.let(::VaultPrompt) }
     var availability by remember(prompt) { mutableStateOf(prompt?.availability()) }
@@ -73,32 +75,32 @@ fun VaultSetupSheet(
         offerCredential = false
         systemPrompt.authenticate(
             method = checkMethod,
-            title = context.getString(R.string.onb_vault_title),
-            subtitle = context.getString(R.string.onb_vault_prove_body),
+            title = resources.getString(R.string.onb_vault_title),
+            subtitle = resources.getString(R.string.onb_vault_prove_body),
         ) { result ->
             checking = false
             when (result) {
                 VaultAuthResult.Unlocked -> onComplete(method)
                 VaultAuthResult.Cancelled ->
-                    message = context.getString(R.string.onb_vault_prove_cancelled)
+                    message = resources.getString(R.string.onb_vault_prove_cancelled)
                 VaultAuthResult.LockedOut -> {
-                    message = context.getString(R.string.onb_vault_prove_locked_out)
+                    message = resources.getString(R.string.onb_vault_prove_locked_out)
                     offerCredential = true
                 }
                 VaultAuthResult.PermanentlyLockedOut -> {
-                    message = context.getString(R.string.onb_vault_prove_locked_out_permanent)
+                    message = resources.getString(R.string.onb_vault_prove_locked_out_permanent)
                     offerCredential = true
                 }
                 VaultAuthResult.NoScreenLock -> {
                     availability = systemPrompt.availability()
-                    message = context.getString(R.string.onb_vault_no_lock_body)
+                    message = resources.getString(R.string.onb_vault_no_lock_body)
                 }
                 is VaultAuthResult.Unavailable -> {
-                    message = context.getString(R.string.onb_vault_prove_unavailable)
+                    message = resources.getString(R.string.onb_vault_prove_unavailable)
                     offerCredential = true
                 }
                 is VaultAuthResult.Failed -> {
-                    message = context.getString(R.string.onb_vault_prove_unavailable)
+                    message = resources.getString(R.string.onb_vault_prove_unavailable)
                     offerCredential = true
                 }
             }

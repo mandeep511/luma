@@ -1,4 +1,5 @@
 import app.luma.buildlogic.LUMA_JAVA_VERSION
+import app.luma.buildlogic.addLumaPerformanceLint
 import app.luma.buildlogic.addUnitTestDependencies
 import app.luma.buildlogic.configureKotlin
 import app.luma.buildlogic.configureLumaLint
@@ -17,6 +18,7 @@ class JvmLibraryConventionPlugin : Plugin<Project> {
             // Without the lint plugin, :app's checkDependencies treats this module as an external
             // jar and never analyzes its sources.
             pluginManager.apply("com.android.lint")
+            addLumaPerformanceLint()
             extensions.configure<JavaPluginExtension> {
                 sourceCompatibility = LUMA_JAVA_VERSION
                 targetCompatibility = LUMA_JAVA_VERSION

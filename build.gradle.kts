@@ -26,7 +26,15 @@ spotless {
     // Only Gradle source roots: a repo-wide "**" glob also walks ml/ (multi-GB venv and weights)
     // and .gradle/, which made every spotless run take minutes.
     val sourceRoots =
-        listOf("app", "core", "feature", "build-logic", "baselineprofile", "benchmark")
+        listOf(
+            "app",
+            "core",
+            "feature",
+            "build-logic",
+            "baselineprofile",
+            "benchmark",
+            "tools/performance-lint",
+        )
     kotlin {
         target(sourceRoots.map { "$it/**/*.kt" })
         targetExclude("**/build/**")

@@ -75,6 +75,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
@@ -280,6 +281,7 @@ fun ViewerContent(
     val scope = rememberCoroutineScope()
     val view = LocalView.current
     val context = LocalContext.current
+    val resources = LocalResources.current
     val haptics = LumaTheme.haptics
     val motion = remember { ViewerMotion(density.density, reduced, scope) }
     // What the grid under the viewer is asked for: hide a tile only for a real flight, follow a
@@ -1163,7 +1165,7 @@ fun ViewerContent(
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
                             } catch (_: Exception) {
-                                snackbar.show(context.getString(R.string.cutout_failed))
+                                snackbar.show(resources.getString(R.string.cutout_failed))
                             } finally {
                                 cutoutBusy = false
                             }
@@ -1248,12 +1250,12 @@ fun ViewerContent(
                                 bitmap?.recycle()
                                 if (file == null || !CutoutActions.copyPhoto(context, file)) {
                                     snackbar.show(
-                                        context.getString(R.string.cutout_copy_photo_failed)
+                                        resources.getString(R.string.cutout_copy_photo_failed)
                                     )
                                     return@runFileAction
                                 }
                             }
-                            snackbar.show(context.getString(R.string.cutout_copied_photo))
+                            snackbar.show(resources.getString(R.string.cutout_copied_photo))
                         }
                     },
                     onCopySticker = {
@@ -1261,17 +1263,17 @@ fun ViewerContent(
                             val bitmap = render()
                             if (bitmap == null) {
                                 snackbar.show(
-                                    context.getString(R.string.cutout_copy_sticker_failed)
+                                    resources.getString(R.string.cutout_copy_sticker_failed)
                                 )
                                 return@runFileAction
                             }
                             val file = CutoutActions.stage(context, item, bitmap)
                             bitmap.recycle()
                             if (file != null && CutoutActions.copySticker(context, file)) {
-                                snackbar.show(context.getString(R.string.cutout_copied_sticker))
+                                snackbar.show(resources.getString(R.string.cutout_copied_sticker))
                             } else {
                                 snackbar.show(
-                                    context.getString(R.string.cutout_copy_sticker_failed)
+                                    resources.getString(R.string.cutout_copy_sticker_failed)
                                 )
                             }
                         }
@@ -1280,7 +1282,7 @@ fun ViewerContent(
                         runFileAction {
                             val bitmap = render()
                             if (bitmap == null) {
-                                snackbar.show(context.getString(R.string.cutout_failed))
+                                snackbar.show(resources.getString(R.string.cutout_failed))
                                 return@runFileAction
                             }
                             val file = CutoutActions.stage(context, item, bitmap)
@@ -1290,10 +1292,10 @@ fun ViewerContent(
                                     !CutoutActions.share(
                                         context,
                                         file,
-                                        context.getString(R.string.cutout_share_chooser),
+                                        resources.getString(R.string.cutout_share_chooser),
                                     )
                             ) {
-                                snackbar.show(context.getString(R.string.cutout_failed))
+                                snackbar.show(resources.getString(R.string.cutout_failed))
                             }
                         }
                     },
@@ -1301,7 +1303,7 @@ fun ViewerContent(
                         runFileAction {
                             val bitmap = render()
                             if (bitmap == null) {
-                                snackbar.show(context.getString(R.string.cutout_save_failed))
+                                snackbar.show(resources.getString(R.string.cutout_save_failed))
                                 return@runFileAction
                             }
                             val saved =
@@ -1312,7 +1314,7 @@ fun ViewerContent(
                                 )
                             bitmap.recycle()
                             snackbar.show(
-                                context.getString(
+                                resources.getString(
                                     if (saved) R.string.cutout_saved
                                     else R.string.cutout_save_failed
                                 )
@@ -1342,12 +1344,12 @@ fun ViewerContent(
                 onDismiss = { collectionOpen = false },
                 onAdded = { name ->
                     scope.launch {
-                        snackbar.show(context.getString(R.string.cutout_collection_added, name))
+                        snackbar.show(resources.getString(R.string.cutout_collection_added, name))
                     }
                 },
                 onFailed = {
                     scope.launch {
-                        snackbar.show(context.getString(R.string.cutout_collection_failed))
+                        snackbar.show(resources.getString(R.string.cutout_collection_failed))
                     }
                 },
             )
@@ -1371,7 +1373,7 @@ fun ViewerContent(
                                 // target reads extras; the label always survives.
                                 val clip =
                                     ClipData.newPlainText(
-                                        context.getString(
+                                        resources.getString(
                                             R.string.text_copy_label,
                                             current.displayName,
                                         ),
@@ -1476,10 +1478,11 @@ private fun DetailsHost(
     onGone: () -> Unit,
     content: @Composable (MediaDetails?) -> Unit,
 ) {
-    var loaded by remember(item, source) {
-        val zone = java.time.ZoneId.systemDefault()
-        mutableStateOf(catalogDetails(item, zone, java.time.LocalDate.now(zone)))
-    }
+    var loaded by
+        remember(item, source) {
+            val zone = java.time.ZoneId.systemDefault()
+            mutableStateOf(catalogDetails(item, zone, java.time.LocalDate.now(zone)))
+        }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val gone by rememberUpdatedState(onGone)
     LaunchedEffect(item, source, lifecycle) {
