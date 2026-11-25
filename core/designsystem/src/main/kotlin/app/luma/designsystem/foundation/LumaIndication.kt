@@ -117,11 +117,14 @@ private class LumaIndicationNode(
                         pressIn()
                     }
                     is PressInteraction.Release,
-                    is PressInteraction.Cancel,
-                    is DragInteraction.Stop,
-                    is DragInteraction.Cancel -> {
+                    is DragInteraction.Stop -> {
                         presses = max(0, presses - 1)
                         if (presses == 0) pressOut()
+                    }
+                    is PressInteraction.Cancel,
+                    is DragInteraction.Cancel -> {
+                        presses = max(0, presses - 1)
+                        if (presses == 0) cancelPress()
                     }
                     is HoverInteraction.Enter -> {
                         hovers++
@@ -161,6 +164,15 @@ private class LumaIndicationNode(
             inJob?.join()
             press.animateTo(0f, spec)
         }
+    }
+
+    private fun cancelPress() {
+        // A scroll/gesture took ownership. Do not finish a fake successful tap first.
+        pressInJob?.cancel()
+        pressInJob = null
+        releaseJob?.cancel()
+        val spec = currentValueOf(LocalLumaMotion).pressOut
+        releaseJob = coroutineScope.launch { press.animateTo(0f, spec) }
     }
 
     override fun ContentDrawScope.draw() {

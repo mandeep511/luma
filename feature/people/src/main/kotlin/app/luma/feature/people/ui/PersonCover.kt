@@ -111,6 +111,7 @@ internal fun PersonCoverCell(
     val stroke = with(LocalDensity.current) { 2.dp.toPx() }
     val radius = with(LocalDensity.current) { LumaTheme.shapes.cardRadius.toPx() }
     val selectedText = stringResource(R.string.people_selected_state)
+    val youText = stringResource(R.string.people_you)
     Column(
         modifier
             .graphicsLayer {
@@ -133,6 +134,8 @@ internal fun PersonCoverCell(
                 if (selectionMode) {
                     this.selected = selected
                     if (selected) stateDescription = selectedText
+                } else if (card.isMe) {
+                    stateDescription = youText
                 }
             }
     ) {

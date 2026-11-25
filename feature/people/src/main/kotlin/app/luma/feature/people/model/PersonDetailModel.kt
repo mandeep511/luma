@@ -10,6 +10,7 @@ import app.luma.core.model.FaceId
 import app.luma.core.model.MediaId
 import app.luma.core.model.PersonCorrection
 import app.luma.core.model.PersonId
+import app.luma.core.model.PersonPhoto
 import app.luma.core.model.TimelineItem
 import app.luma.feature.people.data.PersonCoverResolver
 import kotlinx.collections.immutable.ImmutableList
@@ -132,6 +133,15 @@ class PersonDetailModel(
                     photos.refresh()
                 }
         }
+        // The preference is global, but this page may already be cached when it changes.
+        scope.launch {
+            repo.observeNearbyEnabled().distinctUntilChanged().collect { photos.setNearbyEnabled(it) }
+        }
+        // A dismissal (and its Undo) does not change the face photo count; refresh the nearby list
+        // from the durable state so the grid reflects the correction without reopening the page.
+        scope.launch {
+            repo.observeNearbyExclusions(id).drop(1).collect { photos.refresh() }
+        }
     }
 
     private val name: String?
@@ -213,13 +223,29 @@ class PersonDetailModel(
         )
     }
 
-    /** "Not {name}" on selected photos: per-face cannot-link, one snackbar, one Undo. */
+    /**
+     * "Not {name}" on selected photos: per-face cannot-link for real assignments, plus a durable
+     * nearby dismissal for inferred photos that have no face of this person to constrain. One
+     * snackbar, one Undo for the whole action.
+     */
     fun removeFrom(mediaIds: Collection<Long>) = commands.launch {
-        val faces = facesOf(mediaIds)
-        commands.correctAll(
-            faces.map { PersonCorrection.NotThisPerson(it, id) },
-            MessageKind.RemovedFromPerson,
-            name,
+        val faceIds = ArrayList<FaceId>(mediaIds.size)
+        val faceMedia = HashSet<Long>(mediaIds.size)
+        for (mediaId in mediaIds) {
+            val faces =
+                repo.observeFacesIn(MediaId(mediaId)).first().filter { it.personId == id }
+            if (faces.isNotEmpty()) {
+                faceIds += faces.map { it.id }
+                faceMedia += mediaId
+            }
+        }
+        val nearby = mediaIds.filter { it !in faceMedia && photos.isNearby(it) }
+        if (faceIds.isEmpty() && nearby.isEmpty()) return@launch
+        commands.removeFromPerson(
+            faces = faceIds.map { PersonCorrection.NotThisPerson(it, id) },
+            nearby = nearby.map(::MediaId),
+            person = id,
+            photos = faceMedia.size + nearby.size,
         )
     }
 
@@ -246,8 +272,13 @@ class PersonDetailModel(
 }
 
 /**
- * Keyset pages of one person's photos. State changes once per page; the grid keys cells by media
- * id, so appending or a refresh never re-keys what is on screen.
+ * Keyset pages of one person's photos, optionally merged with the display-only nearby list.
+ *
+ * The face stream stays keyset-paged exactly as before. The nearby list is computed once per
+ * person when the preference is on; both are ordered by `(sortKey, mediaId)` and merged with a
+ * two-stream cursor, so a page costs one query and no re-sorting of loaded items. State changes
+ * once per page; the grid keys cells by media id, so appending or a refresh never re-keys what is
+ * on screen.
  */
 @Stable
 class PersonPhotos(
@@ -255,7 +286,7 @@ class PersonPhotos(
     private val repo: PeopleRepository,
     private val scope: CoroutineScope,
 ) {
-    var items: PersistentList<TimelineItem> by mutableStateOf(persistentListOf())
+    var items: PersistentList<PersonPhoto> by mutableStateOf(persistentListOf())
         private set
 
     var endReached: Boolean by mutableStateOf(false)
@@ -268,31 +299,105 @@ class PersonPhotos(
     var started: Boolean by mutableStateOf(false)
         private set
 
+    /** Number of display-only nearby photos in the loaded list (0 when the preference is off). */
+    var nearbyCount: Int by mutableStateOf(0)
+        private set
+
+    private var nearbyEnabled: Boolean? = null
+    private var nearby: List<PersonPhoto>? = null
+    private var nearbyIndex = 0
+    private val faceBuffer = ArrayDeque<TimelineItem>()
+    private var faceFetchedThrough: TimelineItem? = null
+    private var faceExhausted = false
+
     private var job: Job? = null
     /** Bumped by [refresh]; a superseded load neither publishes nor clears [loading]. */
     private var generation = 0
 
     fun loadMore() {
         if (loading || endReached) return
-        load(after = items.lastOrNull(), limit = PAGE, replace = false)
+        load(limit = PAGE, replace = false)
     }
 
-    /** Re-reads as many photos as are loaded now, in one query. */
+    /** Re-reads as many photos as are loaded now, including the nearby list when it is on. */
     fun refresh() {
         generation++
         job?.cancel()
-        load(after = null, limit = maxOf(PAGE, items.size), replace = true)
+        if (nearbyEnabled == true) nearby = null
+        load(limit = maxOf(PAGE, items.size), replace = true)
     }
 
-    private fun load(after: TimelineItem?, limit: Int, replace: Boolean) {
+    /**
+     * Applies the global preference. The first value is delivered by [load]; a later change
+     * rebuilds the loaded window so the grid reflects the toggle without a second page fetch.
+     */
+    fun setNearbyEnabled(enabled: Boolean) {
+        val previous = nearbyEnabled
+        nearbyEnabled = enabled
+        if (previous == null || previous == enabled) return
+        nearby = if (enabled) null else emptyList()
+        refresh()
+    }
+
+    /** True when [mediaId] is in the loaded list as a display-only nearby photo. */
+    fun isNearby(mediaId: Long): Boolean =
+        items.any { it.nearby && it.item.id.value == mediaId }
+
+    private fun load(limit: Int, replace: Boolean) {
         val gen = generation
         loading = true
         job = scope.launch {
             try {
-                val page = repo.mediaPage(person, after, limit)
+                if (nearbyEnabled == null)
+                    nearbyEnabled = repo.observeNearbyEnabled().first()
+                if (nearbyEnabled == true && nearby == null)
+                    nearby =
+                        try {
+                            repo.nearbyPhotos(person)
+                        } catch (c: kotlin.coroutines.cancellation.CancellationException) {
+                            throw c
+                        } catch (_: Throwable) {
+                            // A failed contextual pass must never take the face-only album down.
+                            emptyList()
+                        }
                 if (gen != generation) return@launch
-                items = if (replace) page.toPersistentList() else items.addAll(page)
-                endReached = page.size < limit
+                if (replace) {
+                    faceBuffer.clear()
+                    faceFetchedThrough = null
+                    faceExhausted = false
+                    nearbyIndex = 0
+                }
+                val out = ArrayList<PersonPhoto>(limit)
+                while (out.size < limit) {
+                    if (faceBuffer.isEmpty() && !faceExhausted) {
+                        val page = repo.mediaPage(person, faceFetchedThrough, PAGE)
+                        if (gen != generation) return@launch
+                        faceBuffer.addAll(page)
+                        page.lastOrNull()?.let { faceFetchedThrough = it }
+                        if (page.size < PAGE) faceExhausted = true
+                    }
+                    val face = faceBuffer.firstOrNull()
+                    val near = nearby?.getOrNull(nearbyIndex)
+                    if (face == null && near == null) break
+                    val takeNear =
+                        near != null &&
+                            (face == null ||
+                                near.item.sortKey > face.sortKey ||
+                                (near.item.sortKey == face.sortKey &&
+                                    near.item.id.value > face.id.value))
+                    if (takeNear && near != null) {
+                        out += near
+                        nearbyIndex++
+                    } else if (face != null) {
+                        out += PersonPhoto(face, nearby = false)
+                        faceBuffer.removeFirst()
+                    } else break
+                }
+                if (gen != generation) return@launch
+                items = if (replace) out.toPersistentList() else items.addAll(out)
+                val nearSize = nearby?.size ?: 0
+                nearbyCount = nearSize
+                endReached = faceExhausted && faceBuffer.isEmpty() && nearbyIndex >= nearSize
                 started = true
             } finally {
                 if (gen == generation) loading = false

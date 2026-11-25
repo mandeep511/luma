@@ -99,6 +99,10 @@ value class LumaMediaBadges(val bits: Long) {
     val isUnavailable: Boolean
         get() = bits and UNAVAILABLE != 0L
 
+    /** A display-only photo included from the same moment as a person's recognised photos. */
+    val isNearby: Boolean
+        get() = bits and NEARBY != 0L
+
     val durationSeconds: Int
         get() = (bits ushr 8).toInt()
 
@@ -107,6 +111,7 @@ value class LumaMediaBadges(val bits: Long) {
         private const val FAVORITE = 2L
         private const val BURST = 4L
         private const val UNAVAILABLE = 8L
+        private const val NEARBY = 16L
         val None = LumaMediaBadges(0L)
 
         fun of(
@@ -115,12 +120,14 @@ value class LumaMediaBadges(val bits: Long) {
             favorite: Boolean = false,
             burst: Boolean = false,
             unavailable: Boolean = false,
+            nearby: Boolean = false,
         ): LumaMediaBadges {
             var b = 0L
             if (video) b = b or VIDEO
             if (favorite) b = b or FAVORITE
             if (burst) b = b or BURST
             if (unavailable) b = b or UNAVAILABLE
+            if (nearby) b = b or NEARBY
             return LumaMediaBadges(b or (durationSeconds.coerceAtLeast(0).toLong() shl 8))
         }
     }
@@ -260,10 +267,10 @@ private fun defaultStateDescription(state: LumaTileState): String? =
  *   tiles is what makes a whole day arrive as one 160 ms sweep; nothing here animates layout.
  *
  * Lens motion (motion.md 8f): press feedback is a warm wash with fixed photo bounds, so a viewer
- * flight starts at the image's actual drawn rect. A selected tile locks focus (the 4dp inset and
- * the outline ring closing from 118% on [app.luma.designsystem.theme.LumaSprings.lock], the check
- * from 0.8 to 1); a favourite heart locks on (0.6 to 1). Under reduced motion they all appear at
- * once.
+ * flight starts at the image's actual drawn rect. Selection never changes those bounds: the photo
+ * stays full-bleed (the grid does not move when selection mode opens) and the outline ring closes
+ * from 118% on [app.luma.designsystem.theme.LumaSprings.lock] with the check from 0.8 to 1; a
+ * favourite heart locks on (0.6 to 1). Under reduced motion they all appear at once.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -609,8 +616,10 @@ private class MediaTileNode(
         val veilAlpha = veil
         val kind = state.kind
         val showsImage = state.showsImage
-        val insetMax = 4.dp.toPx()
-        val inset = insetMax * sel.coerceIn(0f, 1.15f)
+        // Selection never changes the photo's bounds. A 4dp inset used to shrink every selected
+        // photo, which read as the whole grid moving when selection mode opened and made a finger
+        // that was still land on a different cell. The ring, scrim and check carry the state now.
+        val inset = 0f
         if (density != strokeDensity) {
             strokeDensity = density
             hairline = Stroke(1.dp.toPx())
@@ -897,6 +906,38 @@ private class MediaTileNode(
                     }
                 }
             }
+        }
+        if (badges.isNearby) {
+            // Top-start is the only free corner. A quiet clock, not a label: the photo page's
+            // caption and TalkBack description carry the meaning.
+            val center = Offset(m + glyph / 2f, m + glyph / 2f)
+            drawCircle(
+                colors.badgeScrim,
+                radius = glyph * 0.58f,
+                center = center,
+                alpha = 0.45f,
+            )
+            val stroke = 1.4.dp.toPx()
+            drawCircle(
+                colors.onMedia,
+                radius = glyph * 0.29f,
+                center = center,
+                style = Stroke(stroke),
+            )
+            drawLine(
+                colors.onMedia,
+                center,
+                Offset(center.x, center.y - glyph * 0.16f),
+                strokeWidth = stroke,
+                cap = StrokeCap.Round,
+            )
+            drawLine(
+                colors.onMedia,
+                center,
+                Offset(center.x + glyph * 0.14f, center.y),
+                strokeWidth = stroke,
+                cap = StrokeCap.Round,
+            )
         }
         val fav = favourite
         if (fav > 0.001f) {

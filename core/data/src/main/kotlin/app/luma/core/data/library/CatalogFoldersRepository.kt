@@ -6,6 +6,8 @@ import app.luma.core.common.LumaDispatcher
 import app.luma.core.common.LumaError
 import app.luma.core.common.Outcome
 import app.luma.core.data.api.FoldersRepository
+import app.luma.core.data.ml.MlGateway
+import app.luma.core.data.search.FlatVectorIndex
 import app.luma.core.data.toItem
 import app.luma.core.data.util.bindChunks
 import app.luma.core.data.util.guarded
@@ -52,12 +54,15 @@ class CatalogFoldersRepository(
     private val db: LumaDatabase,
     private val writer: MediaStoreWriter,
     private val moves: MoveEngine,
+    private val ml: MlGateway,
+    private val index: FlatVectorIndex,
     @Dispatcher(LumaDispatcher.IO) private val io: CoroutineDispatcher,
     @Dispatcher(LumaDispatcher.Default) private val compute: CoroutineDispatcher,
 ) : FoldersRepository {
     private val folderDao = db.folderDao()
     private val mediaDao = db.mediaDao()
     private val sourceDao = db.sourceDao()
+    private val peopleDao = db.peopleDao()
 
     override fun observeFolders(): Flow<List<FolderSummary>> =
         folderDao
@@ -144,6 +149,44 @@ class CatalogFoldersRepository(
             }
         }
 
+    override suspend fun setIndexed(id: FolderId, indexed: Boolean): Outcome<Unit> =
+        withContext(io) {
+            if (folderDao.byId(id.value) == null)
+                return@withContext Outcome.Failure(LumaError.NotFound)
+            guarded {
+                var changed = false
+                db.withWriteTransaction {
+                    val current = folderDao.prefs(id.value) ?: defaults(id.value)
+                    if (current.indexed != indexed) {
+                        changed = true
+                        folderDao.upsertPrefs(current.copy(indexed = indexed))
+                        // One transaction with the preference: a process death cannot leave the
+                        // switch moved while People still shows the old counts/covers.
+                        val affected = peopleDao.personIdsInFolder(id.value)
+                        val now = System.currentTimeMillis()
+                        for (chunk in affected.chunked(256)) peopleDao.refreshPersons(chunk, now)
+                        peopleDao.pruneEmptyUnnamedPersons()
+                    }
+                }
+                if (changed) {
+                    // The in-memory vector bitmap is rebuilt from folder_prefs; invalidate now so
+                    // the next query cannot use the previous scope.
+                    index.invalidateVisibility()
+                    if (indexed) {
+                        // Only media without vectors costs anything: the runtime's ledger skips
+                        // work already done. Page so a large folder never becomes one huge list.
+                        var after = 0L
+                        while (true) {
+                            val page = mediaDao.indexableFolderIdsPage(id.value, after, INDEX_PAGE)
+                            if (page.isEmpty()) break
+                            ml.enqueueChangedMedia(page.map(::MediaId))
+                            after = page.last()
+                        }
+                    }
+                }
+            }
+        }
+
     override suspend fun planMove(
         items: List<MediaId>,
         destinationSourceId: SourceId,
@@ -222,6 +265,7 @@ class CatalogFoldersRepository(
             pinOrder = 0,
             excluded = false,
             customLabel = null,
+            indexed = true,
         )
 
     private fun FolderSummaryRow.toModel(): FolderSummary {
@@ -249,6 +293,7 @@ class CatalogFoldersRepository(
             available = available,
             lastSeenMillis = if (available) null else sourceLastSyncMillis.takeIf { it > 0 },
             capabilities = capabilitiesOf(kind),
+            indexed = indexed,
         )
     }
 
@@ -270,4 +315,8 @@ class CatalogFoldersRepository(
             SourceKind.Picked -> Capabilities.Read + Capabilities.Thumbnail + Capabilities.Export
             SourceKind.Synthetic -> Capabilities.Read + Capabilities.Thumbnail + Capabilities.Trash
         }
+
+    private companion object {
+        const val INDEX_PAGE = 256
+    }
 }

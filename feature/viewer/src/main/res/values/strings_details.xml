@@ -27,6 +27,8 @@
     <string name="details_row_ai">AI info</string>
     <string name="details_row_file">File and camera</string>
     <string name="details_expand_date">Expand date details</string>
+    <!-- The When block's one-tap way back to this photo's place in the library timeline. -->
+    <string name="details_show_in_all">Show in All</string>
     <string name="details_check_google">Check with Google…</string>
     <string name="details_check_openai">Check with OpenAI…</string>
     <string name="details_compare">Compare</string>

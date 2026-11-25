@@ -180,3 +180,9 @@ Short ADR-style record of choices that had real alternatives. `spec.md` describe
 - **Decision:** swiping up opens a sheet that starts with a fact-built sentence and labels every fact with its source; AI info shows positive provenance with tiers and never a verdict (`design/viewer-details.md`). Notifications use eight silent channels, are never requested at first launch, and the permission is asked once in context (`design/notifications.md`).
 - **Alternatives:** a key/value ledger; labels drawn over the photo; asking for notification permission at install.
 - **Why:** the brief asks the app to tell the photo's story, not dump EXIF; absence of a signal proves nothing, so no "Not AI" claim; a quiet app earns the permission later.
+
+## D31. You is pinned first; AI folder scope is a reversible preference, not a delete (25 Nov)
+
+- **Decision:** the person marked "This is me" is ordered first in People, kept even at zero photos, and labelled "You" when unnamed. Every folder starts included in on-device AI indexing; a switch in People > Indexed folders removes a folder's photos from Search/People/AI and stops new analysis while keeping every vector, face, name and correction. Turning it back on restores results without re-embedding. Library, Folders and the viewer still show the photos.
+- **Alternatives:** a full-width "You" hero card (duplicates the first cell and competes with photos); camera-folder-only default (silently drops existing People/Search coverage on upgrade); deleting vectors on opt-out (slow and lossy re-add); a Settings-only scope list with no counts (the user cannot see what a switch hides).
+- **Why:** identity deserves one obvious place, and an AI privacy choice must be cheap to reverse. A folder preference is one small row, while the derived evidence stays durable, so the default can be inclusive without trapping the user. Contract: [design/index-scope.md](design/index-scope.md).

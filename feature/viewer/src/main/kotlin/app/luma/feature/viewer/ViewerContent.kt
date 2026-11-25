@@ -275,6 +275,8 @@ fun ViewerContent(
      * supplies it to route a Locked photo through the private share copy.
      */
     onShare: ((MediaItem) -> Unit)? = null,
+    /** Captured by the host when the tile is tapped. Return flights still ask for live bounds. */
+    openingBounds: Rect? = null,
 ) {
     val density = LocalDensity.current
     val reduced = LumaTheme.motion.reduced
@@ -623,7 +625,7 @@ fun ViewerContent(
         if (!animateOpen) {
             motion.snapOpen()
         } else {
-            val tile = returnTarget?.boundsOf(item.id.value)
+            val tile = openingBounds ?: returnTarget?.boundsOf(item.id.value)
             // The hole exists only for a flight: with no rect (or reduced motion) the viewer fades
             // and the tile must stay drawn.
             hole.show(flight.onOpen(item.id.value, tile))
@@ -831,7 +833,9 @@ fun ViewerContent(
                     state = pagerState,
                     modifier = Modifier.fillMaxSize(),
                     key = { window.items[it].id.value },
-                    beyondViewportPageCount = 1,
+                    // The active photo owns the opening frame. Neighbour pages arrive after the
+                    // flight, rather than composing and starting extra decodes as blocks load.
+                    beyondViewportPageCount = if (motion.phase == ViewerPhase.Open) 1 else 0,
                     pageSpacing = 16.dp,
                     userScrollEnabled = !details.isOpen && motion.phase == ViewerPhase.Open,
                     flingBehavior =
@@ -940,6 +944,7 @@ fun ViewerContent(
                         actions = detailsActions,
                         onNavigate = onNavigate,
                         onOpenAiSetup = onOpenAiSetup,
+                        inLibrary = space == PhotoSpace.Library,
                     )
                 }
             }
@@ -1133,6 +1138,7 @@ fun ViewerContent(
                     actions = detailsActions,
                     onNavigate = onNavigate,
                     onOpenAiSetup = onOpenAiSetup,
+                    inLibrary = space == PhotoSpace.Library,
                     modifier =
                         Modifier.align(Alignment.CenterEnd).width(paneWidth).graphicsLayer {
                             val hidden = (1f - paneShift.value) * size.width

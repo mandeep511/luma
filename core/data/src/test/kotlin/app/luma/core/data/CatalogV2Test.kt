@@ -54,15 +54,17 @@ class CatalogV2Test {
             scope,
         )
     private val trash = CatalogTrashRepository(db, writer, undo, clock, Dispatchers.IO, settings)
+    private val index = FlatVectorIndex(db, clock, scope, Dispatchers.IO, Dispatchers.Default)
     private val folders =
         CatalogFoldersRepository(
             db,
             writer,
             MoveEngine(db, writer, undo, clock, scope, Dispatchers.IO),
+            UnavailableMlGateway(),
+            index,
             Dispatchers.IO,
             Dispatchers.Default,
         )
-    private val index = FlatVectorIndex(db, clock, scope, Dispatchers.IO, Dispatchers.Default)
     private val engine = SearchEngine(db, index, UnavailableMlGateway(), scope, Dispatchers.IO)
     private val collections =
         CatalogCollectionsRepository(db, engine, undo, clock, Dispatchers.IO, Dispatchers.Default)

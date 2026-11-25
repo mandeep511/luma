@@ -19,6 +19,7 @@ import app.luma.core.imageloading.ThumbnailResult
 import app.luma.core.model.MediaId
 import app.luma.core.model.MediaKind
 import app.luma.core.model.PersonId
+import app.luma.core.model.PersonPhoto
 import app.luma.core.model.TimelineItem
 import app.luma.designsystem.theme.LumaFonts
 import app.luma.designsystem.theme.LumaTheme
@@ -95,10 +96,13 @@ val MockPeople =
         card(4, null, 28),
     )
 
-fun photos(n: Int, base: Long = 10_000): List<TimelineItem> =
+fun photos(n: Int, base: Long = 10_000, nearby: Int = 0): List<PersonPhoto> =
     (0 until n).map { i ->
         val id = base + n - i
-        TimelineItem(MediaId(id), SyntheticPeople.uri(id), MediaKind.Image, 0L, 1L, 0, id, 0)
+        PersonPhoto(
+            TimelineItem(MediaId(id), SyntheticPeople.uri(id), MediaKind.Image, 0L, 1L, 0, id, 0),
+            nearby = i < nearby,
+        )
     }
 
 /** Deterministic two-stage status for a screenshot progress fixture (real-shaped counts only). */

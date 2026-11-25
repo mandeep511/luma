@@ -181,6 +181,7 @@ public fun FoldersScreen(
                     else currentOpenCollection(CollectionId(id))
                 },
                 onCollectionOverflow = { overlays.collectionActionsId = it },
+                onRetry = vm::retryCatalog,
             )
         }
 
@@ -271,6 +272,7 @@ internal class FolderGridActions(
     val onTogglePin: (Long) -> Unit,
     val onOpenCollection: (Long) -> Unit,
     val onCollectionOverflow: (Long) -> Unit,
+    val onRetry: () -> Unit = {},
 )
 
 /** Which sheet or dialog is up. Plain state; each field is read by the one overlay it drives. */
@@ -514,6 +516,12 @@ private fun LazyGridScope.foldersTab(
     overlays: FolderOverlays,
     onOpenSettings: () -> Unit,
 ) {
+    if (state.foldersFailed) {
+        item(key = "folders-query-failure", span = FullSpan, contentType = T_STATE) {
+            FolderCatalogFailure(grid.actions.onRetry)
+        }
+        if (!state.loaded) return
+    }
     if (!state.loaded) {
         item(key = K_STATE, span = FullSpan, contentType = T_STATE) {
             LumaSkeletonGrid(columns = 2, rows = 3, withLabels = true)
@@ -775,7 +783,18 @@ private fun LazyGridScope.collectionsTab(
             modifier = Modifier.padding(horizontal = 4.dp),
         )
     }
-    if (!state.loaded) return
+    if (state.collectionsFailed) {
+        item(key = "collections-query-failure", span = FullSpan, contentType = T_STATE) {
+            FolderCatalogFailure(grid.actions.onRetry)
+        }
+        if (!state.collectionsLoaded) return
+    }
+    if (!state.collectionsLoaded) {
+        item(key = K_STATE, span = FullSpan, contentType = T_STATE) {
+            LumaSkeletonGrid(columns = 2, rows = 3, withLabels = true)
+        }
+        return
+    }
     if (state.collections.isEmpty()) {
         item(key = K_STATE, span = FullSpan, contentType = T_STATE) {
             LumaStatePanel(
@@ -803,6 +822,20 @@ private fun LazyGridScope.collectionsTab(
             modifier = Modifier.fillMaxWidth(),
         )
     }
+}
+
+/** A catalog failure is terminal until retry; it must never look like an endless skeleton. */
+@Composable
+internal fun FolderCatalogFailure(onRetry: () -> Unit) {
+    LumaStatePanel(
+        kind = LumaStateKind.Unavailable,
+        title = stringResource(R.string.folders_catalog_failed_title),
+        body = stringResource(R.string.folders_catalog_failed_body),
+        modifier = Modifier.fillMaxWidth(),
+        action = {
+            LumaButton(text = stringResource(R.string.folders_catalog_retry), onClick = onRetry)
+        },
+    )
 }
 
 @Composable

@@ -8,11 +8,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -55,6 +60,9 @@ import app.luma.designsystem.component.LumaDivider
 import app.luma.designsystem.component.LumaIconWell
 import app.luma.designsystem.component.LumaLinearProgress
 import app.luma.designsystem.component.LumaListRow
+import app.luma.designsystem.component.LumaSnackbarHost
+import app.luma.designsystem.component.LumaSnackbarHostState
+import app.luma.designsystem.component.LumaSnackbarTone
 import app.luma.designsystem.component.LumaStatusRow
 import app.luma.designsystem.component.LumaStatusTone
 import app.luma.designsystem.component.LumaTopAppBar
@@ -216,16 +224,18 @@ public fun SourcesScreen(
     }
     val sources by vm.sources.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    LaunchedEffect(vm, context) {
+    val snackbar = remember { LumaSnackbarHostState() }
+    LaunchedEffect(vm, snackbar) {
         vm.indexingControlEvents.collect { event ->
-            android.widget.Toast.makeText(
-                    context,
-                    if (event == SourcesViewModel.IndexingControlEvent.Failed)
-                        R.string.folders_indexing_control_failed
-                    else R.string.folders_indexing_resumed,
-                    android.widget.Toast.LENGTH_SHORT,
-                )
-                .show()
+            val failed = event == SourcesViewModel.IndexingControlEvent.Failed
+            snackbar.show(
+                message =
+                    context.getString(
+                        if (failed) R.string.folders_indexing_control_failed
+                        else R.string.folders_indexing_resumed
+                    ),
+                tone = if (failed) LumaSnackbarTone.Error else LumaSnackbarTone.Neutral,
+            )
         }
     }
     val manageAccess =
@@ -279,6 +289,12 @@ public fun SourcesScreen(
                 }
             }
         }
+        LumaSnackbarHost(
+            snackbar,
+            Modifier.align(Alignment.BottomCenter)
+                .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
+                .padding(bottom = 16.dp),
+        )
     }
 }
 

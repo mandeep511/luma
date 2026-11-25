@@ -34,6 +34,23 @@ class ViewerReturnTest {
     }
 
     @Test
+    fun anExplicitShowInAllMovesEvenToThePhotoTheViewerOpenedAt() {
+        // Details > Show in All can be reached from a folder, person or search viewer: the All grid
+        // may not have been underneath, so "already at the opened photo" is not a safe assumption.
+        assertEquals(
+            42,
+            viewerReturnOrdinal(openedId = 5, settledId = 5, ordinal = 42, revealAlways = true),
+        )
+    }
+
+    @Test
+    fun anExplicitShowInAllStillNeverJumpsWhenThePhotoHasNoOrdinal() {
+        assertNull(
+            viewerReturnOrdinal(openedId = 5, settledId = 5, ordinal = null, revealAlways = true),
+        )
+    }
+
+    @Test
     fun theReturnRestLandsBelowTheStatusBarWithARevealMargin() {
         // 56px status bar, 12px reveal margin: the row's top is 68px below the viewport top.
         assertEquals(-68, viewerReturnScrollOffset(statusBarPx = 56, revealMarginPx = 12))

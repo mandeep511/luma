@@ -44,6 +44,7 @@ internal val NoRootActions =
         onPause = {},
         onResume = {},
         onTurnOff = {},
+        onToggleNearby = {},
     )
 
 internal val NoDetailCommands =
@@ -92,6 +93,7 @@ class PeopleScreenshotTest {
                     FaceGroupingConsent.Granted,
                     loaded,
                     4,
+                    mutableStateOf(false),
                     complete,
                     stagesOf(complete),
                     images,
@@ -113,6 +115,7 @@ class PeopleScreenshotTest {
                     FaceGroupingConsent.NotAsked,
                     empty,
                     0,
+                    mutableStateOf(false),
                     complete,
                     stagesOf(complete),
                     images,
@@ -124,6 +127,7 @@ class PeopleScreenshotTest {
                     FaceGroupingConsent.Granted,
                     loaded,
                     4,
+                    mutableStateOf(false),
                     clustering,
                     stagesOf(clustering),
                     images,
@@ -135,6 +139,7 @@ class PeopleScreenshotTest {
                     FaceGroupingConsent.Granted,
                     empty,
                     0,
+                    mutableStateOf(false),
                     clustering,
                     stagesOf(clustering),
                     images,
@@ -146,6 +151,7 @@ class PeopleScreenshotTest {
                     FaceGroupingConsent.Granted,
                     empty,
                     0,
+                    mutableStateOf(false),
                     complete,
                     stagesOf(complete),
                     images,
@@ -165,6 +171,7 @@ class PeopleScreenshotTest {
                 PersonDetailBody(
                     header = PersonHeader(MockPeople[2], loaded = true),
                     photos = photos(30).toImmutableList(),
+                    nearbyCount = 0,
                     endReached = true,
                     started = true,
                     suggestions = persistentListOf(MergeSuggestion(MockPeople[3], faceId = 99)),
@@ -179,6 +186,7 @@ class PeopleScreenshotTest {
                 PersonDetailBody(
                     header = PersonHeader(MockPeople[3], loaded = true),
                     photos = photos(8).toImmutableList(),
+                    nearbyCount = 0,
                     endReached = true,
                     started = true,
                     suggestions = persistentListOf(),
@@ -282,6 +290,7 @@ class PeopleScreenshotTest {
                         FaceGroupingConsent.Granted,
                         loaded,
                         4,
+                        mutableStateOf(false),
                         complete,
                         stagesOf(complete),
                         images,
@@ -293,6 +302,7 @@ class PeopleScreenshotTest {
                         PersonDetailBody(
                             header = PersonHeader(MockPeople[0], loaded = true),
                             photos = photos(40).toImmutableList(),
+                            nearbyCount = 0,
                             endReached = true,
                             started = true,
                             suggestions = persistentListOf(),

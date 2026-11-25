@@ -7,6 +7,7 @@ import androidx.room3.Query
 import androidx.room3.RawQuery
 import androidx.room3.RoomRawQuery
 import androidx.room3.Upsert
+import app.luma.core.database.IndexScope
 import app.luma.core.database.model.ExploreSpaceEntity
 import app.luma.core.database.model.KvEntity
 import app.luma.core.database.model.MediaDocumentEntity
@@ -112,8 +113,8 @@ interface SearchDao {
 
     @Query(
         """
-        SELECT id, uri, kind, duration_ms, revision, orientation_degrees FROM media
-        WHERE id IN (:ids) AND accessible = 1 AND hidden = 0
+        SELECT m.id, m.uri, m.kind, m.duration_ms, m.revision, m.orientation_degrees FROM media m
+        WHERE m.id IN (:ids) AND m.accessible = 1 AND m.hidden = 0 AND ${IndexScope.MEDIA}
         """
     )
     suspend fun cells(ids: List<Long>): List<HitCellRow>
@@ -149,7 +150,7 @@ interface SearchDao {
         """
         SELECT COUNT(*) FROM media_text t
         JOIN media m ON m.id = t.media_id AND m.revision = t.revision
-        WHERE m.accessible = 1 AND m.hidden = 0
+        WHERE m.accessible = 1 AND m.hidden = 0 AND ${IndexScope.MEDIA}
         """
     )
     fun observeTextCount(): Flow<Int>
@@ -164,7 +165,7 @@ interface SearchDao {
         """
         SELECT COUNT(DISTINCT f.media_id) FROM faces f
         JOIN media m ON m.id = f.media_id
-        WHERE m.accessible = 1 AND m.hidden = 0
+        WHERE m.accessible = 1 AND m.hidden = 0 AND ${IndexScope.MEDIA}
         """
     )
     fun observeFacePhotoCount(): Flow<Int>
@@ -224,6 +225,7 @@ interface SearchDao {
         JOIN kv_state k ON k.`key` = 'ml.image.identity:' || m.id
           AND k.value = :model || ':' || m.revision
         WHERE m.accessible = 1 AND m.hidden = 0 AND m.kind = 0 AND m.id > :after
+          AND ${IndexScope.MEDIA}
         ORDER BY m.id LIMIT :limit
         """
     )
@@ -236,6 +238,7 @@ interface SearchDao {
         JOIN kv_state k ON k.`key` = 'ml.image.identity:' || m.id
           AND k.value = :model || ':' || m.revision
         WHERE m.id = :id AND m.accessible = 1 AND m.hidden = 0 AND m.kind = 0
+          AND ${IndexScope.MEDIA}
         """
     )
     suspend fun currentImageSequence(model: String, id: Long): Long?
@@ -248,6 +251,7 @@ interface SearchDao {
         JOIN kv_state k ON k.`key` = 'ml.image.identity:' || m.id
           AND k.value = :model || ':' || m.revision
         WHERE m.id IN (:ids) AND m.accessible = 1 AND m.hidden = 0 AND m.kind = 0
+          AND ${IndexScope.MEDIA}
         """
     )
     suspend fun currentImageVectors(model: String, ids: List<Long>): List<CurrentImageVectorRow>
@@ -298,7 +302,8 @@ interface SearchDao {
         """
         SELECT COUNT(*) FROM media_vectors v
         JOIN media m ON m.id = v.media_id
-        WHERE v.space = 'image' AND m.accessible = 1 AND m.hidden = 0 AND EXISTS (
+        WHERE v.space = 'image' AND m.accessible = 1 AND m.hidden = 0
+          AND ${IndexScope.MEDIA} AND EXISTS (
             SELECT 1 FROM vector_spaces s
             WHERE s.space = v.space AND s.model = v.model AND s.active = 1
         )
@@ -320,7 +325,8 @@ interface SearchDao {
     @Query(
         """
         SELECT name AS label, photo_count AS n FROM persons
-        WHERE hidden = 0 AND name IS NOT NULL AND name LIKE :prefix || '%' ESCAPE '\'
+        WHERE hidden = 0 AND photo_count > 0 AND name IS NOT NULL
+          AND name LIKE :prefix || '%' ESCAPE '\'
         ORDER BY photo_count DESC LIMIT :limit
         """
     )
@@ -391,4 +397,10 @@ interface SearchDao {
 
     @Query("DELETE FROM kv_state WHERE `key` IN (:keys)")
     suspend fun deleteIdentityKeys(keys: List<String>)
+
+    @Query("DELETE FROM kv_state WHERE `key` = :key") suspend fun deleteKv(key: String)
+
+    /** A consent purge forgets every per-person nearby exclusion with the face evidence. */
+    @Query("DELETE FROM kv_state WHERE `key` LIKE 'people.nearby.%'")
+    suspend fun deletePeopleNearbyState()
 }

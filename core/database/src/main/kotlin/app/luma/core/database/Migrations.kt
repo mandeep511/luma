@@ -209,6 +209,22 @@ object Migrations {
             }
         }
 
+    /**
+     * v11 -> v12: the AI index scope. `folder_prefs.ai_indexed` defaults to 1, so every existing
+     * folder keeps contributing exactly as before. The person summary triggers gain the scope
+     * predicate (and a folder-move trigger), so they are recreated under the new bodies.
+     */
+    val MIGRATION_11_12: Migration =
+        object : Migration(11, 12) {
+            override suspend fun migrate(connection: SQLiteConnection) {
+                CatalogTriggers.dropAll(connection)
+                connection.execSQL(
+                    "ALTER TABLE folder_prefs ADD COLUMN ai_indexed INTEGER NOT NULL DEFAULT 1"
+                )
+                CatalogTriggers.create(connection)
+            }
+        }
+
     val ALL: Array<Migration> =
         arrayOf(
             MIGRATION_1_2,
@@ -221,6 +237,7 @@ object Migrations {
             MIGRATION_8_9,
             MIGRATION_9_10,
             MIGRATION_10_11,
+            MIGRATION_11_12,
         )
 
     private fun table(name: String, body: String) = "CREATE TABLE IF NOT EXISTS `$name` ($body)"

@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -90,9 +89,8 @@ internal fun FiltersSheet(controller: SearchController) {
         }
         // The footer is outside the scroll and the scroll is capped by the sheet's height, so Reset
         // and Done are reachable on open even when every section is present (emulator 12 Nov 2026).
-        Column(
-            Modifier.fillMaxWidth().imePadding().padding(horizontal = 24.dp).padding(bottom = 24.dp)
-        ) {
+        // The sheet owns the IME inset now; adding it here would count the keyboard twice.
+        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
             val sheetScroll = rememberScrollState()
             Column(
                 Modifier.weight(1f, fill = false)

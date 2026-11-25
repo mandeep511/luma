@@ -12,10 +12,12 @@ import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -125,6 +127,13 @@ fun LumaRootScaffold(
                 WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom
             )
         )
+    // A snackbar must ride above the keyboard too; union avoids counting the navigation bar twice.
+    val snackbarInsets =
+        Modifier.windowInsetsPadding(
+            WindowInsets.safeDrawing
+                .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+                .union(WindowInsets.ime)
+        )
     Box(
         modifier
             .fillMaxSize()
@@ -149,7 +158,7 @@ fun LumaRootScaffold(
             LumaSnackbarHost(
                 snackbar,
                 Modifier.align(Alignment.BottomCenter)
-                    .then(dockInsets)
+                    .then(snackbarInsets)
                     .padding(bottom = if (horizontalDock) dockSpec.contentClearance else 16.dp),
             )
         }

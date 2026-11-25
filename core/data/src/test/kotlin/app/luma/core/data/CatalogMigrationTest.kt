@@ -93,6 +93,21 @@ class CatalogMigrationTest {
                 count("SELECT COUNT(*) FROM folders WHERE id=9 AND has_nomedia=0 AND item_count=1"),
             )
             assertEquals(1, count("SELECT COUNT(*) FROM media_fts WHERE media_fts MATCH 'holiday'"))
+            // v12 adds the AI folder scope; every upgraded install gets the column and the new
+            // folder-move person trigger, with folders still included by default.
+            assertEquals(
+                1,
+                count(
+                    "SELECT COUNT(*) FROM pragma_table_info('folder_prefs') WHERE name='ai_indexed'"
+                ),
+            )
+            assertEquals(
+                1,
+                count(
+                    "SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' " +
+                        "AND name='media_people_folder'"
+                ),
+            )
             // v5 seeds the flashback bucket index from the existing catalog without scanning twice.
             assertEquals(
                 1,

@@ -1,8 +1,10 @@
 package app.luma.feature.folders
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -16,8 +18,11 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.luma.core.imageloading.LoadPriority
@@ -32,9 +37,13 @@ import app.luma.core.model.MediaKind
 import app.luma.core.model.TimelineItem
 import app.luma.designsystem.component.LumaMediaBadges
 import app.luma.designsystem.component.LumaMediaTile
+import app.luma.designsystem.component.LumaTileExpandButton
 import app.luma.designsystem.component.LumaTileSelection
 import app.luma.designsystem.component.LumaTileState
 import app.luma.designsystem.component.lumaScrollIndicator
+import app.luma.designsystem.gesture.LumaGridDragSelection
+import app.luma.designsystem.gesture.LumaGridGestureHandler
+import app.luma.designsystem.gesture.lumaGridGestures
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 /** Test tag for Macrobenchmark and UI tests (the folder detail grid). */
@@ -79,11 +88,8 @@ private class CellBinding(private val actions: CellActions) {
     val onClick: () -> Unit = {
         item?.let { if (actions.selection.active) actions.onToggle(it) else actions.onOpen(it) }
     }
-    val onLongClick: () -> Unit = {
-        item?.let {
-            if (actions.selection.active) actions.onToggle(it) else actions.onStartSelect(it)
-        }
-    }
+    // Long press belongs to the grid's shared gesture. The tile's combinedClickable must not
+    // also fire: whichever runs second would toggle the anchor straight back off.
 }
 
 private val ItemKey: (TimelineItem) -> Any = { it.id.value }
@@ -109,6 +115,21 @@ internal fun MediaGrid(
     onNearEnd: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // Long-press + drag-to-select, the same gesture as All. The lambdas are refreshed every
+    // composition; the handler itself is remembered so a selection change cannot restart the
+    // pointer recognizer mid-drag.
+    val drag = remember { LumaGridDragSelection() }
+    drag.idAt = { index -> items.items.getOrNull(index)?.id?.value }
+    drag.isSelected = actions.selection::isSelected
+    drag.setSelected = actions.selection::set
+    drag.onBegin = { id ->
+        items.items.firstOrNull { it.id.value == id }?.let(actions.onStartSelect)
+    }
+    drag.onEnd = { if (actions.selection.count == 0) actions.selection.clear() }
+    val gesture = remember { LumaGridGestureHandler() }
+    gesture.onLongPress = { index -> drag.begin(index) }
+    gesture.onDragSelect = { index -> drag.move(index) }
+    gesture.onDragSelectEnd = { drag.end() }
     LazyVerticalGrid(
         columns = GridCells.Fixed(geometry.columns),
         state = state,
@@ -118,6 +139,7 @@ internal fun MediaGrid(
                     state = state,
                     insetEnd = contentPadding.calculateBottomPadding().coerceAtLeast(12.dp),
                 )
+                .lumaGridGestures(state, gesture)
                 .testTag(FOLDER_GRID_TEST_TAG),
         contentPadding = contentPadding,
         horizontalArrangement = Arrangement.spacedBy(geometry.gutter),
@@ -158,27 +180,37 @@ private fun MediaCell(item: TimelineItem, cellPx: Int, actions: CellActions) {
                 failure == ThumbnailResult.Failed.Reason.AccessRevoked ||
                     failure == ThumbnailResult.Failed.Reason.SourceUnavailable,
         )
-    LumaMediaTile(
-        painter = binding.painter,
-        onClick = binding.onClick,
-        modifier =
-            Modifier.thumbnail(
-                pipeline = actions.pipeline,
-                painter = binding.painter,
-                mediaId = id,
-                revision = item.revision,
-                rotationDegrees = 0,
-                uri = item.uri,
-                sizePx = cellPx,
-            ),
-        selection = tileSelection,
-        badges = badges,
-        contentDescription =
-            if (item.kind == MediaKind.Video) actions.videoLabel else actions.photoLabel,
-        onLongClick = binding.onLongClick,
-        state = actions.tileState,
-        stateDescription = actions.stateDescription,
-    )
+    val expandable = selection.active && selected && cellPx > 0
+    val compact = cellPx < with(LocalDensity.current) { 96.dp.toPx() }
+    Box(Modifier.fillMaxWidth()) {
+        LumaMediaTile(
+            painter = binding.painter,
+            onClick = binding.onClick,
+            modifier =
+                Modifier.thumbnail(
+                    pipeline = actions.pipeline,
+                    painter = binding.painter,
+                    mediaId = id,
+                    revision = item.revision,
+                    rotationDegrees = 0,
+                    uri = item.uri,
+                    sizePx = cellPx,
+                ),
+            selection = tileSelection,
+            badges = badges,
+            contentDescription =
+                if (item.kind == MediaKind.Video) actions.videoLabel else actions.photoLabel,
+            state = actions.tileState,
+            stateDescription = actions.stateDescription,
+        )
+        LumaTileExpandButton(
+            visible = expandable,
+            contentDescription = stringResource(R.string.folders_open_in_viewer),
+            onClick = { actions.onOpen(item) },
+            compact = compact,
+            modifier = Modifier.align(Alignment.BottomEnd),
+        )
+    }
 }
 
 /** Asks for the next page when the viewport is within [LOAD_AHEAD_ROWS] rows of the loaded end. */

@@ -84,7 +84,7 @@ class FlatVectorIndex(
     init {
         scope.launch {
             db.invalidationTracker
-                .createFlow("media", "media_vectors", "kv_state", "vector_spaces")
+                .createFlow("media", "media_vectors", "kv_state", "vector_spaces", "folder_prefs")
                 .collect { visibilityDirty = true }
         }
     }

@@ -43,4 +43,9 @@ data class FolderPrefsEntity(
     @ColumnInfo(name = "pin_order") val pinOrder: Int,
     val excluded: Boolean,
     @ColumnInfo(name = "custom_label") val customLabel: String?,
+    /**
+     * Whether photos here feed on-device AI indexing. Absent rows and new folders default on, so
+     * the scope never shrinks silently when the library gains a folder.
+     */
+    @ColumnInfo(name = "ai_indexed", defaultValue = "1") val indexed: Boolean = true,
 )

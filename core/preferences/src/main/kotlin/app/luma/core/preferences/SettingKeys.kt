@@ -16,11 +16,8 @@ object SettingKeys {
     /** Soft light in headers */
     val AppearanceHeaderLight: SettingKey<Boolean> = SettingKey.boolean("appearance.header_light", true)
 
-    /**
-     * Photos per row. The set is `feature/all`'s DENSITIES; `GridDensityTest` asserts they match.
-     */
-    val AppearanceGridColumns: SettingKey<Int> =
-        SettingKey.int("appearance.grid_columns", 3, setOf("3", "4", "5", "7"))
+    /** Photos per row */
+    val AppearanceGridColumns: SettingKey<Int> = SettingKey.int("appearance.grid_columns", 3, setOf("3", "4", "5", "7"))
 
     /** Thumbnail shape */
     val AppearanceThumbShape: SettingKey<String> = SettingKey.string("appearance.thumb_shape", "square", setOf("square", "full"))
@@ -138,6 +135,9 @@ object SettingKeys {
 
     /** Group faces */
     val AiFaces: SettingKey<Boolean> = SettingKey.boolean("ai.faces", false)
+
+    /** Nearby photos */
+    val PeopleNearby: SettingKey<Boolean> = SettingKey.boolean("people.nearby", false)
 
     /** This is me */
     val AiThisIsMe: SettingKey<String?> = SettingKey.nullableString("ai.this_is_me", null, null)
@@ -279,5 +279,5 @@ object SettingKeys {
 
     /** All stored keys, in registry order (per-provider templates included). */
     val all: ImmutableList<SettingKey<*>> =
-        persistentListOf(AppearanceTheme, AppearanceViewerBg, AppearanceHeaderLight, AppearanceGridColumns, AppearanceThumbShape, AppearancePlacesWithDates, AppearanceMotion, AppearanceHaptics, AppearanceDateSnap, LibraryShowNomedia, LibrarySort, LibraryNewItems, LibraryBursts, LibraryScreenshots, LibraryFolderSort, LibraryFolderLayout, LibraryTrashDays, LibraryTrashConfirm, LibraryIncludeSd, LibraryConnectedFolders, LibraryExcludedList, EditDone, EditExportFormat, EditExportQuality, EditExportDetails, EditExportLocation, EditExportFolder, EditStraightenSnap, EditCropGrid, EditSuggestFrame, EditPinnedRatios, ShareRemoveLocation, ShareCameraDetails, ShareSuggestHideFaces, ShareSize, AiUnderstandEnabled, AiKeepGoingAway, AiChargingOnly, AiBatteryFloor, AiReadText, AiTextLanguages, AiObjectActions, AiFaces, AiThisIsMe, AiHiddenPeople, AiAnticipate, AiProvMarker, AiProvCredentials, AiProvEstimates, AiModelDownloads, WardrobePerson, WardrobeScanNew, GenEnabled, GenPreferRemote, GenProviders, GenAskAbove, GenMonthlyCap, GenSwitchAuto, GenQueueNetwork, GenNotifyReady, GenUploadSize, GenKeysUnlock, ProviderName, ProviderBaseUrl, ProviderApiKey, ProviderModel, ProviderEnabled, ProviderMonthlyCap, ProviderCleartextOk, ProviderTrustCa, ProviderEdits, ProviderSeveral, ReferenceSlots, ReferenceIncludeDefault, ReferenceUpdateAfter, ReferenceDeletePreviews, PrivacyDiagnostics, PrivacySearchHistory, CollectorEndpoint, CollectorHeaders, CollectorNetwork, CollectorDeviceModel, StorageThumbCap, StoragePreviewCap, LabsDebugLevel, LabsMlOverlay, LabsSingleProcess, LabsLocalGeneration, LabsCutoutGlow)
+        persistentListOf(AppearanceTheme, AppearanceViewerBg, AppearanceHeaderLight, AppearanceGridColumns, AppearanceThumbShape, AppearancePlacesWithDates, AppearanceMotion, AppearanceHaptics, AppearanceDateSnap, LibraryShowNomedia, LibrarySort, LibraryNewItems, LibraryBursts, LibraryScreenshots, LibraryFolderSort, LibraryFolderLayout, LibraryTrashDays, LibraryTrashConfirm, LibraryIncludeSd, LibraryConnectedFolders, LibraryExcludedList, EditDone, EditExportFormat, EditExportQuality, EditExportDetails, EditExportLocation, EditExportFolder, EditStraightenSnap, EditCropGrid, EditSuggestFrame, EditPinnedRatios, ShareRemoveLocation, ShareCameraDetails, ShareSuggestHideFaces, ShareSize, AiUnderstandEnabled, AiKeepGoingAway, AiChargingOnly, AiBatteryFloor, AiReadText, AiTextLanguages, AiObjectActions, AiFaces, PeopleNearby, AiThisIsMe, AiHiddenPeople, AiAnticipate, AiProvMarker, AiProvCredentials, AiProvEstimates, AiModelDownloads, WardrobePerson, WardrobeScanNew, GenEnabled, GenPreferRemote, GenProviders, GenAskAbove, GenMonthlyCap, GenSwitchAuto, GenQueueNetwork, GenNotifyReady, GenUploadSize, GenKeysUnlock, ProviderName, ProviderBaseUrl, ProviderApiKey, ProviderModel, ProviderEnabled, ProviderMonthlyCap, ProviderCleartextOk, ProviderTrustCa, ProviderEdits, ProviderSeveral, ReferenceSlots, ReferenceIncludeDefault, ReferenceUpdateAfter, ReferenceDeletePreviews, PrivacyDiagnostics, PrivacySearchHistory, CollectorEndpoint, CollectorHeaders, CollectorNetwork, CollectorDeviceModel, StorageThumbCap, StoragePreviewCap, LabsDebugLevel, LabsMlOverlay, LabsSingleProcess, LabsLocalGeneration, LabsCutoutGlow)
 }

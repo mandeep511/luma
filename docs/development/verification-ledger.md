@@ -9,6 +9,28 @@ consolidation; the original transfer ZIP is preserved. Exact commands/limits are
 [session records](session-2026-11-11.md) and commit messages; this ledger records outcomes, not
 transcripts. Do not rerun Gradle merely to update docs.
 
+## 25 November 2026 - consolidated schema-12 main build
+
+The owner ended parallel work and asked for everything on `main`. The integrated tree builds and
+installs as one debug package with the owner's launcher artwork:
+
+- APK `dist/app-debug-main-consolidated-2026-11-25.apk`, SHA-256
+  `10e0f6dbae7c1cf89eb4b8b601b30c6970ab3f7e2468cdb69afd6f87105d66bc`, 218,493,618 bytes,
+  `lastUpdateTime` 25 November 2026 20:05:05 IST; device hash matches. Database schema is 12.
+- v15 marker complete on **12,219** faces.
+- The person-level strong pass attached **159** faces; the reviewed fallback attached the remaining
+  free strong faces. Final: **272 people / 269 visible, 2,490 ambiguous, 13 Not-a-face, 0 empty
+  unnamed, 0 anchored cluster ids, 0 orphan clusters**.
+- 1852 and 2022 are **3 faces / 3 photos each**, protected by CANNOT_LINK in both directions; the
+  older woman is restored, the younger remains separate.
+- Only four `>= .68` ambiguous candidates remain; all four are same-photo duplicate detections of a
+  face already on that photo, intentionally unresolved. Unowned two-photo clusters max .408 against
+  any person, so none is a person overlap.
+- 599 2,311/2,229; 620 587/546; 1709 747/712; 600 1,063/1,053; 602 680/660.
+- Gate: designsystem **133**, data **484**, people **69**, search **97** - **783 tests, 0
+  failures** - plus assembly green.
+- The v15/v14 sections below remain as provenance; the consolidated build supersedes them.
+
 ## 25 November 2026 - People v15 strong attachments and the split regression
 
 The v14 build still reached the 8M comparison cap. A live audit found **81 ambiguous faces with

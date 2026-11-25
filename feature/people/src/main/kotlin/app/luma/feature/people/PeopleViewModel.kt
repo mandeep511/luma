@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.luma.core.common.Dispatcher
 import app.luma.core.common.LumaDispatcher
+import app.luma.core.data.api.FoldersRepository
 import app.luma.core.data.api.PeopleRepository
 import app.luma.core.imageloading.ThumbnailPipeline
 import app.luma.core.model.MediaId
@@ -35,6 +36,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 @ContributesIntoMap(AppScope::class)
 class PeopleViewModel(
     private val repo: PeopleRepository,
+    private val folders: FoldersRepository,
     private val covers: PersonCoverResolver,
     indexing: PeopleIndexing,
     val faces: FaceImageLoader,
@@ -43,7 +45,7 @@ class PeopleViewModel(
 ) : ViewModel() {
     val commands = PeopleCommands(repo, viewModelScope)
 
-    val root = PeopleRootModel(repo, covers, indexing, commands, viewModelScope, cpu)
+    val root = PeopleRootModel(repo, folders, covers, indexing, commands, viewModelScope, cpu)
 
     // List-detail keeps the last few person pages warm so switching back is instant.
     private val details = LinkedHashMap<Long, PersonDetailModel>(MAX_DETAILS, 0.75f, true)

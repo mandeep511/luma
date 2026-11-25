@@ -1,19 +1,36 @@
 # Current installed Gallery artifact
 
-Pixel 9 runs the v15 People strong-attachment build in the normal Gallery debug package. SHA-256
-`66a220412093c90a09ca500ece58299e102b2cbddc5996c83352a3356d0652b1`, 206,888,957 bytes, installed
-before the v15 plan at 04:43 IST and hash-verified. The v15 marker is complete on **11,290** faces.
-The strong pass attached **99** faces while the main plan remained capped at 8M; the post-pass
-reconciliation merged three duplicates. Totals: **237 people / 233 visible, 2,436 ambiguous, 13
-Not-a-face, 0 anchored, 0 orphan**, and **one empty unnamed person**.
+Pixel 9 runs the consolidated schema-12 main build in the normal Gallery debug package. SHA-256
+`10e0f6dbae7c1cf89eb4b8b601b30c6970ab3f7e2468cdb69afd6f87105d66bc`, 218,493,618 bytes, installed
+at 20:05:05 IST and hash-verified. It includes the owner's launcher artwork, the v15 People
+generation, the strong-cluster and person-level attachment passes, the symmetric Split fix,
+the Not-a-face cleanup, and the other integrated UI/performance/schema work.
 
-That empty person is a **known regression**: the manual 1852/2022 split only protected moved faces
-against the old person, so v15 reabsorbed the older woman into 2022 and left 1852 empty. The source
-now writes CANNOT_LINK in both directions and has a debug `MOVE_FACE` action. The fix is built as
-`bcd1574886df8db7cb794c00087a17c3337147954f76ed0bd76d752ec4f5f09a`, 208,889,356 bytes, with
-core:data 459 tests and assembly green, but the phone disconnected before install. The pending
-device step is: install that APK, move faces 179686,179696,179702 to person 1852, then re-audit
-(expected 1852 3/3 and 2022 3/3, cannot-link both ways).
+Final read-only audit (`pragma integrity_check = ok`, v15 marker complete on **12,219** faces):
+
+| Measure | Result |
+|---|---|
+| People | 272 total / 269 visible |
+| Faces | 12,219 |
+| Ambiguous | 2,490 |
+| Not-a-face | 13 |
+| Empty unnamed | 0 |
+| Anchored cluster ids | 0 |
+| Orphan clusters | 0 |
+| 1852 / 2022 | 3 / 3 faces each, cannot-link both ways |
+
+The person-level pass attached 159 faces and the reviewed fallback attached the last free strong
+faces. The only four remaining `>=.68` candidates are same-photo duplicate detections, which are
+intentionally left unresolved. 599 has 2,311 faces / 2,229 photos; 620 has 587 / 546; 1709 747 /
+712; 600 1,063 / 1,053; 602 680 / 660.
+
+Gate: designsystem 133, data 484, people 69, search 97 = **783 tests, 0 failures**; assembly green.
+
+# Historical v15 grouping build (superseded)
+
+Pixel 9 ran `app-debug-people-v15-splitfix-2026-11-25.apk`/v15 strong build; superseded by the
+consolidated schema-12 build. The v15 pass attached 99 strong faces and exposed the asymmetric
+Split regression that the consolidated build fixes.
 
 # Historical Not-a-face build (superseded)
 

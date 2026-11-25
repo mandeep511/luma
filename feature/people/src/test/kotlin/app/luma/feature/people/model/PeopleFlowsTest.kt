@@ -162,6 +162,7 @@ class PeopleFlowsTest {
         val root =
             PeopleRootModel(
                 repo,
+                NoFolders,
                 NoCovers,
                 app.luma.feature.people.data.FakePeopleIndexing(),
                 commands,

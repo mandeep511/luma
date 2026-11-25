@@ -7,6 +7,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -569,6 +570,42 @@ class AllScreenTest {
             assertEquals(1, selection.count)
         }
         rule.onNodeWithText("1 selected").assertExists()
+    }
+
+    /**
+     * Selection used to replace the scrolling title with a shorter bar, moving every visible cell
+     * under a still finger. The bar is an overlay now and the title item stays composed, so the
+     * pressed photo keeps its exact bounds when the mode opens.
+     */
+    @Test
+    fun enteringSelectionDoesNotMoveThePressedPhoto() {
+        show()
+        val before =
+            rule.onAllNodesWithContentDescription("Photo")[0].fetchSemanticsNode().boundsInRoot
+        rule.onAllNodesWithContentDescription("Photo")[0].performTouchInput { longClick() }
+        rule.mainClock.advanceTimeBy(300)
+        rule.waitForIdle()
+        val after =
+            rule.onAllNodesWithContentDescription("Photo")[0].fetchSemanticsNode().boundsInRoot
+        assertEquals("selection must not reflow the grid", before, after)
+    }
+
+    /** Every selected photo carries the viewer affordance; two selections must show two. */
+    @Test
+    fun everySelectedPhotoCarriesTheViewerAffordance() {
+        val selection = SelectionState()
+        show(selection = selection)
+        rule.onAllNodesWithContentDescription("Photo")[0].performTouchInput { longClick() }
+        rule.mainClock.advanceTimeBy(300)
+        rule.waitForIdle()
+        rule.onAllNodesWithContentDescription("Open in viewer").assertCountEquals(1)
+
+        // Tap a second photo in selection mode; it must get its own disc, not only the anchor.
+        rule.onAllNodesWithContentDescription("Photo")[1].performClick()
+        rule.mainClock.advanceTimeBy(300)
+        rule.waitForIdle()
+        assertEquals(2, selection.count)
+        rule.onAllNodesWithContentDescription("Open in viewer").assertCountEquals(2)
     }
 
     @Test

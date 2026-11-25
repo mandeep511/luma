@@ -82,6 +82,14 @@ interface FoldersRepository {
     /** Exclude from view (reversible app preference; also removes it from search and AI). */
     suspend fun setExcluded(id: FolderId, excluded: Boolean): Outcome<Unit>
 
+    /**
+     * Include or exclude a folder from on-device AI indexing. Default is included for every folder.
+     * Turning it off hides its photos from Search, People and other AI results and stops new
+     * analysis, but deletes nothing: vectors, faces and names stay, and turning it back on restores
+     * the result without re-embedding. Only media without vectors is queued.
+     */
+    suspend fun setIndexed(id: FolderId, indexed: Boolean): Outcome<Unit>
+
     /** Display label only; null restores the on-disk name. Never renames on disk. */
     suspend fun setCustomLabel(id: FolderId, label: String?): Outcome<Unit>
 

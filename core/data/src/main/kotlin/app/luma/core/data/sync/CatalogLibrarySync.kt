@@ -112,6 +112,10 @@ class CatalogLibrarySync(
         if (!started.compareAndSet(false, true)) return
         mlResults.start()
         scope.launch(io) {
+            // MediaStore's ContentObserver (debounced) is the new-photo path: sync writes the
+            // catalog row, then analysisChanges names the new/changed ids. enqueueChangedMedia
+            // re-checks AI folder scope, so a new photo in a folder turned off stays in the library
+            // but is not queued; the same delivery drives People's automatic maintenance.
             for (ids in analysisChanges) {
                 try {
                     mlGateway.enqueueChangedMedia(ids.map { app.luma.core.model.MediaId(it) })

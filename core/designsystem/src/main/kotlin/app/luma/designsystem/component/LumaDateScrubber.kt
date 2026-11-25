@@ -339,10 +339,11 @@ fun LumaDateScrubber(
                     val edge = 4.dp.toPx()
                     val labelGap = 2.dp.toPx()
                     val thumbStroke = Stroke(1.dp.toPx())
-                    // Adaptive landmark density: a month tick is only legible while it has room.
-                    // Years are always drawn; crowded month ticks disappear instead of smearing
-                    // into a comb. The year labels carry the context in a dense library.
-                    val minTickGap = 24.dp.toPx()
+                    // When labels are present the rail is a labeled index, not a ruler: only year
+                    // majors draw, exactly the "no tick comb" grammar of Google's DateScrubberView.
+                    // Without labels (previews/older hosts) month ticks survive only at 24dp+.
+                    val minTickGap =
+                        if (annotations.isNotEmpty()) Float.MAX_VALUE else 24.dp.toPx()
                     val restW = 2.dp.toPx()
                     val restH = 22.dp.toPx()
                     val restEdge = Stroke(1.dp.toPx())

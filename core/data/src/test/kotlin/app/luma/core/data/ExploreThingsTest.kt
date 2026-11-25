@@ -9,7 +9,7 @@ import app.luma.core.model.ExploreSpaceKind
 import app.luma.core.model.MediaId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -22,10 +22,10 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class ExploreThingsTest {
     @Test
-    fun thingsAppearWithCountAndPreviewOnceObjectsExist() = runBlocking {
+    fun thingsAppearWithCountAndPreviewOnceObjectsExist() = runTest {
         TestCatalog().use { catalog ->
             val repository =
-                CatalogExploreRepository(catalog.db, Clock { TestCatalog.NOW }, Dispatchers.IO)
+                CatalogExploreRepository(catalog.db, Clock { TestCatalog.NOW }, Dispatchers.IO, backgroundScope)
             assertTrue(ExploreSpaceKind.Things !in repository.observeAddableKinds().first())
 
             catalog.seed(2)
@@ -40,9 +40,9 @@ class ExploreThingsTest {
                 )
             )
 
-            assertTrue(ExploreSpaceKind.Things in repository.observeAddableKinds().first())
+            assertTrue(ExploreSpaceKind.Things in repository.observeAddableKinds().first { ExploreSpaceKind.Things in it })
             repository.addSpace(ExploreSpaceKind.Things)
-            val things = repository.observeSpaces().first().single { it.kind == ExploreSpaceKind.Things }
+            val things = repository.observeSpaces().first { list -> list.any { it.kind == ExploreSpaceKind.Things } }.single { it.kind == ExploreSpaceKind.Things }
             assertEquals("Things", things.title)
             assertEquals(2, things.count)
             assertEquals(listOf(MediaId(1), MediaId(2)), things.previewMediaIds)
@@ -60,10 +60,10 @@ class ExploreThingsTest {
     }
 
     @Test
-    fun documentsCardUsesCurrentSemanticLabels() = runBlocking {
+    fun documentsCardUsesCurrentSemanticLabels() = runTest {
         TestCatalog().use { catalog ->
             val repository =
-                CatalogExploreRepository(catalog.db, Clock { TestCatalog.NOW }, Dispatchers.IO)
+                CatalogExploreRepository(catalog.db, Clock { TestCatalog.NOW }, Dispatchers.IO, backgroundScope)
             catalog.seed(2)
             val rows = catalog.db.mediaDao().visibleRows(listOf(1, 2)).associateBy { it.id }
             val dao = catalog.db.searchDao()
@@ -80,7 +80,7 @@ class ExploreThingsTest {
             )
 
             val documents =
-                repository.observeSpaces().first().single { it.kind == ExploreSpaceKind.Documents }
+                repository.observeSpaces().first { list -> list.any { it.kind == ExploreSpaceKind.Documents } }.single { it.kind == ExploreSpaceKind.Documents }
             assertEquals(1, documents.count)
             assertEquals(listOf(1L), documents.previewMediaIds.map { it.value })
         }

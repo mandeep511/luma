@@ -16,12 +16,22 @@ data class ViewerReturnRequest(
      * the rect the flight is aiming at. The request still reaches All so a late follow is cancelled.
      */
     val moveGrid: Boolean = true,
+    /**
+     * True for a deliberate "Show in All" from Details rather than a viewer close. The grid may be
+     * somewhere else entirely (the viewer can be opened from a folder, a person or a search
+     * result), so the photo must be revealed even when it is the one the viewer opened at.
+     *
+     * Also makes a missing target honest: All reports the miss instead of silently doing nothing.
+     */
+    val revealAlways: Boolean = false,
 )
 
 /**
  * The media ordinal the closing viewer asks the grid to reveal, or null when the grid must stay
  * exactly where it is.
  *
+ * - An explicit reveal ([revealAlways]) always moves: the grid was not necessarily under the
+ *   viewer, so "the opened photo is already on screen" is not a safe assumption.
  * - Nothing settled (`settledId == null`): the viewer never left its opening photo, and the grid is
  *   already at it.
  * - The settled photo is the one the viewer opened at: same answer, so a swipe away and back costs
@@ -33,11 +43,17 @@ data class ViewerReturnRequest(
  * The ordinal itself is resolved through [app.luma.core.model.TimelineLayout] by the caller (one
  * indexed read for the row plus a rank within its day), never by scanning the catalog.
  */
-internal fun viewerReturnOrdinal(openedId: Long, settledId: Long?, ordinal: Int?): Int? =
+internal fun viewerReturnOrdinal(
+    openedId: Long,
+    settledId: Long?,
+    ordinal: Int?,
+    revealAlways: Boolean = false,
+): Int? =
     when {
+        ordinal == null -> null
+        revealAlways -> ordinal
         settledId == null -> null
         settledId == openedId -> null
-        ordinal == null -> null
         else -> ordinal
     }
 

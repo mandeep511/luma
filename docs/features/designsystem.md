@@ -4,8 +4,10 @@
 Luma's Compose design system on `foundation` only (no Material 3): theme and tokens, ~60 components, the lens motion language, adaptive navigation, settings and diagnostics building blocks. Long reference: [docs/design-system.md](../design-system.md). Motion: [docs/design/motion.md](../design/motion.md).
 
 Media-tile presses use the warm wash without scaling the photo. Their drawn edges therefore stay
-aligned with the shared-element source bounds before a viewer opens. Selection inset, check and
-focus feedback remain independent; other cards can still opt into `LumaIndication.pressScaling`.
+aligned with the shared-element source bounds before a viewer opens. Selection no longer insets the
+photo either (25 November 2026): the ring, scrim and check sit on its real bounds, so opening
+selection cannot move the contact sheet. Other cards can still opt into
+`LumaIndication.pressScaling`.
 
 ## 2. Entry points
 Package `app.luma.designsystem` in `core/designsystem/src/main/kotlin/app/luma/designsystem/`.
@@ -16,13 +18,15 @@ Package `app.luma.designsystem` in `core/designsystem/src/main/kotlin/app/luma/d
 | `LumaText`, `LumaIcon`, `LumaSurface`, `Modifier.lumaClickable` | `foundation/LumaPrimitives.kt`, `LumaClickable.kt` | Basics; clickables use `LumaIndication` (no ripple). |
 | `LumaButton`, `LumaIconButton`, `LumaLinkButton` | `component/LumaButtons.kt` | Sand primary, outline secondary, text, destructive. |
 | `LumaMediaTile` | `component/LumaMediaTile.kt` | One-node grid cell: selection, badges, states, `alpha`/`hidden` hooks. |
+| `LumaTileExpandButton` | `component/LumaTileExpand.kt` | The selected photo's quiet viewer affordance; 48dp target in comfortable cells, 36dp in dense ones. |
+| `lumaGridGestures`, `LumaGridGestureHandler`, `LumaGridDragSelection`, `lumaGridIndexAt` | `gesture/LumaGridGestures.kt` | The one long-press + drag-to-select (and optional pinch) owner for every lazy photo grid. |
 | `LumaRootDock(orientation)` | `component/LumaDock.kt` | Bottom dock or start-edge rail + AI Search circle. |
 | `LumaScaffold`, `LumaChildScaffold` | `component/LumaScaffold.kt` | Child-task chrome: a `topBar` laid out above content, bottom bar above the navigation inset, snackbar and overlays last. |
 | `LumaRootScaffold`, `LumaRootInsets`, `rememberLumaRootInsets` | `component/LumaRootScaffold.kt` | Root chrome with the floating dock: the only place that measures the dock clearance, safe horizontal/navigation insets and the status-bar inset. Hosts the optional root swipe and the quiet status-bar fade over scrolling grids. |
 | `RootPaging`, `RootSwipe`, `RootPageGesture`, `Modifier.rootPageSwipe` | `component/LumaRootPaging.kt` | The gated All/Folders/Explore swipe: pure axis/edge/commit decisions (tested) plus the recogniser. |
 | `LumaSegmentedControl`, `LumaSwitch`, `LumaCheckbox`, `LumaRadioCard` | `LumaSegmentedControl.kt`, `LumaSelectionControls.kt` | Local switches and toggles. |
 | `LumaListRow`, `LumaStatusRow` | `component/LumaRows.kt` | 56/72dp rows. |
-| `LumaBottomSheet`, `LumaDialog`, `LumaSnackbarHost` | `component/LumaOverlays.kt` | Predictive back, carry springs, 6s Undo. |
+| `LumaBottomSheet`, `LumaDialog`, `LumaSnackbarHost` | `component/LumaOverlays.kt` | Predictive back, carry springs, IME-safe sheets, a stacked feedback host with a visible dismiss and swipe per card (6s Undo; 4s confirmation). |
 | `photoActionLabel/Icon`, `photoActionConfirm*`, `photoActionMessage`, `photoActionErrorText` | `photo/PhotoActionUi.kt` + `strings_photo_actions.xml` | The one set of words for delete, Locked moves, share, edit, add-to-collection and select-text, keyed by `core:model`'s `PhotoAction` and `PhotoSpace`. The grid batch bar and the viewer More sheet both read it, so a consequence cannot be rephrased on one surface. |
 | `LumaStatePanel`, `LumaStatusLine`, `LumaSkeleton*` | `LumaStates.kt`, `LumaStatusLine.kt` | Empty/partial/unavailable/error. |
 | `LumaProgressRing`, `LumaLinearProgress` | `component/LumaProgress.kt` | Lambda progress, draw-only. |

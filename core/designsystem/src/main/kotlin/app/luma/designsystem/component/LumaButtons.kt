@@ -180,6 +180,11 @@ fun LumaIconButton(
     tint: Color = Color.Unspecified,
     visualSize: androidx.compose.ui.unit.Dp = LumaTheme.layout.iconButtonVisual,
     iconSize: androidx.compose.ui.unit.Dp = LumaTheme.layout.iconSize,
+    /**
+     * The square the finger may hit. The default is the global 48dp target; a secondary action
+     * drawn inside a dense photo tile may use a smaller target so it cannot swallow the tile.
+     */
+    touchTarget: androidx.compose.ui.unit.Dp = LumaTheme.layout.minTouchTarget,
     interactionSource: MutableInteractionSource? = null,
 ) {
     val colors = LumaTheme.colors
@@ -196,7 +201,7 @@ fun LumaIconButton(
     Box(
         modifier =
             modifier
-                .size(LumaTheme.layout.minTouchTarget)
+                .size(touchTarget)
                 .clickable(
                     interactionSource = source,
                     indication = null,

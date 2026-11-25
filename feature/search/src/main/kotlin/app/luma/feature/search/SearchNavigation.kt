@@ -3,6 +3,7 @@ package app.luma.feature.search
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.navigation3.runtime.NavKey
 import app.luma.core.model.ExploreSpace
 import app.luma.core.model.ExploreSpaceKind
@@ -187,7 +188,10 @@ fun ExploreScreen(
     memoriesCard: (@Composable () -> Unit)? = null,
 ) {
     val controller = viewModel.controller
-    LaunchedEffect(controller) { controller.start() }
+    LifecycleStartEffect(controller) {
+        controller.start()
+        onStopOrDispose { controller.stop() }
+    }
     ExploreContent(
         controller = controller,
         thumbnails = viewModel.thumbnails,

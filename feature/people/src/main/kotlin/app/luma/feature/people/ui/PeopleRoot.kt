@@ -53,7 +53,6 @@ import app.luma.designsystem.component.LumaIconButton
 import app.luma.designsystem.component.LumaLinkButton
 import app.luma.designsystem.component.LumaProgressTone
 import app.luma.designsystem.component.LumaSearchField
-import app.luma.designsystem.component.LumaSelectionTopBar
 import app.luma.designsystem.component.LumaStateKind
 import app.luma.designsystem.component.LumaStateMaterial
 import app.luma.designsystem.component.LumaStatePanel
@@ -61,6 +60,7 @@ import app.luma.designsystem.component.LumaStatePlacement
 import app.luma.designsystem.component.LumaStatusLead
 import app.luma.designsystem.component.LumaStatusLine
 import app.luma.designsystem.component.LumaStatusLineDefaults
+import app.luma.designsystem.component.LumaSwitchRow
 import app.luma.designsystem.component.LumaTopAppBar
 import app.luma.designsystem.component.lumaScrollIndicator
 import app.luma.designsystem.foundation.LumaText
@@ -72,6 +72,7 @@ import app.luma.feature.people.data.FaceImageLoader
 import app.luma.feature.people.data.FaceIndexProgress
 import app.luma.feature.people.model.PeopleGroupingMode
 import app.luma.feature.people.model.PeopleGroupingState
+import app.luma.feature.people.model.IndexScopeState
 import app.luma.feature.people.model.PeopleList
 import app.luma.feature.people.model.PeopleStage
 import app.luma.feature.people.model.PeopleWait
@@ -110,13 +111,18 @@ internal class RootActions(
     val onPause: () -> Unit,
     val onResume: () -> Unit,
     val onTurnOff: (deleteData: Boolean) -> Unit,
+    /** Display-only nearby photos; the preference persists and is off by default. */
+    val onToggleNearby: (Boolean) -> Unit,
+    /** Include or exclude a folder from on-device AI indexing. */
+    val onSetFolderIndexed: (folderId: Long, indexed: Boolean) -> Unit = { _, _ -> },
 )
 
 /**
  * People root (mock 07, spec 07): title with search and options, "Review 4 matches", and the
- * 2-column person-cover grid, named people first. Also every state: consent off, still clustering
- * (status line, covers fill frames as groups form), no groups yet, search with no match, hidden
- * people. Long press selects covers for a whole-group merge (its own review) or hide.
+ * 2-column person-cover grid, You first and then named people. Also every state: consent off, still
+ * clustering (status line, covers fill frames as groups form), no groups yet, search with no match,
+ * hidden people, and every folder out of AI scope. Long press selects covers for a whole-group merge
+ * (its own review) or hide.
  *
  * Recomposition: [progress] is only read by the status line leaf and one `derivedStateOf` flag;
  * cells skip unless their own [PersonCard] changes.
@@ -128,6 +134,8 @@ internal fun PeopleRootContent(
     consent: FaceGroupingConsent?,
     list: PeopleList,
     reviewCount: Int,
+    /** Read only by the menu switch; a toggle never recomposes the cover grid. */
+    nearbyEnabled: State<Boolean>,
     progress: State<FaceIndexProgress>,
     stages: State<PeopleStage>,
     images: FaceImageLoader,
@@ -135,6 +143,7 @@ internal fun PeopleRootContent(
     modifier: Modifier = Modifier,
     selectedId: Long? = null,
     grid: LazyGridState = rememberLazyGridState(),
+    indexScope: IndexScopeState = IndexScopeState.Loading,
 ) {
     PeopleProbe.hit(PeopleProbe.ROOT)
     var showHidden by rememberSaveable { mutableStateOf(false) }
@@ -146,6 +155,7 @@ internal fun PeopleRootContent(
     var mergeOpen by rememberSaveable { mutableStateOf(false) }
     var confirmOff by rememberSaveable { mutableStateOf(false) }
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
+    var indexScopeOpen by rememberSaveable { mutableStateOf(false) }
     // "Not now" owns the gate until the consent write commits (the pop must not cancel it).
     var notNowBusy by rememberSaveable { mutableStateOf(false) }
     // Merge motion (motion.md): covers being folded in, and the one receiving them.
@@ -198,15 +208,18 @@ internal fun PeopleRootContent(
         Column(Modifier.fillMaxSize()) {
             when {
                 selectionMode ->
-                    LumaSelectionTopBar(
+                    // The ordinary bar with a different voice, not a shorter contextual bar: the
+                    // cover grid keeps its exact position when selection opens.
+                    LumaTopAppBar(
                         title =
                             pluralStringResource(
                                 R.plurals.people_selected,
                                 selection.size,
                                 selection.size,
                             ),
-                        onClose = { selection = persistentSetOf() },
-                        closeContentDescription = stringResource(R.string.people_cancel_selection),
+                        onBack = { selection = persistentSetOf() },
+                        backContentDescription = stringResource(R.string.people_cancel_selection),
+                        navigationIcon = LumaIcons.Close,
                     ) {
                         if (showHidden) {
                             LumaButton(
@@ -286,6 +299,8 @@ internal fun PeopleRootContent(
                             // A rebuild over an existing grid is an inline lead; an empty grid
                             // gets the full panel below instead, so the two never repeat.
                             showStatus = !showHidden && !searching && shown.isNotEmpty(),
+                            scopeOff = !showHidden && !searching && indexScope.noneEnabled && shown.isNotEmpty(),
+                            onOpenScope = { indexScopeOpen = true },
                             progress = progress,
                             stages = stages,
                             images = images,
@@ -338,6 +353,23 @@ internal fun PeopleRootContent(
                                             body =
                                                 stringResource(R.string.people_hidden_empty_body),
                                             icon = LumaIcons.People,
+                                        )
+                                    indexScope.noneEnabled ->
+                                        LumaStatePanel(
+                                            kind = LumaStateKind.Empty,
+                                            title =
+                                                stringResource(R.string.people_no_indexed_folders_title),
+                                            body =
+                                                stringResource(R.string.people_no_indexed_folders_body),
+                                            material = CoverFrames,
+                                            placement = LumaStatePlacement.LowerStart,
+                                            modifier = Modifier.fillMaxSize(),
+                                            action = {
+                                                LumaButton(
+                                                    stringResource(R.string.people_index_scope_title),
+                                                    onClick = { indexScopeOpen = true },
+                                                )
+                                            },
                                         )
                                     grouping.mode != PeopleGroupingMode.None ->
                                         RegroupingPanel(grouping)
@@ -431,6 +463,26 @@ internal fun PeopleRootContent(
 
         MenuSheet(visible = menuOpen, onDismiss = { menuOpen = false }) {
             if (!showHidden) {
+                val format = remember { NumberFormat.getIntegerInstance() }
+                val scopeSupporting =
+                    when {
+                        !indexScope.loaded -> null
+                        indexScope.total == 0 -> stringResource(R.string.people_index_scope_no_folders)
+                        indexScope.enabled == indexScope.total ->
+                            pluralStringResource(
+                                R.plurals.people_index_scope_folders,
+                                indexScope.total,
+                                format.format(indexScope.total),
+                                format.format(indexScope.total),
+                            )
+                        else ->
+                            pluralStringResource(
+                                R.plurals.people_index_scope_folders,
+                                indexScope.total,
+                                format.format(indexScope.enabled),
+                                format.format(indexScope.total),
+                            )
+                    }
                 SheetRow(
                     stringResource(R.string.people_menu_hidden),
                     onClick = {
@@ -441,6 +493,22 @@ internal fun PeopleRootContent(
                     supporting =
                         if (list.hidden.isEmpty()) null
                         else NumberFormat.getIntegerInstance().format(list.hidden.size),
+                )
+                SheetRow(
+                    stringResource(R.string.people_menu_index_folders),
+                    onClick = {
+                        menuOpen = false
+                        indexScopeOpen = true
+                    },
+                    icon = LumaIcons.Folder,
+                    supporting = scopeSupporting,
+                )
+                LumaSwitchRow(
+                    title = stringResource(R.string.people_nearby_toggle),
+                    checked = nearbyEnabled.value,
+                    onCheckedChange = actions.onToggleNearby,
+                    supporting = stringResource(R.string.people_nearby_toggle_supporting),
+                    icon = LumaIcons.Clock,
                 )
             }
             SheetRow(
@@ -543,6 +611,12 @@ internal fun PeopleRootContent(
                 onDismissRequest = { confirmDelete = false },
             )
         }
+        IndexedFoldersSheet(
+            visible = indexScopeOpen,
+            scope = indexScope,
+            onSetIndexed = actions.onSetFolderIndexed,
+            onDismiss = { indexScopeOpen = false },
+        )
     }
 }
 
@@ -553,6 +627,8 @@ private fun PeopleGrid(
     showReview: Boolean,
     reviewCount: Int,
     showStatus: Boolean,
+    scopeOff: Boolean,
+    onOpenScope: () -> Unit,
     progress: State<FaceIndexProgress>,
     stages: State<PeopleStage>,
     images: FaceImageLoader,
@@ -574,10 +650,12 @@ private fun PeopleGrid(
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val selectionMode = selection.isNotEmpty()
     val unnamed = stringResource(R.string.people_unnamed)
+    val you = stringResource(R.string.people_you)
     // The grid puts the status and review banners before the covers; labels must line up with
     // those rows, not with the cover list.
     val headerCount =
-        (if (showStatus && stages.value != PeopleStage.Nothing) 1 else 0) +
+        (if (scopeOff) 1 else 0) +
+            (if (showStatus && stages.value != PeopleStage.Nothing) 1 else 0) +
             (if (showReview) 1 else 0)
     Box(Modifier.fillMaxSize()) {
         LazyVerticalGrid(
@@ -589,7 +667,9 @@ private fun PeopleGrid(
                         state = grid,
                         insetEnd = bottom + 96.dp,
                         labelAt = { index ->
-                            shown.getOrNull(index - headerCount)?.let { it.name ?: unnamed }
+                            shown.getOrNull(index - headerCount)?.let {
+                                it.name ?: if (it.isMe) you else unnamed
+                            }
                         },
                     )
                     .onSizeChanged { size ->
@@ -609,6 +689,22 @@ private fun PeopleGrid(
             horizontalArrangement = Arrangement.spacedBy(spec.gutter),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
+            if (scopeOff) {
+                item(
+                    key = KEY_SCOPE_OFF,
+                    span = { GridItemSpan(maxLineSpan) },
+                    contentType = TYPE_SCOPE_OFF,
+                ) {
+                    LumaBanner(
+                        text = stringResource(R.string.people_no_indexed_folders_title),
+                        supporting =
+                            stringResource(R.string.people_no_indexed_folders_banner),
+                        icon = LumaIcons.Folder,
+                        onClick = onOpenScope,
+                        modifier = Modifier.animateItem(),
+                    )
+                }
+            }
             if (showStatus && stages.value != PeopleStage.Nothing) {
                 item(
                     key = KEY_STATUS,
@@ -919,6 +1015,8 @@ private const val MERGE_GLIDE_MS = 300L
 private const val MERGE_SETTLE_MS = 450L
 private const val KEY_STATUS = "status"
 private const val KEY_REVIEW = "review"
+private const val KEY_SCOPE_OFF = "scope-off"
 private const val TYPE_STATUS = 1
 private const val TYPE_REVIEW = 2
 private const val TYPE_COVER = 3
+private const val TYPE_SCOPE_OFF = 4

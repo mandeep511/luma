@@ -14,6 +14,7 @@ import app.luma.core.model.MediaKind
 import app.luma.core.model.Person
 import app.luma.core.model.PersonCorrection
 import app.luma.core.model.PersonId
+import app.luma.core.model.PersonPhoto
 import app.luma.core.model.TimelineItem
 import app.luma.core.model.UndoToken
 import kotlinx.coroutines.flow.Flow
@@ -82,6 +83,20 @@ class FakePeopleRepository(
             )
         }
     }
+
+    override suspend fun nearbyPhotos(person: PersonId): List<PersonPhoto> = emptyList()
+
+    override fun observeNearbyEnabled(): Flow<Boolean> = flowOf(false)
+
+    override suspend fun setNearbyEnabled(enabled: Boolean): Outcome<Unit> =
+        Outcome.Success(Unit)
+
+    override suspend fun excludeNearby(
+        person: PersonId,
+        mediaIds: List<MediaId>,
+    ): Outcome<UndoToken> = Outcome.Success(UndoToken(0))
+
+    override fun observeNearbyExclusions(person: PersonId): Flow<Set<Long>> = flowOf(emptySet())
 
     private fun granted(): LumaError? =
         if (consentState.value == FaceGroupingConsent.Granted) null else LumaError.AccessRevoked

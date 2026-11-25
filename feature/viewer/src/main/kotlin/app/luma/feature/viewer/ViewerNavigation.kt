@@ -21,6 +21,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
@@ -111,6 +112,8 @@ fun ViewerScreen(
      * moving out of Locked never asks for setup. Null runs the move directly (previews, tests).
      */
     beforeVaultMove: ((move: () -> Unit) -> Unit)? = null,
+    /** The tile at tap time; catalog loading must not move the origin of the opening flight. */
+    openingBounds: Rect? = null,
 ) {
     val pager = viewModel.pager
     LaunchedEffect(mediaId, origin) { pager.start(mediaId, origin) }
@@ -227,6 +230,7 @@ fun ViewerScreen(
                     onOpenModels = onOpenModels,
                     modifier = modifier,
                     returnTarget = returnTarget,
+                    openingBounds = openingBounds,
                     startWithDetails = openDetails,
                     detailsActions = viewModel,
                     snackbar = snackbar,

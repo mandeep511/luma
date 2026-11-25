@@ -1,8 +1,10 @@
 package app.luma.feature.people.model
 
 import app.luma.core.common.Outcome
+import app.luma.core.data.api.FoldersRepository
 import app.luma.core.data.api.PeopleRepository
 import app.luma.core.model.FaceGroupingConsent
+import app.luma.core.model.FolderId
 import app.luma.core.model.Person
 import app.luma.core.model.PersonCorrection
 import app.luma.feature.people.data.FaceIndexProgress
@@ -32,6 +34,7 @@ import kotlinx.coroutines.launch
  */
 class PeopleRootModel(
     private val repo: PeopleRepository,
+    private val folders: FoldersRepository,
     private val covers: PersonCoverResolver,
     private val indexing: PeopleIndexing,
     private val commands: PeopleCommands,
@@ -54,6 +57,33 @@ class PeopleRootModel(
             .distinctUntilChanged()
             .flowOn(cpu)
             .stateIn(scope, SharingStarted.WhileSubscribed(STOP_MS), PeopleList.Loading)
+
+    /**
+     * The AI folder scope. Only folders that actually have photos are offered; an excluded folder
+     * is already not in the library, so it is not a choice here. Emits on any folder preference
+     * change, so a switch never has to be re-read from a second source.
+     */
+    val indexScope: StateFlow<IndexScopeState> =
+        folders
+            .observeFolders()
+            .map { all ->
+                IndexScopeState(
+                    folders =
+                        all.filter { it.available && !it.excluded && it.folder.itemCount > 0 }
+                            .toImmutableList(),
+                    loaded = true,
+                )
+            }
+            .distinctUntilChanged()
+            .flowOn(cpu)
+            .stateIn(scope, SharingStarted.WhileSubscribed(STOP_MS), IndexScopeState.Loading)
+
+    /** Display-only nearby photos on person pages. Off by default; persists across sessions. */
+    val nearbyEnabled: StateFlow<Boolean> =
+        repo.observeNearbyEnabled()
+            .distinctUntilChanged()
+            .flowOn(cpu)
+            .stateIn(scope, SharingStarted.WhileSubscribed(STOP_MS), false)
 
     /** "Review 4 matches". */
     val reviewCount: StateFlow<Int> =
@@ -124,6 +154,12 @@ class PeopleRootModel(
         )
     }
 
+    /** Toggle the display-only nearby photos. Persisted; no face data is written or removed. */
+    fun setNearby(enabled: Boolean) = commands.launch {
+        if (repo.setNearbyEnabled(enabled) is Outcome.Failure)
+            commands.post(PeopleMessage(MessageKind.Failed))
+    }
+
     fun hide(people: List<PersonCard>) = commands.launch { commands.hideAll(people) }
 
     fun unhide(person: PersonCard) = commands.launch {
@@ -135,6 +171,16 @@ class PeopleRootModel(
         val previous = repo.observeMe().first()?.id
         if (previous == person?.id) return@launch
         commands.setMe(person?.id, previous, person?.name)
+    }
+
+    /**
+     * A folder switch. The repository writes the preference, refreshes the affected person
+     * counts/covers in one transaction and queues only not-yet-analysed photos when the folder is
+     * turned back on; this call only reports a genuine failure.
+     */
+    fun setFolderIndexed(folderId: Long, indexed: Boolean) = commands.launch {
+        if (folders.setIndexed(FolderId(folderId), indexed) is Outcome.Failure)
+            commands.post(PeopleMessage(MessageKind.IndexFoldersFailed))
     }
 
     private companion object {

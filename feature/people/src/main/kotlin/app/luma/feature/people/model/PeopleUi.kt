@@ -94,6 +94,7 @@ enum class MessageKind {
     UndoFailed,
     IndexingFailed,
     IndexingResumed,
+    IndexFoldersFailed,
     Failed,
     NeedsConsent,
 }

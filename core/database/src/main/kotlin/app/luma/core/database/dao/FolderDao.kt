@@ -24,6 +24,7 @@ data class FolderSummaryRow(
     @ColumnInfo(name = "pin_order") val pinOrder: Int,
     val excluded: Boolean,
     @ColumnInfo(name = "custom_label") val customLabel: String?,
+    @ColumnInfo(name = "ai_indexed") val indexed: Boolean,
     @ColumnInfo(name = "source_kind") val sourceKind: Int,
     @ColumnInfo(name = "source_label") val sourceLabel: String,
     @ColumnInfo(name = "source_access") val sourceAccess: Int,
@@ -54,6 +55,7 @@ interface FolderDao {
                f.latest_sort_time, f.has_nomedia,
                IFNULL(p.pinned, 0) AS pinned, IFNULL(p.pin_order, 0) AS pin_order,
                IFNULL(p.excluded, 0) AS excluded, p.custom_label,
+               IFNULL(p.ai_indexed, 1) AS ai_indexed,
                s.kind AS source_kind, s.display_name AS source_label, s.access AS source_access,
                s.last_sync_millis AS source_last_sync
         FROM folders f
@@ -71,6 +73,7 @@ interface FolderDao {
                f.latest_sort_time, f.has_nomedia,
                IFNULL(p.pinned, 0) AS pinned, IFNULL(p.pin_order, 0) AS pin_order,
                IFNULL(p.excluded, 0) AS excluded, p.custom_label,
+               IFNULL(p.ai_indexed, 1) AS ai_indexed,
                s.kind AS source_kind, s.display_name AS source_label, s.access AS source_access,
                s.last_sync_millis AS source_last_sync
         FROM folders f

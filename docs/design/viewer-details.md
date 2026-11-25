@@ -136,6 +136,8 @@ Row: tag pill + time (title 18/24 serif, lining figures) + chevron; caption belo
 
 Expanded rows (key/value, 112 dp key column): Taken, Source (with field name, e.g. "Camera clock (EXIF DateTimeOriginal)"), Time zone, Added, Modified, and "Last seen" for offline sources. Action chip: "Adjust date and time" (or "Set date taken" when none exists). Helper caption: "Gallery keeps your change in its own records. The file isn't rewritten unless you choose Write to file." Write to file is an advanced action in the adjust sheet, gated on write permission (`MediaStore.createWriteRequest`).
 
+Below the source caption, a quiet outline chip **Show in All** (grid glyph) returns to the library timeline with this photo at the viewer-return line and its neighbours around it; the floating day pill names the section. It is absent when the photo has no All row (a Locked photo, or a folder excluded from All), because a dead jump is worse than no control. If the photo disappears between reading and landing, All says "That photo isn't in All." rather than moving somewhere unrelated. Implementation contract: [all.md § Show in All](../features/all.md#25-november-2026--show-in-all).
+
 Never: show seconds in the summary; show a time for a date-only source; show "12:00 am"; show the device's current zone for a photo whose offset is unknown (show no zone instead).
 
 ### 5.4 Camera spec (three lines max)

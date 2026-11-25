@@ -1080,7 +1080,7 @@ open class CoreMlGateway(
                 )
                     break
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                val ids = dao.visibleIdsPage(afterId, PLAN_PAGE)
+                val ids = dao.indexableIdsPage(afterId, PLAN_PAGE)
                 if (ids.isEmpty()) break
                 enqueuePage(ids.map(::MediaId))
                 afterId = ids.last()
@@ -1106,7 +1106,16 @@ open class CoreMlGateway(
         val policy = currentPolicy()
         if (!policy.understandingEnabled) return
         control.setIndexPolicy(policy)
-        for (page in ids.chunked(PLAN_PAGE)) enqueuePage(page)
+        for (page in ids.chunked(PLAN_PAGE)) {
+            // A new photo in a folder the user turned out of AI scope stays in the library but is
+            // not queued. The indexing plan uses the same predicate, so it cannot come back in.
+            val indexable =
+                withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    dao.indexableIds(page.map { it.value }).toHashSet()
+                }
+            if (indexable.isEmpty()) continue
+            enqueuePage(page.filter { it.value in indexable })
+        }
         app.luma.core.ml.work.IndexScheduler.schedule(
             context,
             ml.state.value.firstIndexDone,

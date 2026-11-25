@@ -253,6 +253,46 @@ the card itself, not a section.
 ### Indexing controls
 
 Sources resumes the shared background queues with an immediate optimistic phase change.
-A failed acknowledgement restores the observed state and posts a short error toast.
+A failed acknowledgement restores the observed state and posts an error card in the design
+system's stacked feedback host (dismissible by its close button or a horizontal swipe, above the
+keyboard and navigation insets).
 Numeric coverage stays throttled; control phase changes are immediate. Resume does not
 block on a library scan, and automatic startup scheduling preserves an explicit user pause.
+
+## AI folder scope (25 November 2026)
+
+A folder now has two independent preferences: `folder_prefs.excluded` (library visibility) and
+`folder_prefs.ai_indexed` (whether its photos feed on-device AI). `ai_indexed` defaults to 1 and
+absent rows mean included, so every existing and new folder starts in scope. `FolderSummary.indexed`
+carries the effective value from `IFNULL(p.ai_indexed, 1)`.
+
+`FoldersRepository.setIndexed` is the only writer. It updates the preference, gathers the person ids
+with faces in that folder, refreshes their counts/covers in one bounded transaction, prunes only an
+empty unnamed shell, invalidates the search visibility bitmap, and when re-enabling pages in-folder
+media to `MlGateway.enqueueChangedMedia` (the runtime ledger skips completed work). It never deletes
+a media row, vector, face, name or correction. The People overflow owns the UI (see
+[People](../features/people.md) and [design](../design/index-scope.md)); Folders keeps its existing
+Exclude action unchanged.
+
+The indexing plan (`MediaDao.indexableIdsPage`), changed-media queue, Search vector bitmap/lexical
+filters, People queries and AI coverage counts use the one `IndexScope` SQL predicate. Library
+timeline/folder/viewer queries deliberately do not: deselected photos remain fully visible and
+openable. See `IndexScopeTest` and `IndexScopeSqlTest` for the contract.
+
+## Selection that stays still (25 November 2026)
+
+Folder detail, collection detail and Recently deleted use the shared `lumaGridGestures` from
+`:core:designsystem`, so long-press + drag-to-select is the same gesture as All: slop-gated, edge
+auto-scrolling, delta-only range writes, reversible when the drag turns back, and paused over
+section/date headers. The tile no longer owns a long-click; the grid gesture is the single owner,
+which stops the two recognizers flipping the anchor twice. Accessibility keeps a non-gesture entry:
+More > Select in folder detail, and a new **Select** action in Recently deleted's top bar.
+
+The bar above the grid morphs in place: the same `LumaTopAppBar`, the same subtitle, the count in
+the title and a close glyph leading. Entering selection therefore does not change the bar height or
+move a cell under the finger (`ChildScreensTest.enteringSelectionDoesNotMoveTheGrid`).
+
+Every selected photo carries the shared `LumaTileExpandButton`. It opens the viewer while the
+selection stays in the screen's saved state; the disc is 48dp in comfortable grids and 36dp in
+dense ones.
+

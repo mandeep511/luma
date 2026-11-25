@@ -144,7 +144,11 @@ internal fun DateRail(
             var previous = Int.MIN_VALUE
             for (m in 0 until layout.monthCount) {
                 val day = layout.day(layout.monthStart(m))
-                val year = if (day == TimelineDay.UNDATED) day else TimelineDay.yearOf(day)
+                // yearOf expects a monthKey, not an epoch day. Passing the day made every ~12
+                // days look like a new year and produced duplicate year labels on device.
+                val year =
+                    if (day == TimelineDay.UNDATED) day
+                    else TimelineDay.yearOf(TimelineDay.monthKey(day))
                 flags[m] = year != previous
                 previous = year
             }
@@ -238,7 +242,13 @@ internal fun DateRail(
             ticks = ticks,
             heldSpans = heldSpans,
             annotations = annotations,
-            restMark = { if (held) 0f else 1f - rail.visibility.value },
+            restMark = {
+                // At the very top the title and first header already say where you are; a mark
+                // there reads as a stray divider beside the "On this day" chevron. It appears
+                // once the library has actually moved, and then stays as the quiet affordance.
+                if (held || grid.firstVisibleItemIndex <= 1) 0f
+                else 1f - rail.visibility.value
+            },
             // The drawing layer is full-screen by design; it carries no semantics, so TalkBack
             // focus never becomes a grid-sized control.
             modifier = Modifier.fillMaxSize(),

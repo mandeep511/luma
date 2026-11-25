@@ -113,6 +113,15 @@ sheet buttons ─▶ DetailsActions (ViewerViewModel) ─▶ repositories ─▶
   grid is already on the last-read photo when it becomes visible. Nothing scrolls per swipe, and a
   photo deleted while reading falls back to the neighbour the pager already adopted (or leaves the
   grid alone if it is gone).
+- **Show in All (Details > When).** The When block offers a quiet chip that emits
+  `ViewerDestination.ShowInAll(mediaId)`; `:app` trims to the All root and sends a forced
+  `ViewerReturnRequest` (`revealAlways`) so the photo is revealed even when the viewer was opened
+  from a folder, person or search result and All was never the grid underneath. All verifies the
+  resolved row is that exact photo, lands it at the same status-bar + one-gutter line as a close,
+  and wears one short accent ring on the tile. The action is hidden for Locked photos and folders
+  excluded from All; a target that vanished shows All's "That photo isn't in All." snackbar instead
+  of a silent no-op. Full contract: [all.md § Show in All](all.md#25-november-2026--show-in-all);
+  design: [viewer-details.md 5.3](../design/viewer-details.md#53-when).
 - **Shared-element flight** (`transition/ViewerFlight.kt`, `:app`'s `AllViewerReturnTarget`). The
   viewer is an overlay scene, so All stays composed and its tiles have real rects. On open the
   viewer asks the grid for the tapped photo's tile rect **by media id** (`AllFirstGrid.boundsOf`),
@@ -352,6 +361,7 @@ Viewer tests are in `feature/viewer/src/test` (Robolectric + Roborazzi), with go
 | `ViewerActionDispatchTest` | Viewer → More → the shared confirmation copy → the right handler for trash, permanent Locked delete, move out and move in |
 | `ViewerNoticeMappingTest` | A trash or move-in snackbar carries the exact Undo token; a Locked delete has no Undo; a skipped video or declined consent changes nothing |
 | `details/DetailsMapperTest`, `CatalogDetailsTest`, `DetailsCopyTest` | Repository-to-story mapping and the sentence rules |
+| `details/DetailsRevealTest` | "Show in All" is offered only for a loaded library photo that has an All row; absent while loading, in Locked, or in a folder excluded from All |
 | `details/PhotoUnderstandingControllerTest`, `UnderstandingCopyTest` | Accepted waits for committed identity before Done; consent/model/runtime failures; consent revocation; switching photo cancels the old observation; copy never claims understanding while queued |
 | `cutout/CutoutControllerTest`, `cutout/CutoutOverlayTest` | Point cutout state/caching, failure mapping, video, bar actions |
 | `cutout/CutoutHintControllerTest`, `cutout/CutoutHintOverlayTest` | The automatic-subject hint: gate, timing, once-per-photo, residency, pointer hold, session cap, flag off; the overlay has no click target |

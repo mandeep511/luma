@@ -20,6 +20,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.node.DrawModifierNode
@@ -168,6 +169,8 @@ fun LumaTopAppBar(
     subtitle: String? = null,
     large: Boolean = false,
     backContentDescription: String = "Back",
+    /** The leading glyph. Selection uses [LumaIcons.Close]; the geometry stays identical. */
+    navigationIcon: ImageVector = LumaIcons.ArrowBack,
     windowInsets: WindowInsets = WindowInsets.statusBars,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
@@ -180,7 +183,7 @@ fun LumaTopAppBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (onBack != null) {
-                LumaIconButton(LumaIcons.ArrowBack, backContentDescription, onClick = onBack)
+                LumaIconButton(navigationIcon, backContentDescription, onClick = onBack)
             } else {
                 Spacer(Modifier.width(12.dp))
             }

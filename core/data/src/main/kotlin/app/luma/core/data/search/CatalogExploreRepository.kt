@@ -2,6 +2,7 @@ package app.luma.core.data.search
 
 import androidx.room3.RoomRawQuery
 import androidx.room3.withWriteTransaction
+import app.luma.core.common.ApplicationScope
 import app.luma.core.common.Dispatcher
 import app.luma.core.common.LumaDispatcher
 import app.luma.core.common.LumaError
@@ -26,12 +27,15 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.withContext
 
 /**
@@ -51,6 +55,7 @@ class CatalogExploreRepository(
     private val db: LumaDatabase,
     private val clock: Clock,
     @Dispatcher(LumaDispatcher.IO) private val io: CoroutineDispatcher,
+    @ApplicationScope private val scope: CoroutineScope,
 ) : ExploreRepository {
     private val dao = db.searchDao()
     private val mediaDao = db.mediaDao()
@@ -72,34 +77,35 @@ class CatalogExploreRepository(
         val placePreview: List<Long>,
     )
 
-    @OptIn(ExperimentalCoroutinesApi::class)
-    override fun observeSpaces(): Flow<List<ExploreSpace>> =
-        changes()
-            .mapLatest {
-                seedIfNeeded()
-                val a = availability()
-                val names = collectionNames()
-                dao.spaces().mapNotNull { e -> toSpace(e, a, names) }
-            }
-            .distinctUntilChanged()
-            .flowOn(io)
+    private data class ExploreSnapshot(
+        val spaces: List<ExploreSpace>,
+        val addable: List<ExploreSpaceKind>,
+    )
 
-    @OptIn(ExperimentalCoroutinesApi::class)
+    // Both consumers use the same completed query pass. A busy catalog must not cancel a slow
+    // first pass forever; new invalidations request one trailing pass while the current one ends.
+    private val snapshots = changes().retainedExploreSnapshots(scope, io) {
+        seedIfNeeded()
+        val a = availability()
+        val configured = dao.spaces()
+        val names = collectionNames(configured)
+        val added = configured.map { it.kind }.toSet()
+        ExploreSnapshot(
+            spaces = configured.mapNotNull { e -> toSpace(e, a, names) },
+            addable = ExploreSpaceKind.entries.filter { k ->
+                // Empty setup-capable spaces remain reachable even when a default row exists.
+                k != ExploreSpaceKind.LiveCollection &&
+                    ((k.name !in added && available(k, a)) ||
+                        (k in DEFAULTS && !available(k, a)))
+            },
+        )
+    }
+
+    override fun observeSpaces(): Flow<List<ExploreSpace>> =
+        snapshots.map { it.spaces }.distinctUntilChanged()
+
     override fun observeAddableKinds(): Flow<List<ExploreSpaceKind>> =
-        changes()
-            .mapLatest {
-                val a = availability()
-                seedIfNeeded()
-                val added = dao.spaces().map { it.kind }.toSet()
-                ExploreSpaceKind.entries.filter { k ->
-                    // Empty setup-capable spaces are reachable here, not empty dashboard cards.
-                    k != ExploreSpaceKind.LiveCollection &&
-                        ((k.name !in added && available(k, a)) ||
-                            (k in DEFAULTS && !available(k, a)))
-                }
-            }
-            .distinctUntilChanged()
-            .flowOn(io)
+        snapshots.map { it.addable }.distinctUntilChanged()
 
     override suspend fun addSpace(kind: ExploreSpaceKind): Outcome<SpaceId> =
         withContext(io) {
@@ -167,6 +173,11 @@ class CatalogExploreRepository(
                 "media_text",
                 "media_objects",
                 "media_metadata",
+                "media_documents",
+                "media",
+                "faces",
+                "collection_members",
+                "cutouts",
                 "kv_state",
             )
             .map {}
@@ -344,8 +355,8 @@ class CatalogExploreRepository(
         }
     }
 
-    private suspend fun collectionNames(): Map<Long, String> {
-        val ids = dao.spaces().mapNotNull { it.collectionId }
+    private suspend fun collectionNames(spaces: List<ExploreSpaceEntity>): Map<Long, String> {
+        val ids = spaces.mapNotNull { it.collectionId }
         if (ids.isEmpty()) return emptyMap()
         val lib = db.libraryDao()
         return ids.mapNotNull { id -> lib.collection(id)?.let { id to it.name } }.toMap()
@@ -372,3 +383,18 @@ class CatalogExploreRepository(
             )
     }
 }
+
+/** One bounded, replaying owner for Explore's two projections; invalidations never starve a pass. */
+internal fun <T> Flow<Unit>.retainedExploreSnapshots(
+    scope: CoroutineScope,
+    dispatcher: CoroutineDispatcher,
+    refresh: suspend () -> T,
+): SharedFlow<T> =
+    conflate()
+        .map { refresh() }
+        .flowOn(dispatcher)
+        .shareIn(
+            scope,
+            SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000, replayExpirationMillis = 0),
+            replay = 1,
+        )

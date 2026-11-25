@@ -6,6 +6,7 @@ import androidx.room3.Query
 import androidx.room3.RawQuery
 import androidx.room3.RoomRawQuery
 import androidx.room3.Upsert
+import app.luma.core.database.IndexScope
 import app.luma.core.database.model.MediaObjectEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -58,7 +59,7 @@ interface ObjectDao {
         """
         SELECT COUNT(DISTINCT o.media_id) FROM media_objects o
         JOIN media m ON m.id = o.media_id AND m.revision = o.revision
-        WHERE m.accessible = 1 AND m.hidden = 0
+        WHERE m.accessible = 1 AND m.hidden = 0 AND ${IndexScope.MEDIA}
         """
     )
     fun observeMediaCount(): Flow<Int>

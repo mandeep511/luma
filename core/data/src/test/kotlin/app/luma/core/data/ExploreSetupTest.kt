@@ -5,7 +5,7 @@ import app.luma.core.data.util.Clock
 import app.luma.core.model.ExploreSpaceKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -17,9 +17,9 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class ExploreSetupTest {
     @Test
-    fun freshLibraryOffersSetupWithoutInventingCardsOrCounts() = runBlocking {
+    fun freshLibraryOffersSetupWithoutInventingCardsOrCounts() = runTest {
         TestCatalog().use { catalog ->
-            val repository = CatalogExploreRepository(catalog.db, Clock { TestCatalog.NOW }, Dispatchers.IO)
+            val repository = CatalogExploreRepository(catalog.db, Clock { TestCatalog.NOW }, Dispatchers.IO, backgroundScope)
             assertTrue(repository.observeSpaces().first().isEmpty())
             assertEquals(
                 listOf(ExploreSpaceKind.People, ExploreSpaceKind.Wardrobe, ExploreSpaceKind.Documents, ExploreSpaceKind.Collections),

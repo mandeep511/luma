@@ -9,6 +9,7 @@ import app.luma.core.data.ml.Embedding
 import app.luma.core.data.ml.MlGateway
 import app.luma.core.data.ml.TextEncoderState
 import app.luma.core.data.util.bindChunks
+import app.luma.core.database.IndexScope
 import app.luma.core.database.LumaDatabase
 import app.luma.core.database.dao.FuzzyRow
 import app.luma.core.database.dao.HitCellRow
@@ -265,7 +266,7 @@ class SearchEngine(
     suspend fun filterHits(plan: SearchPlan, limit: Int = FILTER_LIMIT): List<SearchHit> =
         withContext(io) {
             val filter = ScopeSql.build(plan.scope, "m")
-            if (filter.sql.isEmpty()) return@withContext emptyList()
+            if (!ScopeSql.hasFilters(plan.scope)) return@withContext emptyList()
             val sql =
                 "SELECT m.id FROM media m WHERE m.accessible = 1 AND m.hidden = 0${filter.sql} " +
                     "ORDER BY m.sort_taken DESC, m.id DESC LIMIT ?"
@@ -1057,7 +1058,7 @@ class SearchEngine(
     private suspend fun allowedSet(plan: SearchPlan): BitSet? =
         withContext(io) {
             val filter = ScopeSql.build(plan.scope, "m")
-            if (filter.sql.isEmpty()) return@withContext null
+            if (!ScopeSql.hasFilters(plan.scope)) return@withContext null
             val sql =
                 "SELECT m.id FROM media m WHERE m.accessible = 1 AND m.hidden = 0${filter.sql}"
             val ids =
@@ -1303,6 +1304,9 @@ internal object ScopeSql {
     fun build(scope: SearchScope, m: String, includeTextScope: Boolean = true): Fragment {
         val sql = StringBuilder()
         val args = ArrayList<Long>()
+        // The AI scope is not a user filter: every source list, document lookup, person filter and
+        // vector bitmap uses it, so a folder turned off cannot leak back through another path.
+        sql.append(" AND ").append(IndexScope.media(m))
         scope.time?.let { t ->
             t.fromMillis?.let {
                 sql.append(" AND $m.sort_taken >= ?")
@@ -1351,6 +1355,21 @@ internal object ScopeSql {
         }
         return Fragment(sql.toString(), args)
     }
+
+    /**
+     * True when the caller asked for a real scope filter. The AI index scope is not one: the
+     * vector index's own visibility bitmap already excludes out-of-scope media, so paying a
+     * full-library BitSet build for every unfiltered semantic query would be waste.
+     */
+    fun hasFilters(scope: SearchScope, includeTextScope: Boolean = true): Boolean =
+        scope.time != null ||
+            scope.sources.isNotEmpty() ||
+            scope.folders.isNotEmpty() ||
+            scope.kinds.isNotEmpty() ||
+            scope.favoritesOnly ||
+            scope.people.isNotEmpty() ||
+            scope.ai != null ||
+            (scope.hasText && includeTextScope)
 
     private fun inList(
         sql: StringBuilder,

@@ -232,7 +232,7 @@ class CatalogSearchRepository(
     private suspend fun coverageNow(): SearchCoverage =
         withContext(io) {
             buildCoverage(
-                total = mediaDao.visibleCount(),
+                total = mediaDao.indexableCount(),
                 vectorRows = dao.observeActiveImageVectorCount().first(),
                 textRows = dao.observeTextCount().first(),
                 facePhotoRows = dao.observeFacePhotoCount().first(),
@@ -329,7 +329,7 @@ class CatalogSearchRepository(
     override fun observeCoverage(): Flow<SearchCoverage> {
         val catalog =
             combine(
-                mediaDao.observeVisibleCount(),
+                mediaDao.observeIndexableCount(),
                 dao.observeActiveImageVectorCount(),
                 dao.observeTextCount(),
                 dao.observeFacePhotoCount(),

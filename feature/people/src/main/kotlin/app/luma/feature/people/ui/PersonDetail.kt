@@ -46,21 +46,25 @@ import app.luma.core.imageloading.ThumbnailPipeline
 import app.luma.core.imageloading.compose.ThumbnailPainter
 import app.luma.core.imageloading.compose.thumbnail
 import app.luma.core.model.MediaId
-import app.luma.core.model.TimelineItem
+import app.luma.core.model.PersonPhoto
 import app.luma.designsystem.component.LumaActionBar
 import app.luma.designsystem.component.LumaBanner
 import app.luma.designsystem.component.LumaButton
 import app.luma.designsystem.component.LumaButtonSize
 import app.luma.designsystem.component.LumaButtonStyle
 import app.luma.designsystem.component.LumaIconButton
+import app.luma.designsystem.component.LumaMediaBadges
 import app.luma.designsystem.component.LumaMediaTile
-import app.luma.designsystem.component.LumaSelectionTopBar
 import app.luma.designsystem.component.LumaStateKind
 import app.luma.designsystem.component.LumaStatePanel
+import app.luma.designsystem.component.LumaTileExpandButton
 import app.luma.designsystem.component.LumaTileSelection
 import app.luma.designsystem.component.LumaToolbarAction
 import app.luma.designsystem.component.LumaTopAppBar
 import app.luma.designsystem.component.lumaScrollIndicator
+import app.luma.designsystem.gesture.LumaGridDragSelection
+import app.luma.designsystem.gesture.LumaGridGestureHandler
+import app.luma.designsystem.gesture.lumaGridGestures
 import app.luma.designsystem.foundation.LumaSurface
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.icons.LumaIcons
@@ -92,6 +96,11 @@ internal class DetailActions(
     val onReview: () -> Unit,
     /** The person disappeared (merged away, hidden): a single-pane host pops back. */
     val onGone: () -> Unit,
+    /**
+     * An inferred nearby photo is not part of the person's face-neighbour set. Hosts open it as a
+     * single item instead of a broken person pager; the face plates keep [onOpenMedia].
+     */
+    val onOpenNearby: (MediaId) -> Unit = onOpenMedia,
 )
 
 /** Every person-page command, so the stateless body stays testable. */
@@ -167,6 +176,7 @@ private fun PersonDetailContent(
     PersonDetailBody(
         header = header,
         photos = photos.items,
+        nearbyCount = photos.nearbyCount,
         endReached = photos.endReached,
         started = photos.started,
         suggestions = suggestions,
@@ -180,6 +190,30 @@ private fun PersonDetailContent(
     )
 }
 
+/** The photo count line shared by the normal and selection bars, so neither changes height. */
+@Composable
+private fun personSubtitle(card: PersonCard?, nearbyCount: Int): String? {
+    val format = remember { NumberFormat.getIntegerInstance() }
+    return card?.let {
+        val count =
+            if (nearbyCount > 0) {
+                pluralStringResource(
+                    R.plurals.people_photo_count_nearby,
+                    it.photoCount + nearbyCount,
+                    format.format(it.photoCount),
+                    format.format(nearbyCount),
+                )
+            } else {
+                pluralStringResource(
+                    R.plurals.people_photo_count,
+                    it.photoCount,
+                    format.format(it.photoCount),
+                )
+            }
+        if (it.isMe) stringResource(R.string.people_you_photo_count, count) else count
+    }
+}
+
 /**
  * Person page (research: "media, search-within-person and an overflow for rename, cover, hide,
  * correction"): name and count, a "same person?" hint per unnamed look-alike group, the person's
@@ -189,7 +223,8 @@ private fun PersonDetailContent(
 @Composable
 internal fun PersonDetailBody(
     header: PersonHeader,
-    photos: ImmutableList<TimelineItem>,
+    photos: ImmutableList<PersonPhoto>,
+    nearbyCount: Int,
     endReached: Boolean,
     started: Boolean,
     suggestions: ImmutableList<MergeSuggestion>,
@@ -211,35 +246,45 @@ internal fun PersonDetailBody(
     var mergePickOpen by rememberSaveable { mutableStateOf(false) }
     var mergeWith by rememberSaveable { mutableStateOf(NO_ID) }
     var movePickOpen by rememberSaveable { mutableStateOf(false) }
-    val selectionMode = selection.isNotEmpty()
-    BackHandler(enabled = selectionMode) { selection = persistentSetOf() }
+    // Armed selection (entered from the menu) has no photos yet; it is still a mode, so Back and
+    // the bar work before the first tap.
+    var selecting by rememberSaveable { mutableStateOf(false) }
+    val selectionMode = selecting || selection.isNotEmpty()
+    fun endSelection() {
+        selecting = false
+        selection = persistentSetOf()
+    }
+    BackHandler(enabled = selectionMode) { endSelection() }
 
     Box(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             val unnamed = stringResource(R.string.people_unnamed)
             if (selectionMode) {
-                LumaSelectionTopBar(
-                    title =
-                        pluralStringResource(
-                            R.plurals.people_selected,
-                            selection.size,
-                            selection.size,
-                        ),
-                    onClose = { selection = persistentSetOf() },
-                    closeContentDescription = stringResource(R.string.people_cancel_selection),
-                )
-            } else {
-                val format = remember { NumberFormat.getIntegerInstance() }
+                // The same bar, voice changed: the count replaces the name and the photo count
+                // stays as the subtitle. Nothing above the grid changes height.
                 LumaTopAppBar(
-                    title = card?.name ?: unnamed,
-                    subtitle =
-                        card?.let {
+                    title =
+                        if (selection.isEmpty() && selecting) {
+                            stringResource(R.string.people_select_photos)
+                        } else {
                             pluralStringResource(
-                                R.plurals.people_photo_count,
-                                it.photoCount,
-                                format.format(it.photoCount),
+                                R.plurals.people_selected,
+                                selection.size,
+                                selection.size,
                             )
                         },
+                    onBack = { endSelection() },
+                    subtitle = personSubtitle(card, nearbyCount),
+                    backContentDescription = stringResource(R.string.people_cancel_selection),
+                    navigationIcon = LumaIcons.Close,
+                )
+            } else {
+                val you = stringResource(R.string.people_you)
+                LumaTopAppBar(
+                    title =
+                        card?.name
+                            ?: if (card?.isMe == true) you else unnamed,
+                    subtitle = personSubtitle(card, nearbyCount),
                     onBack = actions.onBack,
                     backContentDescription = stringResource(R.string.people_back),
                 ) {
@@ -274,9 +319,15 @@ internal fun PersonDetailBody(
                         thumbnails = thumbnails,
                         grid = grid,
                         selection = selection,
+                        selecting = selecting,
                         onToggle = { id -> selection = selection.toggleId(id) },
-                        onSelect = { id -> selection = selection.add(id) },
-                        onOpen = { id -> actions.onOpenMedia(MediaId(id)) },
+                        onSetSelection = { id, on ->
+                            selection = if (on) selection.add(id) else selection.remove(id)
+                        },
+                        onOpen = { id, nearby ->
+                            if (nearby) actions.onOpenNearby(MediaId(id))
+                            else actions.onOpenMedia(MediaId(id))
+                        },
                         onName = { nameOpen = true },
                         onReview = actions.onReview,
                         commands = commands,
@@ -285,23 +336,39 @@ internal fun PersonDetailBody(
         }
 
         if (selectionMode && card != null) {
+            val faceSelection =
+                remember(photos, selection) {
+                    photos.any { !it.nearby && it.item.id.value in selection }
+                }
             SelectionBar(
                 card = card,
+                faceActions = faceSelection,
                 onSplit = {
-                    commands.splitOff(selection)
-                    selection = persistentSetOf()
+                    if (faceSelection) commands.splitOff(selection)
+                    endSelection()
                 },
                 onRemove = {
                     commands.removeFrom(selection)
-                    selection = persistentSetOf()
+                    endSelection()
                 },
-                onMove = { movePickOpen = true },
+                onMove = { if (faceSelection) movePickOpen = true },
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
 
         if (card != null) {
             MenuSheet(visible = menuOpen, onDismiss = { menuOpen = false }) {
+                // The accessible entry into selection: the grid gesture owns long-press, so a
+                // TalkBack user gets the same mode from here instead of a dead gesture.
+                SheetRow(
+                    stringResource(R.string.people_select_photos),
+                    onClick = {
+                        menuOpen = false
+                        selection = persistentSetOf()
+                        selecting = true
+                    },
+                    icon = LumaIcons.Check,
+                )
                 SheetRow(
                     stringResource(
                         if (card.named) R.string.people_rename else R.string.people_add_name
@@ -413,7 +480,7 @@ internal fun PersonDetailBody(
                 onPick = { to ->
                     movePickOpen = false
                     commands.moveTo(selection, to)
-                    selection = persistentSetOf()
+                    endSelection()
                 },
                 onDismiss = { movePickOpen = false },
             )
@@ -424,7 +491,7 @@ internal fun PersonDetailBody(
 @Composable
 private fun PhotoGrid(
     card: PersonCard,
-    photos: ImmutableList<TimelineItem>,
+    photos: ImmutableList<PersonPhoto>,
     endReached: Boolean,
     started: Boolean,
     suggestions: ImmutableList<MergeSuggestion>,
@@ -432,9 +499,10 @@ private fun PhotoGrid(
     thumbnails: ThumbnailPipeline,
     grid: LazyGridState,
     selection: PersistentSet<Long>,
+    selecting: Boolean,
     onToggle: (Long) -> Unit,
-    onSelect: (Long) -> Unit,
-    onOpen: (Long) -> Unit,
+    onSetSelection: (Long, Boolean) -> Unit,
+    onOpen: (Long, Boolean) -> Unit,
     onName: () -> Unit,
     onReview: () -> Unit,
     commands: DetailCommands,
@@ -443,7 +511,7 @@ private fun PhotoGrid(
     val density = LocalDensity.current
     var cellPx by remember { mutableIntStateOf(0) }
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val selectionMode = selection.isNotEmpty()
+    val selectionMode = selecting || selection.isNotEmpty()
     val loadMore by rememberUpdatedState(commands.loadMore)
     // Next page when the last loaded row nears the viewport (per row change, not per frame).
     LaunchedEffect(grid, photos.size, endReached) {
@@ -463,6 +531,16 @@ private fun PhotoGrid(
             (if (!card.named) 1 else 0) +
                 suggestions.size +
                 (if (card.pendingReview > 0) 1 else 0)
+        // The same long-press + drag-to-select as All and the folder grids. Header rows map to
+        // null, so the range pauses over them instead of selecting a banner.
+        val drag = remember { LumaGridDragSelection() }
+        drag.idAt = { index -> photos.getOrNull(index - headerCount)?.item?.id?.value }
+        drag.isSelected = { id -> id in selection }
+        drag.setSelected = onSetSelection
+        val gesture = remember { LumaGridGestureHandler() }
+        gesture.onLongPress = { index -> drag.begin(index) }
+        gesture.onDragSelect = { index -> drag.move(index) }
+        gesture.onDragSelectEnd = { drag.end() }
         LazyVerticalGrid(
             columns = GridCells.Fixed(spec.columns),
             state = grid,
@@ -472,14 +550,16 @@ private fun PhotoGrid(
                         state = grid,
                         insetEnd = bottom + 96.dp,
                         labelAt = { index ->
-                            photos.getOrNull(index - headerCount)?.let { item ->
+                            photos.getOrNull(index - headerCount)?.let { photo ->
                                 runCatching {
-                                        LocalDate.ofEpochDay(item.day.toLong()).format(dateFormat)
+                                        LocalDate.ofEpochDay(photo.item.day.toLong())
+                                            .format(dateFormat)
                                     }
                                     .getOrNull()
                             }
                         },
                     )
+                    .lumaGridGestures(state = grid, handler = gesture)
                     .onSizeChanged { size ->
                         val gutters =
                             with(density) {
@@ -540,30 +620,48 @@ private fun PhotoGrid(
                     )
                 }
             }
-            items(photos, key = { it.id.value }, contentType = { TYPE_PHOTO }) { item ->
+            items(photos, key = { it.item.id.value }, contentType = { TYPE_PHOTO }) { photo ->
                 val painter = remember { ThumbnailPainter() }
+                val item = photo.item
                 val id = item.id.value
-                LumaMediaTile(
-                    painter = painter,
-                    onClick = { if (selectionMode) onToggle(id) else onOpen(id) },
-                    onLongClick = { if (selectionMode) onToggle(id) else onSelect(id) },
-                    modifier =
-                        Modifier.thumbnail(
-                            pipeline = thumbnails,
-                            painter = painter,
-                            mediaId = id,
-                            revision = item.revision,
-                            rotationDegrees = 0,
-                            uri = item.uri,
-                            sizePx = cellPx,
-                        ),
-                    selection =
-                        when {
-                            !selectionMode -> LumaTileSelection.None
-                            id in selection -> LumaTileSelection.Selected
-                            else -> LumaTileSelection.Unselected
+                val selected = selectionMode && id in selection
+                val compact = cellPx < with(density) { 96.dp.toPx() }
+                Box(Modifier.fillMaxWidth()) {
+                    LumaMediaTile(
+                        painter = painter,
+                        onClick = {
+                            if (selectionMode) onToggle(id) else onOpen(id, photo.nearby)
                         },
-                )
+                        modifier =
+                            Modifier.thumbnail(
+                                pipeline = thumbnails,
+                                painter = painter,
+                                mediaId = id,
+                                revision = item.revision,
+                                rotationDegrees = 0,
+                                uri = item.uri,
+                                sizePx = cellPx,
+                            ),
+                        badges =
+                            if (photo.nearby) LumaMediaBadges.of(nearby = true)
+                            else LumaMediaBadges.None,
+                        contentDescription =
+                            if (photo.nearby) stringResource(R.string.people_nearby_photo) else null,
+                        selection =
+                            when {
+                                !selectionMode -> LumaTileSelection.None
+                                selected -> LumaTileSelection.Selected
+                                else -> LumaTileSelection.Unselected
+                            },
+                    )
+                    LumaTileExpandButton(
+                        visible = selected,
+                        contentDescription = stringResource(R.string.people_open_in_viewer),
+                        onClick = { onOpen(id, photo.nearby) },
+                        compact = compact,
+                        modifier = Modifier.align(Alignment.BottomEnd),
+                    )
+                }
             }
             // In the grid, after the header rows: the empty message can never cover "Who is this?"
             // or a "Same person?" hint the way a centred overlay would.
@@ -673,6 +771,7 @@ private fun SameMaybeCard(
 @Composable
 private fun SelectionBar(
     card: PersonCard,
+    faceActions: Boolean,
     onSplit: () -> Unit,
     onRemove: () -> Unit,
     onMove: () -> Unit,
@@ -682,22 +781,26 @@ private fun SelectionBar(
         modifier =
             modifier.padding(WindowInsets.navigationBars.asPaddingValues()).padding(bottom = 12.dp)
     ) {
-        LumaToolbarAction(
-            LumaIcons.Swap,
-            stringResource(R.string.people_split_off),
-            onSplit,
-        )
+        if (faceActions) {
+            LumaToolbarAction(
+                LumaIcons.Swap,
+                stringResource(R.string.people_split_off),
+                onSplit,
+            )
+        }
         LumaToolbarAction(
             LumaIcons.Close,
             card.name?.let { stringResource(R.string.people_not_named, it) }
                 ?: stringResource(R.string.people_not_this_person),
             onRemove,
         )
-        LumaToolbarAction(
-            LumaIcons.Person,
-            stringResource(R.string.people_move_to),
-            onMove,
-        )
+        if (faceActions) {
+            LumaToolbarAction(
+                LumaIcons.Person,
+                stringResource(R.string.people_move_to),
+                onMove,
+            )
+        }
     }
 }
 

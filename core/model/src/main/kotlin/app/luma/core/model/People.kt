@@ -91,6 +91,14 @@ public data class FaceCluster(
     val representatives: List<FaceId>,
 )
 
+/**
+ * One photo on a person page. [nearby] is true when the photo was included because it was taken
+ * around a moment where the person was recognised, not because this person's face was assigned in
+ * it. The distinction is display provenance only: no face or person assignment is written for a
+ * nearby photo, so turning the preference off restores the exact face-only album.
+ */
+public data class PersonPhoto(val item: TimelineItem, val nearby: Boolean = false)
+
 /** One ambiguous observation to review in People corrections (one at a time). */
 public data class FaceReviewCandidate(
     val face: Face,

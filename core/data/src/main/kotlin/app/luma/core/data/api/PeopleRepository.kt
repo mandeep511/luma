@@ -12,6 +12,7 @@ import app.luma.core.model.NormBox
 import app.luma.core.model.Person
 import app.luma.core.model.PersonCorrection
 import app.luma.core.model.PersonId
+import app.luma.core.model.PersonPhoto
 import app.luma.core.model.TimelineItem
 import app.luma.core.model.UndoToken
 import kotlinx.coroutines.flow.Flow
@@ -56,8 +57,29 @@ interface PeopleRepository {
     /** Ambiguous observations to review one at a time, best first. */
     fun observeReviewQueue(person: PersonId?): Flow<List<FaceReviewCandidate>>
 
-    /** Keyset page of a person's photos, newest first. */
+    /** Keyset page of a person's face-confirmed photos, newest first. */
     suspend fun mediaPage(person: PersonId, after: TimelineItem?, limit: Int): List<TimelineItem>
+
+    /**
+     * Opt-in nearby photos for one person: photos with no assignment of this person, taken within
+     * 30 minutes of a strong face anchor and visually close to it. Empty when consent is off. The
+     * result is display provenance only; no face or person rows are written.
+     */
+    suspend fun nearbyPhotos(person: PersonId): List<PersonPhoto>
+
+    /** The user's "Nearby photos" preference. Off by default. */
+    fun observeNearbyEnabled(): Flow<Boolean>
+
+    suspend fun setNearbyEnabled(enabled: Boolean): Outcome<Unit>
+
+    /**
+     * "Not this person" for inferred nearby photos. Durable and reversible; these photos have no
+     * face to write a cannot-link against, so the dismissal is stored separately.
+     */
+    suspend fun excludeNearby(person: PersonId, mediaIds: List<MediaId>): Outcome<UndoToken>
+
+    /** Current durable nearby dismissals for [person]; an open person page refreshes on changes. */
+    fun observeNearbyExclusions(person: PersonId): Flow<Set<Long>>
 
     /**
      * Faces detected vs faces that can be grouped (have an identity vector, or are user tags), as

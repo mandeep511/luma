@@ -8,6 +8,7 @@ import androidx.room3.RawQuery
 import androidx.room3.RoomRawQuery
 import androidx.room3.Update
 import androidx.room3.Upsert
+import app.luma.core.database.IndexScope
 import app.luma.core.database.model.FaceClusterEntity
 import app.luma.core.database.model.FaceConstraintEntity
 import app.luma.core.database.model.FaceEntity
@@ -31,6 +32,21 @@ data class PersonRow(
     @ColumnInfo(name = "is_me") val isMe: Boolean,
     val hidden: Boolean,
     @ColumnInfo(name = "pending_review") val pendingReview: Int,
+)
+
+/**
+ * A narrow row for the nearby-photo pass: only the identity and its timeline key cross the database
+ * boundary. The image vectors are fetched in bounded pages by [PeopleDao.nearbyQuants].
+ */
+data class NearbyMediaRow(
+    val id: Long,
+    @ColumnInfo(name = "sort_key") val sortKey: Long,
+)
+
+/** A quantized whole-image vector for one current, visible media item. */
+data class NearbyVectorRow(
+    @ColumnInfo(name = "media_id") val mediaId: Long,
+    val quant: ByteArray,
 )
 
 /** Two-stage face pipeline counts: faces the detector found, and how many can be grouped. */
@@ -84,14 +100,29 @@ private const val PERSON_SELECT =
 
 @Dao
 interface PeopleDao {
-    /** Named first by name, then unnamed by photo count. */
+    /**
+     * "You" first, then named people by name, then unnamed groups by photo count. A person marked
+     * "You" is kept even when no in-scope photo is left, so identity never disappears just because
+     * a folder was turned out of the AI scope; the row says 0 photos honestly.
+     */
     @Query(
-        "$PERSON_SELECT WHERE (:includeHidden = 1 OR p.hidden = 0) AND p.photo_count > 0 " +
-            "ORDER BY (p.name IS NULL) ASC, p.name COLLATE NOCASE ASC, p.photo_count DESC, p.id ASC"
+        "$PERSON_SELECT WHERE (:includeHidden = 1 OR p.hidden = 0) " +
+            "AND (p.photo_count > 0 OR p.is_me = 1) " +
+            "ORDER BY p.is_me DESC, (p.name IS NULL) ASC, p.name COLLATE NOCASE ASC, " +
+            "p.photo_count DESC, p.id ASC"
     )
     fun observePeople(includeHidden: Boolean): Flow<List<PersonRow>>
 
-    @Query("$PERSON_SELECT WHERE p.id = :id AND p.photo_count > 0")
+    /**
+     * The person page keeps existing while it still has evidence. A person with no in-scope photos
+     * but stored out-of-scope faces keeps its honest empty page; a person whose face rows are gone
+     * (or a shell that never had one) reads as gone, exactly as before. "You" is kept even with no
+     * evidence, because identity is the user's decision.
+     */
+    @Query(
+        "$PERSON_SELECT WHERE p.id = :id AND (p.photo_count > 0 OR p.is_me = 1 OR " +
+            "EXISTS (SELECT 1 FROM faces f WHERE f.person_id = p.id AND f.assignment >= 0))"
+    )
     fun observePerson(id: Long): Flow<PersonRow?>
 
     /**
@@ -101,9 +132,11 @@ interface PeopleDao {
      */
     @Query(
         """SELECT COUNT(*) AS detected,
-                  IFNULL(SUM(CASE WHEN embedding IS NOT NULL OR assignment = 3 THEN 1 ELSE 0 END), 0)
+                  IFNULL(SUM(CASE WHEN f.embedding IS NOT NULL OR f.assignment = 3 THEN 1 ELSE 0 END), 0)
                       AS learned
-           FROM faces WHERE assignment BETWEEN 0 AND 4"""
+           FROM faces f JOIN media m ON m.id = f.media_id
+           WHERE f.assignment BETWEEN 0 AND 4 AND m.accessible = 1 AND m.hidden = 0
+             AND ${IndexScope.MEDIA}"""
     )
     fun observeFaceLearning(): Flow<FaceLearningRow>
 
@@ -145,6 +178,13 @@ interface PeopleDao {
 
     @Query("UPDATE persons SET is_me = 0 WHERE is_me = 1") suspend fun clearMe()
 
+    /** Persons with at least one face in [folderId], for a scope-change refresh. */
+    @Query(
+        "SELECT DISTINCT f.person_id FROM faces f JOIN media m ON m.id = f.media_id " +
+            "WHERE m.folder_id = :folderId AND f.person_id IS NOT NULL"
+    )
+    suspend fun personIdsInFolder(folderId: Long): List<Long>
+
     /**
      * Recomputes photo count, review count and (unless pinned) the cover for [ids]. Counts visible
      * photos only; runs per affected person at correction time (index `(person_id, sort_key,
@@ -156,18 +196,22 @@ interface PeopleDao {
           photo_count = (SELECT COUNT(DISTINCT f.media_id) FROM faces f
                          JOIN media m ON m.id = f.media_id
                          WHERE f.person_id = persons.id AND f.assignment IN (1, 2, 3)
-                           AND m.accessible = 1 AND m.hidden = 0),
+                           AND m.accessible = 1 AND m.hidden = 0 AND ${IndexScope.MEDIA}),
           pending_review = (SELECT COUNT(*) FROM faces f
-                            WHERE f.person_id = persons.id AND f.assignment = 1 AND f.ambiguous = 1),
+                            JOIN media m ON m.id = f.media_id
+                            WHERE f.person_id = persons.id AND f.assignment = 1 AND f.ambiguous = 1
+                              AND m.accessible = 1 AND m.hidden = 0 AND ${IndexScope.MEDIA}),
           cover_face_id = CASE WHEN cover_pinned = 1 AND cover_face_id IS NOT NULL
-                                AND EXISTS (SELECT 1 FROM faces c WHERE c.id = persons.cover_face_id
-                                            AND c.person_id = persons.id
-                                            AND EXISTS (SELECT 1 FROM media m WHERE m.id = c.media_id
-                                                        AND m.accessible = 1 AND m.hidden = 0))
+                                AND EXISTS (SELECT 1 FROM faces c JOIN media m ON m.id = c.media_id
+                                            WHERE c.id = persons.cover_face_id
+                                              AND c.person_id = persons.id
+                                              AND m.accessible = 1 AND m.hidden = 0
+                                              AND ${IndexScope.MEDIA})
                                THEN cover_face_id
                                ELSE (SELECT f.id FROM faces f JOIN media m ON m.id = f.media_id
                                      WHERE f.person_id = persons.id AND f.assignment IN (1, 2, 3)
                                        AND m.accessible = 1 AND m.hidden = 0
+                                       AND ${IndexScope.MEDIA}
                                      ORDER BY IFNULL(f.quality, 0) DESC, f.sort_key DESC LIMIT 1)
                           END,
           updated_at = :now
@@ -187,8 +231,10 @@ interface PeopleDao {
     suspend fun facesIn(mediaId: Long): List<FaceEntity>
 
     @Query(
-        "SELECT DISTINCT media_id, person_id FROM faces " +
-            "WHERE media_id IN (:mediaIds) AND person_id IS NOT NULL AND assignment IN (1, 2, 3)"
+        "SELECT DISTINCT f.media_id, f.person_id FROM faces f JOIN media m ON m.id = f.media_id " +
+            "WHERE f.media_id IN (:mediaIds) AND f.person_id IS NOT NULL " +
+            "AND f.assignment IN (1, 2, 3) AND m.accessible = 1 AND m.hidden = 0 " +
+            "AND ${IndexScope.MEDIA}"
     )
     suspend fun peopleByMedia(mediaIds: List<Long>): List<MediaPersonRow>
 
@@ -202,7 +248,8 @@ interface PeopleDao {
 
     @Query(
         "SELECT f.* FROM faces f JOIN media m ON m.id = f.media_id " +
-            "WHERE f.person_id IN (:personIds) AND m.accessible = 1 AND m.hidden = 0"
+            "WHERE f.person_id IN (:personIds) AND m.accessible = 1 AND m.hidden = 0 " +
+            "AND ${IndexScope.MEDIA}"
     )
     suspend fun visibleFacesOf(personIds: List<Long>): List<FaceEntity>
 
@@ -244,7 +291,7 @@ interface PeopleDao {
             )
           )
           AND (:personId IS NULL OR COALESCE(f.person_id, c.person_id) = :personId)
-          AND m.accessible = 1 AND m.hidden = 0
+          AND m.accessible = 1 AND m.hidden = 0 AND ${IndexScope.MEDIA}
         ORDER BY IFNULL(f.quality, 0) DESC, f.id ASC LIMIT :limit
         """
     )
@@ -279,6 +326,7 @@ interface PeopleDao {
             AND (f.person_id IS NULL OR EXISTS (SELECT 1 FROM face_clusters c
                 WHERE c.id = f.cluster_id AND c.person_id = f.person_id))
             AND f.assignment IN (0, 1, 2, 3) AND m.accessible = 1 AND m.hidden = 0
+            AND ${IndexScope.MEDIA}
         )
         SELECT f.* FROM candidates c JOIN faces f ON f.id = c.id WHERE c.sample_rank <= :perIdentity
         """
@@ -302,7 +350,7 @@ interface PeopleDao {
         """
         SELECT COUNT(*) FROM faces f JOIN media m ON m.id = f.media_id
         WHERE f.cluster_id = :clusterId AND f.assignment IN (0, 1, 2, 3) AND f.ambiguous = 0
-          AND m.accessible = 1 AND m.hidden = 0
+          AND m.accessible = 1 AND m.hidden = 0 AND ${IndexScope.MEDIA}
         """
     )
     suspend fun clusterFaceCount(clusterId: Long): Int
@@ -312,7 +360,7 @@ interface PeopleDao {
         """
         SELECT f.id FROM faces f JOIN media m ON m.id = f.media_id
         WHERE f.cluster_id = :clusterId AND f.assignment IN (0, 1, 2, 3) AND f.ambiguous = 0
-          AND m.accessible = 1 AND m.hidden = 0
+          AND m.accessible = 1 AND m.hidden = 0 AND ${IndexScope.MEDIA}
         ORDER BY IFNULL(f.quality, 0) DESC, f.id ASC LIMIT 8
         """
     )
@@ -325,7 +373,7 @@ interface PeopleDao {
         WHERE cluster_id = :clusterId AND assignment IN (0, 1) AND ambiguous = 0
           AND NOT EXISTS (SELECT 1 FROM face_constraints c WHERE c.face_id = faces.id)
           AND EXISTS (SELECT 1 FROM media m WHERE m.id = faces.media_id
-                      AND m.accessible = 1 AND m.hidden = 0)
+                      AND m.accessible = 1 AND m.hidden = 0 AND ${IndexScope.MEDIA})
         """
     )
     suspend fun assignUnconstrainedClusterFaces(clusterId: Long, personId: Long)
@@ -358,7 +406,7 @@ interface PeopleDao {
         LEFT JOIN persons p ON p.id = f.person_id
         WHERE f.embedding IS NOT NULL AND f.assignment BETWEEN 0 AND 4
           AND f.embedding_producer = :producer AND f.embedding_revision = m.revision
-          AND m.accessible = 1 AND m.hidden = 0
+          AND m.accessible = 1 AND m.hidden = 0 AND ${IndexScope.MEDIA}
         ORDER BY f.id
         LIMIT :limit
         """
@@ -388,19 +436,27 @@ interface PeopleDao {
     @Query("SELECT * FROM faces WHERE assignment >= 2 AND cluster_id IS NOT NULL")
     suspend fun anchoredClusteredFaces(): List<FaceEntity>
 
-    /** Snapshot for a clean regroup. Visibility is rechecked before publication. */
+    /**
+     * Rebuild input: in-scope visible observations, excluding assignments already rejected. The
+     * stored vectors of a folder turned out of scope stay in `faces`; they simply do not take part
+     * in a new proposal and can rejoin instantly when the folder is turned back on.
+     */
     @Query(
-        "SELECT f.* FROM faces f JOIN media m ON m.id = f.media_id WHERE m.accessible = 1 AND m.hidden = 0 AND f.assignment >= 0 ORDER BY f.id"
+        "SELECT f.* FROM faces f JOIN media m ON m.id = f.media_id " +
+            "WHERE m.accessible = 1 AND m.hidden = 0 AND ${IndexScope.MEDIA} " +
+            "AND f.assignment >= 0 ORDER BY f.id"
     )
     suspend fun regroupFaces(): List<FaceEntity>
 
     @Query(
-        "SELECT COUNT(*) FROM faces f JOIN media m ON m.id = f.media_id WHERE m.accessible = 1 AND m.hidden = 0"
+        "SELECT COUNT(*) FROM faces f JOIN media m ON m.id = f.media_id " +
+            "WHERE m.accessible = 1 AND m.hidden = 0 AND ${IndexScope.MEDIA}"
     )
     fun observeRegroupFaceCount(): Flow<Long>
 
     @Query(
-        "SELECT COUNT(*) FROM faces f JOIN media m ON m.id = f.media_id WHERE m.accessible = 1 AND m.hidden = 0"
+        "SELECT COUNT(*) FROM faces f JOIN media m ON m.id = f.media_id " +
+            "WHERE m.accessible = 1 AND m.hidden = 0 AND ${IndexScope.MEDIA}"
     )
     suspend fun regroupFaceCount(): Long
 
@@ -410,9 +466,80 @@ interface PeopleDao {
     suspend fun pruneUnreferencedClusters()
 
     @Query(
-        "SELECT COUNT(*) FROM faces f JOIN media m ON m.id = f.media_id WHERE m.accessible = 1 AND m.hidden = 0 AND f.assignment IN (0,1,2,3) AND f.size_px >= 40 AND f.embedding IS NOT NULL AND f.embedding_producer IS NOT NULL"
+        "SELECT COUNT(*) FROM faces f JOIN media m ON m.id = f.media_id WHERE m.accessible = 1 AND m.hidden = 0 AND ${IndexScope.MEDIA} AND f.assignment IN (0,1,2,3) AND f.size_px >= 40 AND f.embedding IS NOT NULL AND f.embedding_producer IS NOT NULL"
     )
     suspend fun regroupComparableCount(): Long
+
+    // ---- nearby photos (People "Nearby photos", opt-in) ----
+
+    /**
+     * Strong anchors for one person: an explicit/manual assignment, or an automatic face that is
+     * large and confident enough to describe an event. One row per photo; duplicates from group
+     * shots are collapsed by DISTINCT. Person photos without a whole-image vector are dropped by the
+     * repository when it fetches [nearbyQuants].
+     */
+    @Query(
+        """
+        SELECT DISTINCT f.media_id AS id, m.sort_taken AS sort_key
+        FROM faces f JOIN media m ON m.id = f.media_id
+        WHERE f.person_id = :personId AND f.assignment IN (1, 2, 3) AND f.ambiguous = 0
+          AND m.accessible = 1 AND m.hidden = 0 AND m.kind = 0
+          AND m.sort_taken != :undated
+          AND (f.assignment IN (2, 3) OR (f.size_px >= :minFacePx AND f.quality >= :minQuality))
+          AND ${IndexScope.MEDIA}
+        ORDER BY sort_key ASC, id ASC
+        """
+    )
+    suspend fun nearbyAnchors(
+        personId: Long,
+        minFacePx: Int,
+        minQuality: Float,
+        undated: Long,
+    ): List<NearbyMediaRow>
+
+    /**
+     * Visible images with a current whole-image vector in the anchor span. Identity keys are the
+     * same fence search uses, so an edited or reindexed photo never inherits its old vector. Photos
+     * already assigned to [personId] are excluded at the source.
+     */
+    @Query(
+        """
+        SELECT m.id, m.sort_taken AS sort_key
+        FROM media m
+        JOIN media_vectors v ON v.media_id = m.id AND v.space = 'image' AND v.model = :model
+        JOIN kv_state k ON k.`key` = 'ml.image.identity:' || m.id
+          AND k.value = :model || ':' || m.revision
+        WHERE m.accessible = 1 AND m.hidden = 0 AND m.kind = 0
+          AND m.sort_taken BETWEEN :minTime AND :maxTime AND m.sort_taken != :undated
+          AND ${IndexScope.MEDIA}
+          AND NOT EXISTS (
+            SELECT 1 FROM faces f
+            WHERE f.media_id = m.id AND f.person_id = :personId AND f.assignment IN (1, 2, 3)
+          )
+        ORDER BY m.sort_taken DESC, m.id DESC
+        """
+    )
+    suspend fun nearbyCandidates(
+        model: String,
+        minTime: Long,
+        maxTime: Long,
+        undated: Long,
+        personId: Long,
+    ): List<NearbyMediaRow>
+
+    /** Quantized vectors for a bounded page of current visible images. */
+    @Query(
+        """
+        SELECT v.media_id, v.quant
+        FROM media m
+        JOIN media_vectors v ON v.media_id = m.id AND v.space = 'image' AND v.model = :model
+        JOIN kv_state k ON k.`key` = 'ml.image.identity:' || m.id
+          AND k.value = :model || ':' || m.revision
+        WHERE m.id IN (:ids) AND m.accessible = 1 AND m.hidden = 0 AND m.kind = 0
+          AND ${IndexScope.MEDIA}
+        """
+    )
+    suspend fun nearbyQuants(model: String, ids: List<Long>): List<NearbyVectorRow>
 
     @Query("SELECT * FROM face_constraints ORDER BY id")
     suspend fun regroupConstraints(): List<FaceConstraintEntity>

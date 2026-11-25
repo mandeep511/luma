@@ -35,6 +35,7 @@
                 <action android:name="app.luma.debug.DETACH_ANCHORS" />
                 <action android:name="app.luma.debug.NOT_A_FACE" />
                 <action android:name="app.luma.debug.MOVE_FACE" />
+                <action android:name="app.luma.debug.ATTACH_STRONG_PEOPLE" />
             </intent-filter>
         </receiver>
     </application>

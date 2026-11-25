@@ -2,6 +2,9 @@
 <resources>
     <!-- Root -->
     <string name="folders_title">Folders</string>
+    <string name="folders_catalog_failed_title">Couldn’t open this list</string>
+    <string name="folders_catalog_failed_body">Your photos are unchanged. Try opening the list again.</string>
+    <string name="folders_catalog_retry">Try again</string>
     <string name="folders_tab_folders">Folders</string>
     <string name="folders_tab_collections">Collections</string>
     <string name="folders_more">More</string>
@@ -36,6 +39,7 @@
     <string name="folders_manage_access">Manage access</string>
     <string name="folders_open_settings">Open settings</string>
     <string name="folders_photo">Photo</string>
+<string name="folders_open_in_viewer">Open in viewer</string>
     <string name="folders_video">Video</string>
 
     <!-- Root empty states -->

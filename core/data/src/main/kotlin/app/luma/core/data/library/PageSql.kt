@@ -1,6 +1,7 @@
 package app.luma.core.data.library
 
 import androidx.room3.RoomRawQuery
+import app.luma.core.database.IndexScope
 import app.luma.core.model.MediaSort
 import app.luma.core.model.TimelineItem
 
@@ -115,7 +116,8 @@ internal object PageSql {
     private const val PERSON =
         "SELECT DISTINCT $CELL, f.sort_key AS sort_key, m.day_taken AS day FROM faces f " +
             "JOIN media m ON m.id = f.media_id " +
-            "WHERE f.person_id = ? AND f.assignment IN (1, 2, 3) AND m.accessible = 1 AND m.hidden = 0"
+            "WHERE f.person_id = ? AND f.assignment IN (1, 2, 3) AND m.accessible = 1 " +
+            "AND m.hidden = 0 AND ${IndexScope.MEDIA}"
 
     fun person(personId: Long, after: TimelineItem?, limit: Int): RoomRawQuery =
         if (after == null) {

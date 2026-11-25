@@ -16,8 +16,10 @@ import app.luma.feature.search.data.PreviewLookup
 import app.luma.feature.search.data.PreviewRef
 import app.luma.feature.search.data.SearchPeopleDirectory
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.supervisorScope
 
 /**
  * One Explore row (mock 05): People and Wardrobe span the width; the other spaces pair up two to a
@@ -179,29 +181,41 @@ class ExploreController(
     var peopleGrouping: ExplorePeopleGrouping by mutableStateOf(ExplorePeopleGrouping())
         private set
 
-    private var started = false
+    private var observation: Job? = null
 
+    /** Resume live facts while keeping the last useful screen and resolved previews in memory. */
     fun start() {
-        if (started) return
-        started = true
-        scope.launch {
-            repository.observeSpaces().collectLatest { list ->
-                spaces = list
-                rows = ExploreRow.of(list)
-                loaded = true
-                resolve(list.flatMap { it.previewMediaIds })
+        if (observation?.isActive == true) return
+        observation = scope.launch {
+            supervisorScope {
+                launch {
+                    repository.observeSpaces().collectLatest { list ->
+                        if (spaces != list) {
+                            spaces = list
+                            rows = ExploreRow.of(list)
+                        }
+                        loaded = true
+                        resolve(list.flatMap { it.previewMediaIds })
+                    }
+                }
+                launch { repository.observeAddableKinds().collect { addable = it } }
+                launch {
+                    people.observePeople().collectLatest { list ->
+                        peopleById = list.associateBy { it.id }
+                        resolve(list.mapNotNull { it.coverMediaId })
+                    }
+                }
+                launch {
+                    people.observeFaceLearning().collect { peopleGrouping = explorePeopleGrouping(it) }
+                }
             }
         }
-        scope.launch { repository.observeAddableKinds().collect { addable = it } }
-        scope.launch {
-            people.observePeople().collectLatest { list ->
-                peopleById = list.associateBy { it.id }
-                resolve(list.mapNotNull { it.coverMediaId })
-            }
-        }
-        scope.launch {
-            people.observeFaceLearning().collect { peopleGrouping = explorePeopleGrouping(it) }
-        }
+    }
+
+    /** Stop offscreen reads, including preview resolution; user-initiated writes keep their scope. */
+    fun stop() {
+        observation?.cancel()
+        observation = null
     }
 
     private suspend fun resolve(ids: List<MediaId>) {

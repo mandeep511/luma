@@ -4,7 +4,9 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -12,6 +14,7 @@ import app.luma.core.model.UndoToken
 import app.luma.designsystem.component.LumaSnackbarHost
 import app.luma.designsystem.component.LumaSnackbarHostState
 import app.luma.designsystem.theme.LumaTheme
+import app.luma.feature.people.R
 import app.luma.feature.people.fake.InMemoryPeopleRepository
 import app.luma.feature.people.model.MessageKind
 import app.luma.feature.people.model.PeopleCommands
@@ -75,5 +78,25 @@ class TagUndoHostTest {
         rule.onNodeWithText("Undo").performClick()
         rule.waitUntil(5_000) { closed?.kind == MessageKind.Tagged }
         assertEquals(MessageKind.Tagged, closed?.kind)
+    }
+
+    @Test
+    fun anIndexingOutcomeIsAnInAppDismissableCard() {
+        lateinit var commands: PeopleCommands
+        rule.setContent {
+            LumaTheme(darkTheme = false, reducedMotion = true) {
+                val host = remember { LumaSnackbarHostState() }
+                val effect = remember { PeopleCommands(InMemoryPeopleRepository(), scope) }
+                commands = effect
+                PeopleMessagesEffect(effect, host)
+                LumaSnackbarHost(host, Modifier.fillMaxSize())
+            }
+        }
+        val expected = rule.activity.getString(R.string.people_msg_indexing_failed)
+        rule.runOnIdle { commands.post(PeopleMessage(MessageKind.IndexingFailed)) }
+        rule.waitUntil(5_000) {
+            rule.onAllNodesWithText(expected).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onAllNodesWithContentDescription("Dismiss").assertCountEquals(1)
     }
 }

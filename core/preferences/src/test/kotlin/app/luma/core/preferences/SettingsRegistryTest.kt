@@ -20,9 +20,9 @@ class SettingsRegistryTest {
 
     @Test
     fun inventoryMatchesDesign() {
-        // registry.js has 141 entries and 89 stored settings; ai.precision was removed.
-        assertEquals(140, SettingsRegistry.descriptors.size)
-        assertEquals(88, SettingKeys.all.size)
+        // registry.js has 142 entries and 90 stored settings; ai.precision was removed.
+        assertEquals(142, SettingsRegistry.descriptors.size)
+        assertEquals(90, SettingKeys.all.size)
         assertNull(SettingsRegistry.descriptor("ai.precision"))
         assertEquals(SettingKeys.all.size, SettingsRegistry.descriptors.count { it.stored })
     }

@@ -158,8 +158,8 @@ class CatalogVectorMigrationTest {
         } finally {
             first.close()
         }
-        setUserVersion(path, 12)
-        // v11 code opening a v12 file must fail loudly (no destructive fallback is configured).
+        setUserVersion(path, 13)
+        // v12 code opening a v13 file must fail loudly (no destructive fallback is configured).
         val failure = runCatching {
             val newer = open(name)
             try {
@@ -169,9 +169,9 @@ class CatalogVectorMigrationTest {
             }
         }
         assertTrue("a downgrade must throw, not silently wipe", failure.isFailure)
-        // The file is still there, still v12, and still holds the row.
-        assertEquals(12, userVersion(path))
-        setUserVersion(path, 11)
+        // The file is still there, still v13, and still holds the row.
+        assertEquals(13, userVersion(path))
+        setUserVersion(path, 12)
         val again = open(name)
         try {
             assertEquals(1L, again.searchDao().maxSeq())

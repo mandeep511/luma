@@ -70,7 +70,7 @@ class MlIndexingStatusSource(
     override val status: StateFlow<IndexingStatus> =
         combine(
                 combine(
-                    db.mediaDao().observeVisibleCount(),
+                    db.mediaDao().observeIndexableCount(),
                     db.searchDao().observeActiveImageVectorCount(),
                 ) { photos, vectors ->
                     photos to vectors
@@ -102,7 +102,9 @@ class MlIndexingStatusSource(
             .stateIn(scope, SharingStarted.WhileSubscribed(5_000), IndexingStatus.Idle)
 
     /**
-     * One computation for every user-facing surface. The Visual count is the catalog's active-space
+     * One computation for every user-facing surface. The corpus is the catalog's **in-scope**
+     * visible photos, not the whole library: a folder the user turned out of AI indexing must not
+     * keep a progress bar from ever reaching 100%. The Visual count is the catalog's active-space
      * vector rows (what the user can actually find), never the ledger's per-run `done`, which
      * restarts when the ledger is re-seeded. [IndexingStatus.progress] is that model; the rest of
      * the status is the per-space detail the Coverage sheet and People still read.

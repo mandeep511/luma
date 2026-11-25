@@ -51,7 +51,6 @@ import app.luma.designsystem.component.LumaDialog
 import app.luma.designsystem.component.LumaLinkButton
 import app.luma.designsystem.component.LumaMediaBadges
 import app.luma.designsystem.component.LumaMediaTile
-import app.luma.designsystem.component.LumaSelectionTopBar
 import app.luma.designsystem.component.LumaSnackbarHost
 import app.luma.designsystem.component.LumaSnackbarHostState
 import app.luma.designsystem.component.LumaStateKind
@@ -60,6 +59,9 @@ import app.luma.designsystem.component.LumaTileSelection
 import app.luma.designsystem.component.LumaToolbarAction
 import app.luma.designsystem.component.LumaTopAppBar
 import app.luma.designsystem.component.lumaScrollIndicator
+import app.luma.designsystem.gesture.LumaGridDragSelection
+import app.luma.designsystem.gesture.LumaGridGestureHandler
+import app.luma.designsystem.gesture.lumaGridGestures
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.theme.LumaHapticEvent
@@ -232,13 +234,36 @@ public fun RecentlyDeletedScreen(
                 if (selection.count == 0) selection.clear()
             }
         }
+    // Same long-press + drag-to-select as All and folder detail. Trash rows have headers, so the
+    // id lookup returns null there and the range pauses instead of selecting a day label.
+    val drag = remember { LumaGridDragSelection() }
+    drag.idAt = { index ->
+        (state.rows.getOrNull(index) as? TrashRow.Entry)?.item?.mediaId?.value
+    }
+    drag.isSelected = selection::isSelected
+    drag.setSelected = selection::set
+    drag.onBegin = { id ->
+        haptics.perform(view, LumaHapticEvent.SelectionStart)
+        if (!selection.active) selection.start(id)
+    }
+    drag.onEnd = { if (selection.count == 0) selection.clear() }
+    val gesture = remember { LumaGridGestureHandler() }
+    gesture.onLongPress = { index -> drag.begin(index) }
+    gesture.onDragSelect = { index -> drag.move(index) }
+    gesture.onDragSelectEnd = { drag.end() }
 
     Box(modifier.fillMaxSize().background(LumaTheme.colors.canvas)) {
         Column(Modifier.fillMaxSize()) {
+            // Same bar geometry in both modes: opening selection never moves the grid.
             if (selection.active) {
-                TrashSelectionBar(selection)
+                TrashSelectionBar(state.count, selection)
             } else {
-                TrashTopBar(state.count, onBack, onEmpty = { confirmEmpty = true })
+                TrashTopBar(
+                    state.count,
+                    onBack,
+                    onEmpty = { confirmEmpty = true },
+                    onSelect = selection::enter,
+                )
             }
             Box(Modifier.weight(1f).fillMaxWidth().onSizeChanged { widthPx = it.width }) {
                 when {
@@ -276,7 +301,8 @@ public fun RecentlyDeletedScreen(
                                                     ?.displayName
                                             if (name.isNullOrBlank()) null else name
                                         },
-                                    ),
+                                    )
+                                    .lumaGridGestures(state = grid, handler = gesture),
                             contentPadding = padding,
                             horizontalArrangement = Arrangement.spacedBy(geometry.gutter),
                             verticalArrangement = Arrangement.spacedBy(geometry.gutter),
@@ -392,7 +418,12 @@ private fun selectedIds(state: TrashUiState, selection: SelectionState): List<Me
     state.items.filter { selection.isSelected(it.mediaId.value) }.map { it.mediaId }
 
 @Composable
-private fun TrashTopBar(count: Int, onBack: () -> Unit, onEmpty: () -> Unit) {
+private fun TrashTopBar(
+    count: Int,
+    onBack: () -> Unit,
+    onEmpty: () -> Unit,
+    onSelect: () -> Unit,
+) {
     val subtitle =
         if (count == 0) null
         else
@@ -410,6 +441,12 @@ private fun TrashTopBar(count: Int, onBack: () -> Unit, onEmpty: () -> Unit) {
             if (count > 0) {
                 Box(Modifier.padding(end = 8.dp)) {
                     LumaLinkButton(
+                        stringResource(R.string.folders_select),
+                        onClick = onSelect,
+                    )
+                }
+                Box(Modifier.padding(end = 8.dp)) {
+                    LumaLinkButton(
                         stringResource(R.string.folders_empty_trash_action),
                         onClick = onEmpty,
                     )
@@ -420,14 +457,23 @@ private fun TrashTopBar(count: Int, onBack: () -> Unit, onEmpty: () -> Unit) {
 }
 
 @Composable
-private fun TrashSelectionBar(selection: SelectionState) {
+private fun TrashSelectionBar(total: Int, selection: SelectionState) {
     val numbers = remember { NumberFormat.getIntegerInstance() }
     val count = selection.count
-    LumaSelectionTopBar(
+    LumaTopAppBar(
         title =
             pluralStringResource(R.plurals.folders_selected_count, count, numbers.format(count)),
-        onClose = selection::clear,
-        closeContentDescription = stringResource(R.string.folders_cancel_selection),
+        onBack = selection::clear,
+        subtitle =
+            if (total == 0) null
+            else
+                pluralStringResource(
+                    R.plurals.folders_trash_subtitle,
+                    total,
+                    NumberFormat.getInstance().format(total),
+                ),
+        backContentDescription = stringResource(R.string.folders_cancel_selection),
+        navigationIcon = LumaIcons.Close,
         actions = {
             Box(Modifier.padding(end = 8.dp)) {
                 LumaLinkButton(
@@ -498,7 +544,7 @@ private fun TrashCell(
                 unavailable = false,
             ),
         contentDescription = if (item.kind == MediaKind.Video) videoLabel else photoLabel,
-        onLongClick = onClick,
+
     )
 }
 

@@ -98,6 +98,8 @@ fun ViewerDetailsLayer(
     actions: DetailsActions = DetailsActions.None,
     onNavigate: (ViewerDestination) -> Unit = {},
     onOpenAiSetup: () -> Unit = {},
+    /** False for Locked: Details may not offer a jump to the library timeline. */
+    inLibrary: Boolean = true,
 ) {
     val state = rememberDetailsSheetState()
     ViewerDetailsLayer(
@@ -111,6 +113,7 @@ fun ViewerDetailsLayer(
         actions,
         onNavigate,
         onOpenAiSetup,
+        inLibrary,
     )
 }
 
@@ -129,6 +132,8 @@ fun ViewerDetailsPane(
     actions: DetailsActions = DetailsActions.None,
     onNavigate: (ViewerDestination) -> Unit = {},
     onOpenAiSetup: () -> Unit = {},
+    /** False for Locked: Details may not offer a jump to the library timeline. */
+    inLibrary: Boolean = true,
 ) {
     val typography = LumaTheme.typography
     val styles = remember(typography) { DetailsStyles(typography) }
@@ -188,6 +193,7 @@ fun ViewerDetailsPane(
                     onWatermarkCheck = { check = WatermarkCheck(it, asking = false) },
                     onOpenAiSetup = onOpenAiSetup,
                     pane = true,
+                    inLibrary = inLibrary,
                 )
             }
         }
@@ -358,6 +364,7 @@ internal fun ViewerDetailsLayer(
     actions: DetailsActions = DetailsActions.None,
     onNavigate: (ViewerDestination) -> Unit = {},
     onOpenAiSetup: () -> Unit = {},
+    inLibrary: Boolean = true,
 ) {
     var correcting by remember(item.id) { mutableStateOf<DetailsPerson?>(null) }
     var check by remember(item.id) { mutableStateOf<WatermarkCheck?>(null) }
@@ -404,6 +411,7 @@ internal fun ViewerDetailsLayer(
                 onCorrect = { correcting = it },
                 onWatermarkCheck = { check = WatermarkCheck(it, asking = false) },
                 onOpenAiSetup = onOpenAiSetup,
+                inLibrary = inLibrary,
             )
 
             HeldPrint(

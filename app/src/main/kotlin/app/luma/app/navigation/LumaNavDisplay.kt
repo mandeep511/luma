@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +43,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
+import androidx.navigation3.runtime.rememberDecoratedNavEntries
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.scene.Scene
@@ -434,10 +436,18 @@ fun LumaNavDisplay(
     // scrolls once, and a normal switch never leaves a stale token on the destination.
     var reselect by remember { mutableStateOf<RootReselect?>(null) }
     var reselectToken by remember { mutableLongStateOf(0L) }
+    val rootTapGate = remember { RootTapGate() }
     val selectRoot: (Int) -> Unit =
         remember(backStack) {
             // The delegate read sees the latest remembered scope; the lambda itself is stable.
             { index ->
+                val currentIndex = when (backStack.lastOrNull()) {
+                    is AllRoute -> 0
+                    is FoldersRoute -> 1
+                    is ExploreRoute -> 2
+                    else -> -1
+                }
+                if (rootTapGate.accept(index, currentIndex, android.os.SystemClock.uptimeMillis()))
                 backStack.selectRoot(index, FoldersScope.ofTab(foldersScope)) {
                     reselectToken += 1L
                     reselect = RootReselect(index, reselectToken)
@@ -590,6 +600,16 @@ fun LumaNavDisplay(
         }
     }
 
+    // One movable composition: tab changes preserve dock springs, press nodes and hit geometry.
+    // It remains inside each root scaffold, below that root's sheets and above its scrolling list.
+    val currentSelect by androidx.compose.runtime.rememberUpdatedState(selectRoot)
+    val currentSearch by androidx.compose.runtime.rememberUpdatedState(openSearch)
+    val currentRing by androidx.compose.runtime.rememberUpdatedState(ringReader)
+    val sharedDock = remember {
+        movableContentOf<Int> { index ->
+            RootDock(index, currentSelect, currentSearch, if (index == 0) currentRing else null)
+        }
+    }
     CompositionLocalProvider(
         LocalLumaWindowInfo provides windowInfo,
         LocalWardrobeImages provides
@@ -606,26 +626,16 @@ fun LumaNavDisplay(
             val rootModifier =
                 if (rail) Modifier.padding(start = LumaTheme.layout.dock.railContentStart)
                 else Modifier
-            NavDisplay(
-                backStack = backStack,
-                // Exposes Compose test tags as resource ids for UiAutomator (benchmarks, profiles).
-                modifier = Modifier.semantics { testTagsAsResourceId = true },
-                onBack = back,
-                sceneStrategies = listOf(remember { ViewerSceneStrategy() }),
-                // Never animate the AnimatedContent container size: a size tween scales the whole
-                // screen toward its middle and is what made Back feel like the view shrank.
-                sizeTransform = null,
-                transitionSpec = navTransitions.forward,
-                popTransitionSpec = navTransitions.back,
-                predictivePopTransitionSpec = navTransitions.predictive,
-                entryDecorators =
-                    listOf(
-                        rememberSaveableStateHolderNavEntryDecorator(),
-                        rememberViewModelStoreNavEntryDecorator(),
-                    ),
+            val activeKeys = backStack.toList()
+            val decoratedEntries = rememberDecoratedNavEntries(
+                backStack = rememberRootEntryCache(activeKeys),
+                entryDecorators = listOf(
+                    rememberSaveableStateHolderNavEntryDecorator(),
+                    rememberViewModelStoreNavEntryDecorator(),
+                ),
                 entryProvider =
                     entryProvider<NavKey> {
-                        entry<AllRoute> {
+                        entry<AllRoute>(metadata = mapOf(ROOT_PAGE to true)) {
                             Box(rootModifier.fillMaxSize()) {
                                 AllScreen(
                                     onOpenMedia = openMedia,
@@ -646,7 +656,7 @@ fun LumaNavDisplay(
                                     onFirstGrid = receiveFirstGrid,
                                     firstGridGhost = ghost,
                                     dock = {
-                                        if (!rail) RootDock(0, selectRoot, openSearch, ringReader)
+                                        if (!rail) sharedDock(0)
                                     },
                                     debugTools = debugTools,
                                     onOpenSettings = {
@@ -764,7 +774,7 @@ fun LumaNavDisplay(
                                 )
                             }
                         }
-                        entry<FoldersRoute> { key ->
+                        entry<FoldersRoute>(metadata = mapOf(ROOT_PAGE to true)) { key ->
                             FoldersScreen(
                                 modifier = rootModifier,
                                 initialScope = key.initialScope,
@@ -785,7 +795,7 @@ fun LumaNavDisplay(
                                     reselect?.let { if (it.index == 1) it.token else 0L } ?: 0L,
                                 onReselectHandled = consumeReselect,
                                 paging = RootPaging(1, selectRoot),
-                                dock = { if (!rail) RootDock(1, selectRoot, openSearch) },
+                                dock = { if (!rail) sharedDock(1) },
                             )
                         }
                         entry<FolderDetailRoute> { key ->
@@ -832,7 +842,7 @@ fun LumaNavDisplay(
                                 onOpenRecentlyDeleted = { backStack.add(RecentlyDeletedRoute) },
                             )
                         }
-                        entry<ExploreRoute> {
+                        entry<ExploreRoute>(metadata = mapOf(ROOT_PAGE to true)) {
                             ExploreScreen(
                                 onOpenSettings = {
                                     backStack.openRootSettings(ExploreRoute, "Explore")
@@ -861,7 +871,7 @@ fun LumaNavDisplay(
                                     reselect?.let { if (it.index == 2) it.token else 0L } ?: 0L,
                                 onReselectHandled = consumeReselect,
                                 paging = RootPaging(2, selectRoot),
-                                dock = { if (!rail) RootDock(2, selectRoot, openSearch) },
+                                dock = { if (!rail) sharedDock(2) },
                                 onOpenSpace = { space ->
                                     when (space.kind) {
                                         ExploreSpaceKind.People -> backStack.add(PeopleRoute)
@@ -979,6 +989,7 @@ fun LumaNavDisplay(
                                 origin = key.origin,
                                 onBack = back,
                                 returnTarget = returnTarget,
+                                openingBounds = remember(key) { returnTarget?.boundsOf(key.mediaId) },
                                 openDetails = key.details,
                                 selecting = key.selecting,
                                 selection = if (key.selecting) viewerSelection else null,
@@ -1010,6 +1021,24 @@ fun LumaNavDisplay(
                                             backStack.add(SearchQueryRoute(destination.query))
                                         is ViewerDestination.SourceItems ->
                                             backStack.add(WardrobeRoute)
+                                        is ViewerDestination.ShowInAll -> {
+                                            // The request is set before the stack moves so All can
+                                            // position itself while the viewer still covers it (or
+                                            // as it composes after a folder/search viewer is
+                                            // trimmed). A deliberate reveal always scrolls, even
+                                            // to the photo the viewer opened at, because All may not
+                                            // have been the grid underneath.
+                                            viewerReturn =
+                                                ViewerReturnRequest(
+                                                    openedId = destination.mediaId.value,
+                                                    settledId = destination.mediaId.value,
+                                                    moveGrid = true,
+                                                    revealAlways = true,
+                                                )
+                                            // A tap that somehow reaches an already-visible All
+                                            // must not also fire the root reselect scroll to top.
+                                            if (backStack.lastOrNull() !is AllRoute) selectRoot(0)
+                                        }
                                         else -> Unit // Dedicated compare / copies / add-collection
                                     // tasks are not implemented yet.
                                     }
@@ -1109,6 +1138,13 @@ fun LumaNavDisplay(
                                         )
                                     )
                                 },
+                                // Inferred nearby photos are not in the face-neighbour set; open
+                                // them as single plates instead of a pager that cannot page them.
+                                onOpenNearbyMedia = { id, _ ->
+                                    backStack.add(
+                                        ViewerRoute(id.value, origin = ViewerOrigin.Single)
+                                    )
+                                },
                                 onBack = back,
                                 onOpenSettings = {
                                     backStack.add(
@@ -1143,6 +1179,11 @@ fun LumaNavDisplay(
                                             id.value,
                                             origin = ViewerOrigin.Person(person.value),
                                         )
+                                    )
+                                },
+                                onOpenNearbyMedia = { id, _ ->
+                                    backStack.add(
+                                        ViewerRoute(id.value, origin = ViewerOrigin.Single)
                                     )
                                 },
                             )
@@ -1216,6 +1257,16 @@ fun LumaNavDisplay(
                         }
                         entry<DiagnosticsRoute> { DiagnosticsScreen(onBack = back) }
                     },
+            )
+            NavDisplay(
+                entries = decoratedEntries.takeLast(activeKeys.size),
+                modifier = Modifier.semantics { testTagsAsResourceId = true },
+                onBack = back,
+                sceneStrategies = listOf(remember { ViewerSceneStrategy() }),
+                sizeTransform = null,
+                transitionSpec = navTransitions.forward,
+                popTransitionSpec = navTransitions.back,
+                predictivePopTransitionSpec = navTransitions.predictive,
             )
             if (rail && (root is AllRoute || root is FoldersRoute || root is ExploreRoute)) {
                 LumaRootDock(
@@ -1332,11 +1383,11 @@ internal class LumaNavTransitions(rtl: Boolean, reduced: Boolean) {
         ContentTransform(EnterTransition.None, ExitTransition.None, sizeTransform = null)
 
     val forward: AnimatedContentTransitionScope<Scene<NavKey>>.() -> ContentTransform = {
-        if (crossesOverlay()) overlay else forwardMotion.toContentTransform(travel, fade)
+        if (crossesOverlay() || switchesRoot()) overlay else forwardMotion.toContentTransform(travel, fade)
     }
 
     val back: AnimatedContentTransitionScope<Scene<NavKey>>.() -> ContentTransform = {
-        if (crossesOverlay()) overlay else backMotion.toContentTransform(travel, fade)
+        if (crossesOverlay() || switchesRoot()) overlay else backMotion.toContentTransform(travel, fade)
     }
 
     /**
@@ -1345,7 +1396,7 @@ internal class LumaNavTransitions(rtl: Boolean, reduced: Boolean) {
      * commit does. (The default spec scales the scene to 0.7, the centre shrink being removed.)
      */
     val predictive: AnimatedContentTransitionScope<Scene<NavKey>>.(Int) -> ContentTransform = { _ ->
-        if (crossesOverlay()) overlay else backMotion.toContentTransform(travel, fade)
+        if (crossesOverlay() || switchesRoot()) overlay else backMotion.toContentTransform(travel, fade)
     }
 }
 
@@ -1368,3 +1419,10 @@ private fun NavPageMotion.toContentTransform(
         sizeTransform = null,
     )
 }
+
+// Root tabs exchange content in place; only the shared dock indicator travels. Child navigation
+// retains the ordinary push/back transition and viewers retain their own photo flight.
+internal const val ROOT_PAGE = "luma.root.page"
+private fun AnimatedContentTransitionScope<*>.switchesRoot(): Boolean =
+    (initialState as Scene<*>).entries.lastOrNull()?.metadata?.get(ROOT_PAGE) == true &&
+        (targetState as Scene<*>).entries.lastOrNull()?.metadata?.get(ROOT_PAGE) == true

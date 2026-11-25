@@ -100,6 +100,46 @@ class PeopleCommands(private val repo: PeopleRepository, private val scope: Coro
         return failure == null
     }
 
+    /**
+     * "Not {name}" for a mixed selection: face cannot-links plus one durable nearby dismissal. One
+     * snackbar, one Undo; [photos] is the number of photos the user acted on, not the number of
+     * database tokens.
+     */
+    suspend fun removeFromPerson(
+        faces: List<PersonCorrection>,
+        nearby: List<MediaId>,
+        person: PersonId,
+        photos: Int,
+    ): Boolean {
+        val tokens = ArrayList<UndoToken>(faces.size + 1)
+        var failure: LumaError? = null
+        for (correction in faces) {
+            when (val outcome = repo.correct(correction)) {
+                is Outcome.Success -> tokens += outcome.value
+                is Outcome.Failure -> {
+                    failure = outcome.error
+                    break
+                }
+            }
+        }
+        if (failure == null && nearby.isNotEmpty()) {
+            when (val outcome = repo.excludeNearby(person, nearby)) {
+                is Outcome.Success -> tokens += outcome.value
+                is Outcome.Failure -> failure = outcome.error
+            }
+        }
+        if (tokens.isNotEmpty())
+            post(
+                PeopleMessage(
+                    MessageKind.RemovedFromPerson,
+                    count = photos,
+                    undo = PeopleUndo.Tokens(tokens),
+                )
+            )
+        failure?.let(::fail)
+        return failure == null
+    }
+
     suspend fun rename(person: PersonId, name: String?): Boolean =
         when (val outcome = repo.rename(person, name)) {
             is Outcome.Success -> {

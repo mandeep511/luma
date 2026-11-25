@@ -138,6 +138,19 @@ class DebugIndexReceiver : BroadcastReceiver() {
                     }
                 }
             }
+            "app.luma.debug.ATTACH_STRONG_PEOPLE" -> {
+                app.onboardingScope.launch(Dispatchers.IO) {
+                    try {
+                        val attached =
+                            (app.graph.peopleRepository
+                                    as app.luma.core.data.people.CatalogPeopleRepository)
+                                .attachStrongToPeopleNow()
+                        Log.i("LumaPeople", "person-level strong attached=$attached")
+                    } catch (error: Exception) {
+                        Log.e("LumaPeople", "person-level strong failed", error)
+                    }
+                }
+            }
             "app.luma.debug.MOVE_FACE" -> {
                 val personId = intent.getLongExtra("personId", -1L)
                 val faceId = intent.getLongExtra("faceId", -1L)

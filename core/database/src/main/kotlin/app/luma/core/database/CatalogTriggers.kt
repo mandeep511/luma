@@ -124,7 +124,8 @@ internal object CatalogTriggers {
 
     private fun refreshPeople(where: String, excluded: String = "NULL"): String {
         val visible =
-            "f.person_id = persons.id AND m.accessible = 1 AND m.hidden = 0 AND m.id IS NOT $excluded"
+            "f.person_id = persons.id AND m.accessible = 1 AND m.hidden = 0 " +
+                "AND ${IndexScope.MEDIA} AND m.id IS NOT $excluded"
         val members = "$visible AND f.assignment IN (1, 2, 3)"
         val pinned =
             "cover_pinned = 1 AND EXISTS (SELECT 1 FROM faces f JOIN media m ON m.id = f.media_id WHERE $members AND f.id = persons.cover_face_id)"
@@ -163,6 +164,7 @@ internal object CatalogTriggers {
             "media_analysis_revision",
             "media_people_visibility",
             "media_people_delete",
+            "media_people_folder",
             "media_derived_revision",
             "media_derived_delete",
             "collection_member_insert",
@@ -314,6 +316,12 @@ internal object CatalogTriggers {
             CREATE TRIGGER IF NOT EXISTS media_people_delete BEFORE DELETE ON media
             WHEN ${visible("OLD")}
             BEGIN ${refreshPeople(peopleIn("OLD.id"), excluded = "OLD.id")} END
+            """,
+            // A move between folders changes AI scope; the media row itself is otherwise unchanged.
+            """
+            CREATE TRIGGER IF NOT EXISTS media_people_folder AFTER UPDATE OF folder_id ON media
+            WHEN ${IndexScope.media("OLD")} IS NOT ${IndexScope.media("NEW")}
+            BEGIN ${refreshPeople(peopleIn("NEW.id"))} END
             """,
             // Negative assignments preserve older user decisions without exposing stale boxes.
             """

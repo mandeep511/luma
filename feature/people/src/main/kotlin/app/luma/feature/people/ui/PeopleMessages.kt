@@ -19,11 +19,11 @@ import java.text.NumberFormat
 import kotlinx.coroutines.launch
 
 /**
- * Shows every People message in [host], one at a time, and runs Undo when it's tapped. The host
- * holds the current message as one value; the screen content never reads it.
+ * Shows every People message in [host] as a stack, and runs Undo when it's tapped. The screen
+ * content never reads the host: every card owns its message, its Undo and its window.
  *
- * [onClosed] runs after a message's snackbar leaves (Undo completed, dismissed or timed out). The
- * tag entry uses it to stay on screen for the Undo window instead of popping and cancelling it.
+ * [onClosed] runs after a message's card leaves (Undo completed, dismissed or timed out). The tag
+ * entry uses it to stay on screen for the Undo window instead of popping and cancelling it.
  */
 @Composable
 internal fun PeopleMessagesEffect(
@@ -39,24 +39,11 @@ internal fun PeopleMessagesEffect(
     val currentOnClosed = rememberUpdatedState(onClosed)
     LaunchedEffect(commands, host) {
         commands.messages.collect { message ->
-            // Control outcomes are toasts, not snackbars: no action to offer, no row to cover.
-            if (
-                message.kind == MessageKind.IndexingFailed ||
-                    message.kind == MessageKind.IndexingResumed
-            ) {
-                android.widget.Toast.makeText(
-                        context,
-                        message.text(res.value),
-                        android.widget.Toast.LENGTH_SHORT,
-                    )
-                    .show()
-                return@collect
-            }
             // Commits that change identity confirm with a haptic (motion.md haptics table).
             if (message.kind == MessageKind.Merged || message.kind == MessageKind.Moved) {
                 haptics.perform(view, LumaHapticEvent.Confirm)
             }
-            // A newer message replaces a waiting one only after it has been seen: the host queues.
+            // Each message gets its own card; nothing waits unseen behind an earlier one.
             launch {
                 val result =
                     host.show(
@@ -65,12 +52,13 @@ internal fun PeopleMessagesEffect(
                             if (message.undo != null) res.value.getString(R.string.people_undo)
                             else null,
                         tone =
-                            if (
-                                message.kind == MessageKind.Failed ||
-                                    message.kind == MessageKind.UndoFailed
-                            )
-                                LumaSnackbarTone.Error
-                            else LumaSnackbarTone.Neutral,
+                            when (message.kind) {
+                                MessageKind.Failed,
+                                MessageKind.UndoFailed,
+                                MessageKind.IndexFoldersFailed,
+                                MessageKind.IndexingFailed -> LumaSnackbarTone.Error
+                                else -> LumaSnackbarTone.Neutral
+                            },
                     )
                 val undo = message.undo
                 if (result == LumaSnackbarResult.ActionPerformed && undo != null) {
@@ -134,6 +122,7 @@ internal fun PeopleMessage.text(r: Resources): String {
         MessageKind.UndoFailed -> r.getString(R.string.people_msg_undo_failed)
         MessageKind.IndexingFailed -> r.getString(R.string.people_msg_indexing_failed)
         MessageKind.IndexingResumed -> r.getString(R.string.people_msg_indexing_resumed)
+        MessageKind.IndexFoldersFailed -> r.getString(R.string.people_msg_index_folders_failed)
         MessageKind.Failed -> r.getString(R.string.people_msg_failed)
         MessageKind.NeedsConsent -> r.getString(R.string.people_msg_needs_consent)
     }

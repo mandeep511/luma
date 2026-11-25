@@ -12,6 +12,7 @@ import app.luma.core.data.ml.MlGateway
 import app.luma.core.data.toItem
 import app.luma.core.data.util.Clock
 import app.luma.core.data.util.UndoRegistry
+import app.luma.core.data.util.bindChunks
 import app.luma.core.data.util.guarded
 import app.luma.core.database.LumaDatabase
 import app.luma.core.database.dao.PersonRow
@@ -36,6 +37,7 @@ import app.luma.core.model.NormBox
 import app.luma.core.model.Person
 import app.luma.core.model.PersonCorrection
 import app.luma.core.model.PersonId
+import app.luma.core.model.PersonPhoto
 import app.luma.core.model.TimelineItem
 import app.luma.core.model.UndoToken
 import dev.zacsweers.metro.AppScope
@@ -57,6 +59,7 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlin.math.min
 
 /**
  * Face-grouping consent, stored in `kv_state` (read by People, Explore and the reference store).
@@ -343,6 +346,7 @@ class CatalogPeopleRepository(
                         dao.purgeFaces()
                         dao.purgePersons()
                         dao.resetRegroupGeneration()
+                        kv.deletePeopleNearbyState()
                         purged = true
                     }
                 }
@@ -466,6 +470,153 @@ class CatalogPeopleRepository(
             dao.page(PageSql.person(person.value, after, limit)).map(TimelineRow::toItem)
         }
 
+    override fun observeNearbyEnabled(): Flow<Boolean> =
+        settings
+            .observe(app.luma.core.preferences.SettingKeys.PeopleNearby)
+            // Do not flash the default before the durable snapshot has been read.
+            .onStart { settings.awaitLoaded() }
+
+    override suspend fun setNearbyEnabled(enabled: Boolean): Outcome<Unit> =
+        withContext(io) {
+            guarded {
+                settings.set(app.luma.core.preferences.SettingKeys.PeopleNearby, enabled)
+            }
+        }
+
+    override fun observeNearbyExclusions(person: PersonId): Flow<Set<Long>> =
+        kv
+            .observeKv(nearbyExclusionKey(person))
+            .map { PeopleNearby.parseExclusions(it) }
+            .distinctUntilChanged()
+
+    /**
+     * One bounded, read-only pass over stored vectors. Anchors are strong face photos of [person];
+     * candidates are current visible images with a whole-image vector in the anchor span. The
+     * expensive part is a few million multiply-adds over int8-decoded 256-D vectors, on Default.
+     * No decode, model load, write or face mutation happens here.
+     */
+    override suspend fun nearbyPhotos(person: PersonId): List<PersonPhoto> =
+        withContext(io) {
+            if (!granted()) return@withContext emptyList()
+            val model = kv.activeSpace(IMAGE_SPACE)?.model ?: return@withContext emptyList()
+            val space = kv.spaceRow(IMAGE_SPACE, model) ?: return@withContext emptyList()
+            if (space.dims != PeopleNearby.DIMS) return@withContext emptyList()
+            val scales = PeopleNearby.decodeScales(space.scales) ?: return@withContext emptyList()
+            val anchors =
+                dao
+                    .nearbyAnchors(
+                        person.value,
+                        PeopleNearby.MIN_ANCHOR_FACE_PX,
+                        PeopleNearby.MIN_ANCHOR_QUALITY,
+                        PeopleNearby.UNDATED,
+                    )
+                    .let { rows ->
+                        val vectors = nearbyVectors(rows.map { it.id }, model, scales)
+                        rows.mapNotNull { row ->
+                            vectors[row.id]?.let { PeopleNearby.Anchor(row.id, row.sortKey, it) }
+                        }
+                    }
+                    .sortedBy { it.time }
+            if (anchors.size < 2) return@withContext emptyList()
+            val window = PeopleNearby.WINDOW_MINUTES * 60_000L
+            val minTime =
+                if (anchors.first().time < Long.MIN_VALUE + window) Long.MIN_VALUE
+                else anchors.first().time - window
+            val maxTime =
+                if (anchors.last().time > Long.MAX_VALUE - window) Long.MAX_VALUE
+                else anchors.last().time + window
+            val candidates =
+                dao.nearbyCandidates(model, minTime, maxTime, PeopleNearby.UNDATED, person.value)
+            val inWindows = PeopleNearby.inWindows(anchors, candidates)
+            if (inWindows.isEmpty()) return@withContext emptyList()
+            val excluded = PeopleNearby.parseExclusions(kv.kv(nearbyExclusionKey(person)))
+            val scored =
+                withContext(Dispatchers.Default) {
+                    val context = currentCoroutineContext()
+                    val out = ArrayList<PeopleNearby.Scored>(min(inWindows.size, 256))
+                    for (chunk in inWindows.chunked(NEARBY_VECTOR_PAGE)) {
+                        context.ensureActive()
+                        val vectors = nearbyVectors(chunk.map { it.id }, model, scales)
+                        out += PeopleNearby.score(anchors, chunk, vectors, excluded)
+                    }
+                    out.sortWith(
+                        compareByDescending<PeopleNearby.Scored> { it.time }
+                            .thenByDescending { it.mediaId }
+                    )
+                    if (out.size > PeopleNearby.MAX_INCLUDED)
+                        out.subList(PeopleNearby.MAX_INCLUDED, out.size).clear()
+                    out
+                }
+            if (scored.isEmpty()) return@withContext emptyList()
+            val documents =
+                scored
+                    .asSequence()
+                    .map { it.mediaId }
+                    .toList()
+                    .bindChunks()
+                    .flatMapTo(HashSet()) { kv.documentIds(it) }
+            val wanted =
+                scored.asSequence().map { it.mediaId }.filter { it !in documents }.toList()
+            if (wanted.isEmpty()) return@withContext emptyList()
+            val byId =
+                wanted
+                    .bindChunks()
+                    .flatMap { db.mediaDao().visibleRows(it) }
+                    .associateBy { it.id }
+            wanted.mapNotNull { id ->
+                byId[id]?.let { PersonPhoto(it.toItem(), nearby = true) }
+            }
+        }
+
+    override suspend fun excludeNearby(
+        person: PersonId,
+        mediaIds: List<MediaId>,
+    ): Outcome<UndoToken> =
+        withContext(io) {
+            if (!granted()) return@withContext Outcome.Failure(LumaError.AccessRevoked)
+            val added = mediaIds.map { it.value }.filter { it > 0L }.distinct()
+            val key = nearbyExclusionKey(person)
+            if (added.isEmpty())
+                return@withContext Outcome.Success(undo.register(OWNER) {})
+            var previous = emptySet<Long>()
+            db.withWriteTransaction {
+                // Read inside the write: a concurrent dismissal must not be overwritten.
+                previous = PeopleNearby.parseExclusions(kv.kv(key))
+                kv.putKv(
+                    KvEntity(key, PeopleNearby.encodeExclusions(previous + added))
+                )
+            }
+            Outcome.Success(
+                undo.register(OWNER) {
+                    // Remove only what this action added; a later dismissal is not ours to undo.
+                    db.withWriteTransaction {
+                        val current = PeopleNearby.parseExclusions(kv.kv(key))
+                        val restored = (current - added.toSet()) + (previous intersect added.toSet())
+                        if (restored.isEmpty()) kv.deleteKv(key)
+                        else kv.putKv(KvEntity(key, PeopleNearby.encodeExclusions(restored)))
+                    }
+                }
+            )
+        }
+
+    private suspend fun nearbyVectors(
+        ids: Collection<Long>,
+        model: String,
+        scales: FloatArray,
+    ): Map<Long, FloatArray> {
+        val distinct = ids.filter { it > 0L }.distinct()
+        if (distinct.isEmpty()) return emptyMap()
+        val out = HashMap<Long, FloatArray>(distinct.size * 2)
+        for (chunk in distinct.bindChunks()) {
+            for (row in dao.nearbyQuants(model, chunk)) {
+                PeopleNearby.decode(row.quant, scales)?.let { out[row.mediaId] = it }
+            }
+        }
+        return out
+    }
+
+    private fun nearbyExclusionKey(person: PersonId) = "people.nearby.exclude.${person.value}"
+
     override suspend fun rename(person: PersonId, name: String?): Outcome<UndoToken> =
         mutate { tx ->
             val p = tx.person(person.value) ?: throw NotFound()
@@ -577,6 +728,7 @@ class CatalogPeopleRepository(
                 tx.merge(correction.from.map { it.value }, correction.into.value)
             is PersonCorrection.Split -> {
                 val p = tx.createPerson(correction.newName)
+                val moved = correction.faces.mapTo(HashSet()) { it.value }
                 for (face in correction.faces) {
                     tx.assign(face.value, p, confirm = true)
                     tx.constraint(
@@ -584,6 +736,14 @@ class CatalogPeopleRepository(
                         correction.from.value,
                         FaceConstraintEntity.CANNOT_LINK,
                     )
+                }
+                // A split is symmetric: faces that stayed must also be protected against joining
+                // the new person. Without this, a later generation can reabsorb the old group into
+                // the new one (observed on the 1852/2022 split at v15).
+                for (face in dao.facesOf(listOf(correction.from.value))) {
+                    if (face.personId == correction.from.value && face.id !in moved) {
+                        tx.constraint(face.id, p, FaceConstraintEntity.CANNOT_LINK)
+                    }
                 }
             }
         }
@@ -934,6 +1094,77 @@ class CatalogPeopleRepository(
         }
     }
 
+    /**
+     * Debug/qualification entry point: a person-level strong attachment pass after publication.
+     * Cluster-level hosts miss faces when a person has several clusters; this groups all of a
+     * person's faces for evidence, then attaches to a real cluster of that person. It also prunes
+     * the empty shells left by a reviewed move.
+     */
+    suspend fun attachStrongToPeopleNow(): Int =
+        withContext(io) {
+            ingestMutex.withLock {
+                if (!granted()) return@withLock 0
+                val faces = dao.regroupFaces()
+                val constraints = dao.regroupConstraints()
+                val personCluster =
+                    faces
+                        .filter {
+                            it.personId != null &&
+                                it.clusterId != null &&
+                                !it.ambiguous &&
+                                it.assignment in 1..3
+                        }
+                        .groupBy { it.personId!! }
+                        .mapValues { (_, rows) ->
+                            rows.groupBy { it.clusterId }.maxByOrNull { it.value.size }?.key
+                        }
+                if (personCluster.isEmpty()) return@withLock 0
+                val synthetic =
+                    faces.map { face ->
+                        if (
+                            face.personId != null &&
+                                face.clusterId != null &&
+                                !face.ambiguous &&
+                                face.assignment in 1..3 &&
+                                face.sizePx >= 40
+                        )
+                            face.copy(clusterId = face.personId)
+                        else face
+                    }
+                val result =
+                    PeopleStrongAttachments.attach(
+                        synthetic,
+                        constraints,
+                        PeopleStrongAttachments.Config(
+                            prefilter = 0f,
+                            shortlist = 1000,
+                            maxComparisons = 100_000_000,
+                        ),
+                    )
+                val before = faces.associateBy { it.id }
+                val changed =
+                    result.rows.mapNotNull { row ->
+                        val old = before[row.id] ?: return@mapNotNull null
+                        if (!old.ambiguous || row.ambiguous || row.personId == null) return@mapNotNull null
+                        val cluster = personCluster[row.personId] ?: return@mapNotNull null
+                        row.copy(clusterId = cluster)
+                    }
+                val now = clock.now()
+                db.withWriteTransaction {
+                    if (changed.isNotEmpty()) {
+                        dao.upsertFaces(changed)
+                        val touchedPersons = changed.mapNotNull { it.personId }.toMutableSet()
+                        val touchedClusters = changed.mapNotNull { it.clusterId }.toSet()
+                        refreshClusters(touchedClusters, touchedPersons, now)
+                        for (chunk in touchedPersons.chunked(256)) dao.refreshPersons(chunk, now)
+                    }
+                    dao.pruneUnreferencedClusters()
+                    dao.pruneEmptyUnnamedPersons()
+                }
+                changed.size
+            }
+        }
+
     private var lastDuplicateReconcile = 0L
 
     private suspend fun ensureCluster(key: Long, now: Long): FaceClusterEntity {
@@ -1236,6 +1467,8 @@ class CatalogPeopleRepository(
 
     private companion object {
         const val OWNER = "people"
+        const val IMAGE_SPACE = "image"
+        const val NEARBY_VECTOR_PAGE = 512
         const val REVIEW_LIMIT = 50
         const val MIN_CLUSTER_FACES = 3
         /** Tiny crops are often patterns/statues; they stay assigned but do not found a person. */

@@ -82,7 +82,7 @@ class PeopleIndexingControlTest {
     @After fun tearDown() = scope.cancel()
 
     private fun model(indexing: PeopleIndexing) =
-        PeopleRootModel(repo, NoCovers, indexing, commands, scope, Dispatchers.Unconfined)
+        PeopleRootModel(repo, NoFolders, NoCovers, indexing, commands, scope, Dispatchers.Unconfined)
 
     /** The buffered channel keeps the message until the single consumer reads it. */
     private suspend fun nextMessage(): PeopleMessage =

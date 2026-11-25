@@ -9,6 +9,7 @@ import androidx.compose.foundation.OverscrollFactory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -23,9 +24,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -36,7 +39,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -50,9 +56,14 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.isTraversalGroup
@@ -77,14 +88,13 @@ import app.luma.designsystem.theme.LumaElevationLevel
 import app.luma.designsystem.theme.LumaLens
 import app.luma.designsystem.theme.LumaTheme
 import kotlin.coroutines.resume
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 
 /**
  * Bottom sheet (boards 04/07, mocks 03/08), drawn in the host layout: no extra window, no blur.
@@ -110,6 +120,10 @@ import kotlinx.coroutines.sync.withLock
  * while it moves. A caller that owns an inner scroller sets [scrollableBody] false and applies the
  * indicator to that scroller instead, so one viewport never draws two.
  *
+ * The sheet owns the IME inset: the whole surface (and a focused field inside it) rides above the
+ * keyboard, and opening the sheet clears focus from the field behind it. The IME and navigation
+ * insets are unioned, so the keyboard never adds the system bar a second time.
+ *
  * Place it last inside a full-screen Box.
  *
  * @param scrollableBody false only for a sheet that already owns a single inner scroll (and
@@ -133,6 +147,8 @@ fun LumaBottomSheet(
     val sheetHeight = remember { FloatArray(1) }
     var mounted by remember { mutableStateOf(visible) }
     val scope = rememberCoroutineScope()
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     val back = rememberLumaPredictiveBack(enabled = visible && mounted, onBack = onDismissRequest)
     // Downward fling that dismisses: 530dp/s (about 1400px/s at 2.625x), density independent.
     val density = LocalDensity.current
@@ -199,11 +215,21 @@ fun LumaBottomSheet(
 
     LaunchedEffect(visible) {
         if (visible) {
+            // A sheet is a task of its own: a field behind it must not keep the keyboard up
+            // (which used to open the sheet already buried behind it).
+            focus.clearFocus(force = true)
+            keyboard?.hide()
             mounted = true
             drag = 0f
             back.reset()
             progress.animateTo(1f, motion.sheetEnter)
         } else {
+            // Leaving the sheet also gives the keyboard back; otherwise it lingered over the
+            // exit animation after the sheet's own field lost the screen.
+            if (mounted) {
+                focus.clearFocus(force = true)
+                keyboard?.hide()
+            }
             progress.animateTo(0f, motion.sheetExit)
             mounted = false
         }
@@ -272,7 +298,12 @@ fun LumaBottomSheet(
                 CompositionLocalProvider(LocalOverscrollFactory provides NoOverscrollFactory) {
                     Column(
                         Modifier.fillMaxWidth()
-                            .windowInsetsPadding(WindowInsets.navigationBars)
+                            // Union, not sum: when the keyboard is visible it already covers the
+                            // navigation bar. The sheet's body (and a focused field) rides above
+                            // the IME instead of sitting behind it.
+                            .windowInsetsPadding(
+                                WindowInsets.navigationBars.union(WindowInsets.ime)
+                            )
                             .padding(bottom = 16.dp)
                     ) {
                         Box(
@@ -464,7 +495,7 @@ fun LumaDialogDetailRow(
     }
 }
 
-// Snackbar
+// Snackbar / toast
 
 enum class LumaSnackbarResult {
     Dismissed,
@@ -479,10 +510,12 @@ enum class LumaSnackbarTone {
 @Stable
 class LumaSnackbarData
 internal constructor(
+    val id: Long,
     val message: String,
     val actionLabel: String?,
     val tone: LumaSnackbarTone,
     val leading: (@Composable () -> Unit)?,
+    val durationMillis: Int,
     private val continuation: CancellableContinuation<LumaSnackbarResult>,
 ) {
     fun performAction() {
@@ -494,77 +527,182 @@ internal constructor(
     }
 }
 
-/** Queue for Undo feedback. One message at a time; new ones wait their turn. */
+/**
+ * Stacked feedback host. A message stays from the moment it is posted until it is dismissed (by its
+ * close button, a horizontal swipe, or its window), and every caller gets its own result. The stack
+ * keeps the three newest cards on screen; a fourth retires the oldest immediately, the same rule
+ * Sonner uses, so a burst of actions can never grow an unreadable wall of cards.
+ *
+ * Unlike a serial queue, a second message is visible at once. The newest card sits at the thumb
+ * edge; older cards stay stacked above it, each with its own Undo and its own window.
+ */
 @Stable
 class LumaSnackbarHostState {
-    private val mutex = Mutex()
-    var current: LumaSnackbarData? by mutableStateOf(null)
-        private set
+    private var nextId = 0L
+    private val entries = mutableStateListOf<LumaSnackbarData>()
+
+    /** Oldest first; the host draws the newest at the bottom. Read in composition. */
+    val current: List<LumaSnackbarData>
+        get() = entries
 
     suspend fun show(
         message: String,
         actionLabel: String? = null,
         tone: LumaSnackbarTone = LumaSnackbarTone.Neutral,
         leading: (@Composable () -> Unit)? = null,
-    ): LumaSnackbarResult = mutex.withLock {
-        try {
+        durationMillis: Int? = null,
+    ): LumaSnackbarResult {
+        var shown: LumaSnackbarData? = null
+        return try {
             suspendCancellableCoroutine { cont ->
-                current = LumaSnackbarData(message, actionLabel, tone, leading, cont)
+                val data =
+                    LumaSnackbarData(
+                        id = nextId++,
+                        message = message,
+                        actionLabel = actionLabel,
+                        tone = tone,
+                        leading = leading,
+                        durationMillis =
+                            durationMillis
+                                ?: if (actionLabel != null) LumaDurations.SNACKBAR_UNDO_VISIBLE
+                                else LumaDurations.SNACKBAR_VISIBLE,
+                        continuation = cont,
+                    )
+                shown = data
+                // Retire the oldest before adding, so the stack never exceeds the readable three.
+                while (entries.size >= MAX_STACKED) {
+                    entries.removeAt(0).dismiss()
+                }
+                entries.add(data)
+                cont.invokeOnCancellation { entries.remove(data) }
             }
         } finally {
-            current = null
+            shown?.let(entries::remove)
         }
+    }
+
+    private companion object {
+        const val MAX_STACKED = 3
     }
 }
 
 /**
- * Hosts [LumaSnackbar]s. The undo window is 6s, stretched to the user's accessibility timeout
- * preference (AccessibilityManager.getRecommendedTimeoutMillis). Enter and exit are fade plus a
- * short rise; reduced motion is fade only.
+ * Hosts [LumaSnackbar]s as a stack. Every card has its own window, stretched to the user's
+ * accessibility timeout (AccessibilityManager.getRecommendedTimeoutMillis); a horizontal swipe or
+ * the close button dismisses just that card. Enter and exit are fade plus a short rise; reduced
+ * motion is fade only.
  */
 @Composable
 fun LumaSnackbarHost(state: LumaSnackbarHostState, modifier: Modifier = Modifier) {
-    val data = state.current
+    val entries = state.current
+    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
+        Column(
+            Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Bottom,
+        ) {
+            entries.forEach { data -> key(data.id) { LumaSnackbarEntry(data) } }
+        }
+    }
+}
+
+@Composable
+private fun LumaSnackbarEntry(data: LumaSnackbarData) {
     val context = LocalContext.current
     val motion = LumaTheme.motion
-    val appear = remember { Animatable(0f) }
-    LaunchedEffect(data) {
-        if (data == null) return@LaunchedEffect
-        appear.snapTo(0f)
-        appear.animateTo(1f, motion.snackbarEnter)
+    val scope = rememberCoroutineScope()
+    val appear = remember(data.id) { Animatable(0f) }
+    var widthPx by remember(data.id) { mutableIntStateOf(0) }
+    var dragX by remember(data.id) { mutableFloatStateOf(0f) }
+    // A finger on the card owns the clock: no timeout may fire mid-swipe.
+    var dragging by remember(data.id) { mutableStateOf(false) }
+
+    LaunchedEffect(data.id) { appear.animateTo(1f, motion.snackbarEnter) }
+    LaunchedEffect(data.id, dragging) {
+        if (dragging) return@LaunchedEffect
         val am = context.getSystemService(AccessibilityManager::class.java)
         val timeout =
             am?.getRecommendedTimeoutMillis(
-                    LumaDurations.SNACKBAR_UNDO_VISIBLE,
+                    data.durationMillis,
                     AccessibilityManager.FLAG_CONTENT_TEXT or
                         AccessibilityManager.FLAG_CONTENT_CONTROLS,
                 )
-                ?.toLong() ?: LumaDurations.SNACKBAR_UNDO_VISIBLE.toLong()
+                ?.toLong() ?: data.durationMillis.toLong()
         delay(timeout)
         appear.animateTo(0f, motion.snackbarExit)
         data.dismiss()
     }
-    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
-        if (data != null) {
-            LumaSnackbar(
-                message = data.message,
-                actionLabel = data.actionLabel,
-                onAction = { data.performAction() },
-                tone = data.tone,
-                leading = data.leading,
-                modifier =
-                    Modifier.graphicsLayer {
-                        alpha = appear.value
-                        if (!motion.reduced) translationY = (1f - appear.value) * 16.dp.toPx()
-                    },
-            )
+
+    val close: () -> Unit = {
+        scope.launch {
+            appear.animateTo(0f, motion.snackbarExit)
+            data.dismiss()
         }
+    }
+
+    Box(
+        Modifier.testTag(SNACKBAR_CARD_TAG)
+            .onSizeChanged { widthPx = it.width }
+            .graphicsLayer {
+                alpha = appear.value
+                if (!motion.reduced) {
+                    translationY = (1f - appear.value) * 16.dp.toPx()
+                }
+                translationX = dragX
+            }
+            .pointerInput(data.id) {
+                detectHorizontalDragGestures(
+                    onDragStart = { dragging = true },
+                    onHorizontalDrag = { change, delta ->
+                        change.consume()
+                        dragX += delta
+                    },
+                    onDragCancel = {
+                        scope.launch {
+                            animate(dragX, 0f, 0f, motion.snackbarEnter) { value, _ ->
+                                dragX = value
+                            }
+                        }
+                        dragging = false
+                    },
+                    onDragEnd = {
+                        val threshold = widthPx * SWIPE_DISMISS_SHARE
+                        if (widthPx > 0 && abs(dragX) > threshold) {
+                            val target = if (dragX > 0f) widthPx.toFloat() else -widthPx.toFloat()
+                            scope.launch {
+                                animate(dragX, target, 0f, motion.snackbarExit) { value, _ ->
+                                    dragX = value
+                                }
+                                data.dismiss()
+                            }
+                        } else {
+                            scope.launch {
+                                animate(dragX, 0f, 0f, motion.snackbarEnter) { value, _ ->
+                                    dragX = value
+                                }
+                            }
+                            dragging = false
+                        }
+                    },
+                )
+            }
+    ) {
+        LumaSnackbar(
+            message = data.message,
+            actionLabel = data.actionLabel,
+            onAction = { data.performAction() },
+            onDismiss = close,
+            tone = data.tone,
+            leading = data.leading,
+        )
     }
 }
 
 /**
  * Snackbar (mock 18, conflict #4): light raised card, optional leading visual (thumbnail stack),
- * message, a hairline divider, then the accent Undo. Error tone adds an alert glyph.
+ * message, a hairline divider, then the accent Undo. Error tone adds an alert glyph. A close
+ * affordance always exists (the visible route; the card also swipes away horizontally), so a
+ * message is never a wait you cannot end.
  */
 @Composable
 fun LumaSnackbar(
@@ -574,6 +712,7 @@ fun LumaSnackbar(
     onAction: () -> Unit = {},
     tone: LumaSnackbarTone = LumaSnackbarTone.Neutral,
     leading: (@Composable () -> Unit)? = null,
+    onDismiss: (() -> Unit)? = null,
 ) {
     val colors = LumaTheme.colors
     LumaSurface(
@@ -615,6 +754,23 @@ fun LumaSnackbar(
                     LumaText(actionLabel, color = colors.accent)
                 }
             }
+            if (onDismiss != null) {
+                Spacer(Modifier.width(2.dp))
+                LumaIconButton(
+                    LumaIcons.Close,
+                    contentDescription = "Dismiss",
+                    onClick = onDismiss,
+                    visualSize = 32.dp,
+                    iconSize = 18.dp,
+                    tint = colors.contentSecondary,
+                )
+            }
         }
     }
 }
+
+/** How far a card must travel before the release dismisses it. */
+private const val SWIPE_DISMISS_SHARE = 0.32f
+
+/** Test handle for one feedback card. */
+internal const val SNACKBAR_CARD_TAG = "luma-snackbar-card"

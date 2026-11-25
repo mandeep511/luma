@@ -5,6 +5,15 @@ AI Search ([spec 06](../spec.md), [mock 06](../../design/mocks/06-semantic-searc
 
 Explore has two honest non-content states. Before the first catalog answer it says “Opening Explore” with one real indeterminate line, never a header over a blank surface and never fake cards. When the list is genuinely empty it says spaces appear as Gallery indexes photos and offers “Add a space” immediately, so a first run does not look broken.
 
+Explore's spaces and Add a space list share one catalog snapshot in `CatalogExploreRepository`.
+An invalidation arriving during a query requests one trailing refresh instead of cancelling the
+current pass; continuous indexing therefore cannot keep restarting a slow first answer. The
+application-scope owner observes only while subscribed, retains the last answer across absences
+up to five seconds, then stops and expires its replay. Media access/revision changes, semantic
+document labels, faces, collection members and cutouts invalidate the same snapshot as their
+owning tables. `ExploreSnapshotTest` exercises slow refresh under sustained invalidations,
+shared work, short-return replay and idle expiry; physical frame-time qualification is separate.
+
 ## 2. Entry points
 | API | File |
 |---|---|

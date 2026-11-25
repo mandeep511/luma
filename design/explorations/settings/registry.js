@@ -95,7 +95,7 @@
       title: "People & faces", parent: "ai",
       lead: "Face groups are made on this phone. Face data is never uploaded and never used by other features.",
       sections: [
-        { t: "", keys: ["ai.faces"] },
+        { t: "", keys: ["ai.faces", "people.nearby"] },
         { t: "", keys: ["ai.this_is_me", "ai.hidden_people"] },
         { t: "", keys: ["ai.delete_faces"] },
       ],
@@ -321,6 +321,9 @@
       sub: "Finds the same person across your photos. Turning it off deletes nothing.",
       syn: ["face recognition", "biometric", "consent"], from: ["People (first open)", "Reference picker > suggestions"],
       note: "Off until the user agrees in People. The default is consent, not a preference." },
+    { k: "people.nearby", l: "Nearby photos", t: "switch", d: false,
+      sub: "Also show photos from moments with a person when their face isn't visible.",
+      syn: ["nearby", "moments", "context", "time", "no face"], from: ["People > More"] },
     { k: "ai.this_is_me", l: "This is me", t: "choice", d: null, v: "Asha",
       o: [[null, "Not chosen"], ["Asha", "Asha"], ["Rohan", "Rohan"], ["Meera", "Meera"]],
       sub: (v) => (v ? v + " · used for Wardrobe and reference suggestions" : "Not chosen"), syn: ["me", "my face", "self"] },

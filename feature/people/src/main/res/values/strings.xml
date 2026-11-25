@@ -10,10 +10,18 @@
     <string name="people_more">More options</string>
     <string name="people_unnamed">Unnamed</string>
     <string name="people_you">You</string>
+    <string name="people_you_photo_count">You · %1$s</string>
     <plurals name="people_photo_count">
         <item quantity="one">%s photo</item>
         <item quantity="other">%s photos</item>
     </plurals>
+    <plurals name="people_photo_count_nearby">
+        <item quantity="one">%1$s photo · %2$s nearby</item>
+        <item quantity="other">%1$s photos · %2$s nearby</item>
+    </plurals>
+    <string name="people_nearby_toggle">Nearby photos</string>
+    <string name="people_nearby_toggle_supporting">Also show photos from moments with this person when their face isn’t visible.</string>
+    <string name="people_nearby_photo">Photo from a nearby moment</string>
     <plurals name="people_review_matches">
         <item quantity="one">Review %s match</item>
         <item quantity="other">Review %s matches</item>
@@ -24,6 +32,8 @@
         <item quantity="other">%s selected</item>
     </plurals>
     <string name="people_cancel_selection">Cancel selection</string>
+<string name="people_open_in_viewer">Open in viewer</string>
+<string name="people_select_photos">Select photos</string>
     <string name="people_merge">Merge</string>
     <string name="people_hide">Hide</string>
     <string name="people_show">Show</string>
@@ -78,6 +88,24 @@
 
     <!-- Root overflow -->
     <string name="people_menu_hidden">Hidden people</string>
+    <string name="people_menu_index_folders">Indexed folders</string>
+    <string name="people_index_scope_no_folders">No folders with photos yet</string>
+    <string name="people_index_scope_title">Indexed folders</string>
+    <string name="people_index_scope_body">Photos in these folders power Search, People, and object or text understanding. Turning one off hides it there and stops new analysis. The photos stay in your library, and turning it back on needs no re-analysis.</string>
+    <string name="people_index_scope_loading">Checking your folders</string>
+    <string name="people_index_scope_empty">No folders with photos yet. New folders start on.</string>
+    <string name="people_index_scope_footer">New folders start on. Names and corrections are kept when a folder is off.</string>
+    <string name="people_no_indexed_folders_title">No folders are indexed</string>
+    <string name="people_no_indexed_folders_body">People and search only use the folders you include. Turn one back on to see its photos.</string>
+    <string name="people_no_indexed_folders_banner">You still appear because you\'re marked as you. Turn a folder on to include its photos.</string>
+    <plurals name="people_index_scope_folders">
+        <item quantity="one">%1$s of %2$s folder</item>
+        <item quantity="other">%1$s of %2$s folders</item>
+    </plurals>
+    <plurals name="people_index_scope_photos">
+        <item quantity="one">%s photo indexed</item>
+        <item quantity="other">%s photos indexed</item>
+    </plurals>
     <string name="people_menu_choose_me">Choose which one is you</string>
     <string name="people_menu_pause">Pause face grouping</string>
     <string name="people_menu_resume">Resume face grouping</string>
@@ -120,7 +148,7 @@
         <item quantity="other">Review %s possible matches</item>
     </plurals>
     <string name="people_photos_empty_title">No photos here yet</string>
-    <string name="people_photos_empty_body">Photos appear as you confirm matches or tag faces.</string>
+    <string name="people_photos_empty_body">Photos appear as this person is recognised in your indexed folders, or as you confirm matches and tag faces.</string>
     <string name="people_gone_title">This person isn\'t here anymore</string>
     <string name="people_gone_body">They may have been merged into someone else or hidden.</string>
     <string name="people_split_off">Split off</string>
@@ -232,4 +260,5 @@
     <string name="people_stage_regrouping_working">Working through the faces on this phone</string>
     <string name="people_msg_indexing_failed">Couldn\'t change indexing. Try again.</string>
     <string name="people_msg_indexing_resumed">Indexing resumed</string>
+    <string name="people_msg_index_folders_failed">Couldn\'t update indexed folders</string>
 </resources>

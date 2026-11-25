@@ -6,10 +6,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -124,6 +129,8 @@ fun PeopleScreen(
     onChooseMe: (() -> Unit)? = null,
     onNameAFace: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
+    /** Nearby photos are display-only; hosts open them as single items, not a person pager. */
+    onOpenNearbyMedia: ((MediaId, PersonId) -> Unit)? = null,
     viewModel: PeopleViewModel = metroViewModel(),
 ) {
     val vm = viewModel
@@ -188,6 +195,10 @@ fun PeopleScreen(
                         onPause = { vm.root.pauseGrouping() },
                         onResume = { vm.root.resumeGrouping() },
                         onTurnOff = { vm.root.turnOff(it) },
+                        onToggleNearby = { vm.root.setNearby(it) },
+                        onSetFolderIndexed = { id, indexed ->
+                            vm.root.setFolderIndexed(id, indexed)
+                        },
                     )
                 }
 
@@ -215,6 +226,9 @@ fun PeopleScreen(
                             DetailActions(
                                 onBack = pop,
                                 onOpenMedia = { media -> onOpenMedia(media, PersonId(top.id)) },
+                                onOpenNearby = { media ->
+                                    (onOpenNearbyMedia ?: onOpenMedia)(media, PersonId(top.id))
+                                },
                                 onReview = { openReview(top.id) },
                                 onGone = pop,
                             ),
@@ -251,6 +265,12 @@ fun PeopleScreen(
                                                 onOpenMedia = { media ->
                                                     onOpenMedia(media, PersonId(shown))
                                                 },
+                                                onOpenNearby = { media ->
+                                                    (onOpenNearbyMedia ?: onOpenMedia)(
+                                                        media,
+                                                        PersonId(shown),
+                                                    )
+                                                },
                                                 onReview = { openReview(shown) },
                                                 onGone = { selectedId = NO_SELECTION },
                                             ),
@@ -275,6 +295,8 @@ fun PersonScreen(
     onOpenMedia: (MediaId, PersonId) -> Unit,
     modifier: Modifier = Modifier,
     onOpenReview: ((PersonId) -> Unit)? = null,
+    /** Nearby photos are display-only; open them as single items, not a person pager. */
+    onOpenNearbyMedia: ((MediaId, PersonId) -> Unit)? = null,
     viewModel: PeopleViewModel = metroViewModel(),
 ) {
     var reviewing by rememberSaveable { mutableStateOf(false) }
@@ -289,6 +311,9 @@ fun PersonScreen(
                 DetailActions(
                     onBack = onBack,
                     onOpenMedia = { media -> onOpenMedia(media, personId) },
+                    onOpenNearby = { media ->
+                        (onOpenNearbyMedia ?: onOpenMedia)(media, personId)
+                    },
                     onReview = { onOpenReview?.invoke(personId) ?: run { reviewing = true } },
                     onGone = onBack,
                 ),
@@ -371,7 +396,13 @@ private fun PeopleHost(
     PeopleMessagesEffect(vm.commands, host, onMessageClosed)
     Box(modifier.fillMaxSize().background(LumaTheme.colors.canvas)) {
         content()
-        LumaSnackbarHost(host, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
+        LumaSnackbarHost(
+            host,
+            Modifier.align(Alignment.BottomCenter)
+                // A toast must never hide behind the keyboard opened from a sheet or search.
+                .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
+                .padding(bottom = 4.dp),
+        )
     }
 }
 
@@ -385,6 +416,8 @@ private fun RootPane(
     val consent by vm.root.consent.collectAsStateWithLifecycle()
     val list by vm.root.list.collectAsStateWithLifecycle()
     val reviewCount by vm.root.reviewCount.collectAsStateWithLifecycle()
+    val nearbyEnabled = vm.root.nearbyEnabled.collectAsStateWithLifecycle()
+    val scope by vm.root.indexScope.collectAsStateWithLifecycle()
     // Passed as State and read only in the status line's leaves.
     val progress = vm.root.progress.collectAsStateWithLifecycle()
     val stages = vm.root.stages.collectAsStateWithLifecycle()
@@ -392,12 +425,14 @@ private fun RootPane(
         consent = consent,
         list = list,
         reviewCount = reviewCount,
+        nearbyEnabled = nearbyEnabled,
         progress = progress,
         stages = stages,
         images = vm.faces,
         actions = actions,
         modifier = modifier,
         selectedId = selectedId,
+        indexScope = scope,
     )
 }
 

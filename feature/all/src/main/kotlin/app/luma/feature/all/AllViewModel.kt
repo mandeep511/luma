@@ -296,35 +296,51 @@ class AllViewModel(
     }
 
     /**
-     * Continuity (viewer close): position the grid on the photo the viewer last showed.
+     * Continuity (viewer close) and the deliberate "Show in All" hand-off: position the grid on
+     * [request]'s photo.
      *
-     * Runs once per close, while the viewer's fade still covers the grid, so the grid is already
-     * right when it becomes visible. The id is resolved through the current layout - one indexed
-     * row read for its day/sort key plus its rank inside that day - never by scanning the catalog.
-     * A photo that left the catalog leaves the grid where it is; a photo whose day changed lands on
-     * its nearest surviving neighbour through [TimelineRepository.ordinalOf].
+     * Runs once per request. The id is resolved through the current layout - one indexed row read
+     * for its day/sort key plus its rank inside that day - never by scanning the catalog. A photo
+     * that left the catalog leaves the grid where it is; a photo whose day changed lands on its
+     * nearest surviving neighbour through [TimelineRepository.ordinalOf] (the viewer-return rule).
+     *
+     * An explicit [ViewerReturnRequest.revealAlways] also verifies the resolved ordinal really is
+     * the requested photo before moving: the grid may never have held it (a folder/search viewer),
+     * and landing on a stranger under a "Show in All" tap would be worse than staying put. Returns
+     * false only for that explicit path when there is no target to land on.
+     *
+     * Suspends on Room's own dispatcher only; callers are screen effects, never frames.
      */
-    fun revealOnReturn(request: ViewerReturnRequest, revealOffsetPx: Int = 0) {
+    suspend fun revealOnReturn(request: ViewerReturnRequest, revealOffsetPx: Int = 0): Boolean {
         // The close owns the grid's position from here: a follow still resolving for an earlier
         // settle must not land after this scroll or after the close flight read its target.
         followJob?.cancel()
         followJob = null
         // With a flight target the grid is already at the follow's reveal position; moving it now
         // would break the shared-element landing. The cancellation above is the work.
-        if (!request.moveGrid) return
-        viewModelScope.launch {
-            val layout = window.layout
-            if (layout.mediaCount == 0) return@launch
-            val anchor =
-                timelineForSurface.anchorOf(MediaId(request.settledId), sort) ?: return@launch
-            val ordinal = timelineForSurface.ordinalOf(layout, anchor)
-            val target =
-                viewerReturnOrdinal(request.openedId, request.settledId, ordinal) ?: return@launch
-            val index = FIRST_TIMELINE_INDEX + layout.itemIndexOfOrdinal(target)
-            val c = controller
-            if (c != null) c.scrollTo(index, revealOffsetPx)
-            else pendingScroll = index to revealOffsetPx
+        if (!request.moveGrid) return true
+        val layout = window.layout
+        if (layout.mediaCount == 0) return false
+        val anchor = timelineForSurface.anchorOf(MediaId(request.settledId), sort) ?: return false
+        val ordinal = timelineForSurface.ordinalOf(layout, anchor)
+        val target =
+            viewerReturnOrdinal(
+                request.openedId,
+                request.settledId,
+                ordinal,
+                request.revealAlways,
+            ) ?: return true
+        if (request.revealAlways) {
+            // ordinalOf falls back to a neighbour when the row is missing or hidden. Only an exact
+            // match is this photo; anything else is an honest "not in All" for the screen to say.
+            val row = timelineForSurface.block(layout, target, 1, null).items.firstOrNull()
+            if (row?.id?.value != request.settledId) return false
         }
+        val index = FIRST_TIMELINE_INDEX + layout.itemIndexOfOrdinal(target)
+        val c = controller
+        if (c != null) c.scrollTo(index, revealOffsetPx)
+        else pendingScroll = index to revealOffsetPx
+        return true
     }
 
     /** Locked search is filename-only by contract; it never starts OCR, vectors or a model. */

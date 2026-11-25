@@ -17,6 +17,7 @@ import app.luma.core.model.NormBox
 import app.luma.core.model.Person
 import app.luma.core.model.PersonCorrection
 import app.luma.core.model.PersonId
+import app.luma.core.model.PersonPhoto
 import app.luma.core.model.TimelineItem
 import app.luma.core.model.UndoToken
 import app.luma.feature.people.data.SyntheticMediaSource
@@ -31,6 +32,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 
 /** One stored person row. Counts, covers and review totals are derived on read. */
@@ -80,6 +82,12 @@ class InMemoryPeopleRepository : PeopleRepository, SyntheticMediaSource {
     private val undoLog = HashMap<Long, UndoEntry>()
     private val tokens = AtomicLong(1)
     private val ids = AtomicLong(PeopleFixture.FIRST_FREE_ID)
+    private val nearbyEnabled = MutableStateFlow(false)
+
+    /** Fixture seam: nearby photos per person (keyed by [PersonId.value]). */
+    internal val nearbyByPerson = MutableStateFlow<Map<Long, List<PersonPhoto>>>(emptyMap())
+
+    private val nearbyExclusions = MutableStateFlow<Map<Long, Set<Long>>>(emptyMap())
 
     private class UndoEntry(
         val people: Map<Long, PersonRec?>,
@@ -249,6 +257,33 @@ class InMemoryPeopleRepository : PeopleRepository, SyntheticMediaSource {
                 }
                 .toList()
         }
+
+    override suspend fun nearbyPhotos(person: PersonId): List<PersonPhoto> =
+        nearbyByPerson.value[person.value].orEmpty()
+
+    override fun observeNearbyEnabled(): Flow<Boolean> = nearbyEnabled
+
+    override suspend fun setNearbyEnabled(enabled: Boolean): Outcome<Unit> {
+        nearbyEnabled.value = enabled
+        return Outcome.Success(Unit)
+    }
+
+    override fun observeNearbyExclusions(person: PersonId): Flow<Set<Long>> =
+        nearbyExclusions.map { it[person.value].orEmpty() }.distinctUntilChanged()
+
+    override suspend fun excludeNearby(
+        person: PersonId,
+        mediaIds: List<MediaId>,
+    ): Outcome<UndoToken> {
+        val removed = mediaIds.map { it.value }.toSet()
+        nearbyExclusions.update { all ->
+            all + (person.value to (all[person.value].orEmpty() + removed))
+        }
+        nearbyByPerson.update { all ->
+            all + (person.value to all[person.value].orEmpty().filterNot { it.item.id.value in removed })
+        }
+        return Outcome.Success(UndoToken(0))
+    }
 
     override suspend fun rename(person: PersonId, name: String?): Outcome<UndoToken> = mutate { w ->
         val rec = w.people[person.value] ?: return@mutate null

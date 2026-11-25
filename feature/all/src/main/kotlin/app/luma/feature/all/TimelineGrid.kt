@@ -1,6 +1,5 @@
 package app.luma.feature.all
 
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -39,13 +38,11 @@ import app.luma.core.model.MediaKind
 import app.luma.core.model.TimelineItem
 import app.luma.core.model.TimelineLayout
 import app.luma.designsystem.component.LumaDateHeader
-import app.luma.designsystem.component.LumaIconButton
-import app.luma.designsystem.component.LumaIconButtonStyle
 import app.luma.designsystem.component.LumaMediaBadges
 import app.luma.designsystem.component.LumaMediaTile
+import app.luma.designsystem.component.LumaTileExpandButton
 import app.luma.designsystem.component.LumaTileSelection
 import app.luma.designsystem.component.lumaScrollIndicator
-import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.theme.LumaTheme
 
 /** Item kinds, as constants so `contentType` never allocates and cells are recycled per kind. */
@@ -120,6 +117,12 @@ internal fun TimelineGrid(
      * composition is what guarantees a cleared hole redraws its tile immediately.
      */
     hiddenMediaId: State<Long?>? = null,
+    /**
+     * The one media id a deliberate "Show in All" just landed on. Its cell composes a short accent
+     * ring and every other cell ignores it; passed as [State] so changing it cannot recompose the
+     * grid. Null (the ordinary case) costs one null check per composition.
+     */
+    revealMediaId: State<Long?>? = null,
     /** Takes or drops the whole day under a header; null on picker tasks and previews. */
     onToggleDay: ((dayIndex: Int) -> Unit)? = null,
     /**
@@ -181,6 +184,7 @@ internal fun TimelineGrid(
                         cellPx,
                         actions,
                         hiddenMediaId,
+                        revealMediaId,
                     )
                 }
             }
@@ -266,6 +270,7 @@ private fun MediaCell(
     cellPx: Int,
     actions: CellActions,
     hiddenMediaId: State<Long?>?,
+    revealMediaId: State<Long?>?,
 ) {
     GridProbe.onCellComposed?.invoke(ordinal)
     val item = actions.window.item(ordinal)
@@ -277,6 +282,12 @@ private fun MediaCell(
     val isHidden by
         remember(id, hiddenMediaId) {
             derivedStateOf { id != 0L && hiddenMediaId?.value == id }
+        }
+    // Same per-cell shape as the hole: the reveal changes only the landed cell's answer, so one
+    // photo recomposes for the ring and no other visible tile does.
+    val isRevealed by
+        remember(id, revealMediaId) {
+            derivedStateOf { id != 0L && revealMediaId?.value == id }
         }
     val selection = actions.selection
     val selected by remember(id) { derivedStateOf { id != 0L && selection.isSelected(id) } }
@@ -298,14 +309,11 @@ private fun MediaCell(
                         failure == ThumbnailResult.Failed.Reason.SourceUnavailable,
             )
     val onExpand = actions.onExpand
-    // The expand affordance is a second target inside the cell. It only exists for a selected
-    // tile, and only where a 48dp target cannot swallow the tile itself (dense grids keep the
-    // whole cell as the toggle).
-    val expandable =
-        onExpand != null &&
-            selection.active &&
-            selected &&
-            cellPx >= with(LocalDensity.current) { EXPAND_MIN_CELL.toPx() }
+    // The expand affordance is a second target inside the cell, present on **every** selected
+    // tile. Dense grids shrink its target rather than dropping it, so a photo never loses the one
+    // way to inspect it without toggling.
+    val expandable = onExpand != null && selection.active && selected
+    val compactExpand = cellPx < with(LocalDensity.current) { EXPAND_MIN_CELL.toPx() }
     // One lambda per item binding and hole value, so a hole change makes the tile node redraw. The
     // node disables auto-invalidation; the value in the key is the explicit edge.
     val hidden = remember(id, isHidden) { { isHidden } }
@@ -341,49 +349,18 @@ private fun MediaCell(
                 else if (item.kind == MediaKind.Video) actions.videoLabel else actions.photoLabel,
         )
         if (item != null) {
-            TileExpandButton(
+            LumaTileExpandButton(
                 visible = expandable,
+                contentDescription = stringResource(R.string.all_open_in_viewer),
                 onClick = { onExpand?.invoke(item) },
+                compact = compactExpand,
                 modifier = Modifier.align(Alignment.BottomEnd),
             )
+            // A selected tile already wears its selection ring; the reveal halo would be a second
+            // ring around it, so the selection state is the stronger cue and wins.
+            if (isRevealed && tileSelection == LumaTileSelection.None) RevealHalo()
         }
     }
-}
-
-/**
- * The quiet "open this photo in the viewer, still selecting" affordance on a selected tile:
- * bottom-end (the check is top-start, video/burst top-end, source/favourite bottom-start), a 26dp
- * on-media disc with a 48dp target, arriving on the design system's small-arrival motion.
- */
-@Composable
-private fun TileExpandButton(
-    visible: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val motion = LumaTheme.motion
-    val appear by
-        animateFloatAsState(
-            targetValue = if (visible) 1f else 0f,
-            animationSpec = motion.arrive,
-            label = "tileExpand",
-        )
-    if (appear <= 0.001f) return
-    val pop = if (motion.reduced) 1f else 0.9f + 0.1f * appear
-    LumaIconButton(
-        icon = LumaIcons.FitScreen,
-        contentDescription = stringResource(R.string.all_open_in_viewer),
-        onClick = { if (visible) onClick() },
-        style = LumaIconButtonStyle.OnMedia,
-        visualSize = 26.dp,
-        iconSize = 14.dp,
-        modifier =
-            modifier.graphicsLayer {
-                alpha = appear
-                scaleX = pop
-                scaleY = pop
-            },
-    )
 }
 
 /**
@@ -407,8 +384,9 @@ internal val OUTER_INSET = 8.dp
 internal fun dayHeaderTag(dayIndex: Int): String = "day_header_$dayIndex"
 
 /**
- * A cell at least this large can carry the expand affordance: its 48dp target covers under a
- * quarter of the tile. Denser grids keep the whole cell as the selection toggle.
+ * A cell at least this large carries the full 48dp expand target. Smaller cells still carry the
+ * affordance — the control is never dropped — but its target shrinks to 36dp so it cannot swallow
+ * the tile.
  */
 internal val EXPAND_MIN_CELL = 96.dp
 private const val TITLE_KEY = Long.MIN_VALUE

@@ -489,11 +489,15 @@ Browse conservative, editable face groups.
 - Review 4 matches entry
 - Consistent 2-column person-cover grid
 - Names/counts editable through options; reversible grouping controls
+- "This is me" is always first and labelled You; options include Indexed folders, the reversible on-device AI folder scope, and Nearby photos, an off-by-default display-only inclusion of visually close photos from the same moments
 
 **Behaviour and placement**
 
 - Names and covers are user editable; identity remains separate from visual similarity.
+- The person marked "This is me" stays first, is labelled You, and remains visible with 0 photos rather than disappearing.
+- Indexed folders is a reversible per-folder AI scope: off stops new analysis and hides its photos from Search/People/AI; the photos stay in the library and stored vectors are kept for an instant re-add.
 - Groups can be reviewed, merged, split or manually tagged when a detector missed a face.
+- Nearby photos are evidence-led, display-only inclusions for moments where the person's face was not detected. They carry a quiet mark, are dismissable per photo with Undo, and never write a face, person or cluster assignment; the preference is off by default.
 - Corrections are reversible and survive subsequent analysis; no inferred sensitive labels.
 
 ### 08. People corrections

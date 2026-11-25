@@ -48,6 +48,7 @@ class PeopleRecompositionTest {
                     FaceGroupingConsent.Granted,
                     list,
                     4,
+                    mutableStateOf(false),
                     progress,
                     stages,
                     FakeFaceImageLoader(),

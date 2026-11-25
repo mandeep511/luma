@@ -54,6 +54,8 @@ object LumaDurations {
     const val SCROLLBAR_FADE_OUT = 240
     const val SNACKBAR_IN = 200
     const val SNACKBAR_OUT = 160
+    /** Plain confirmation window: long enough to read once, short enough to stay a notification. */
+    const val SNACKBAR_VISIBLE = 4000
     /** Undo window. Multiply by the platform's recommended a11y timeout where available. */
     const val SNACKBAR_UNDO_VISIBLE = 6000
     const val SHIMMER_PERIOD = 1400

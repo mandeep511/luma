@@ -64,6 +64,22 @@ The values live in `LumaDurations.SCROLLBAR_FADE_IN`, `SCROLLBAR_LINGER` and `SC
 animated; the thumb's position and length update in draw from the live scroll state, so nothing
 recomposes and no layout moves.
 
+### Lazy pages: the thumb does not jump on a page append
+
+A paged grid's `totalItemsCount` is the denominator of the thumb position, and it grows in one step
+when the next page lands. Drawn raw, the thumb jumped toward the start the moment more rows arrived.
+The thumb now **follows** its target with a short exponential settle (42% of the gap per frame)
+while the finger is moving and during the linger. A new gesture snaps to the real position first, so
+a scroll never begins with a glide from the previous session; releasing a scrub settles from the
+finger to the real index. The values are read in draw and updated by a frame loop only while the
+indicator is visible, so nothing recomposes and no layout moves.
+
+The same threshold that hides a short page now has a ramp: content crossing two viewports fades the
+thumb in over another half viewport, instead of popping it into existence mid-scroll.
+
+`labelAt` is cached per index (and per lambda identity). Person detail formats a localized date
+there; without the cache that formatting ran on every frame of a scroll.
+
 ### Reduced motion
 
 `LumaTheme.motion.reduced` swaps both fades for `snap()` but keeps the 1200ms linger. The thumb is

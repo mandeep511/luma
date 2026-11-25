@@ -29,6 +29,9 @@ internal val FolderSummary.idValue: Long
 @Immutable
 public data class FoldersUiState(
     val loaded: Boolean = false,
+    val collectionsLoaded: Boolean = false,
+    val foldersFailed: Boolean = false,
+    val collectionsFailed: Boolean = false,
     val pinned: List<FolderSummary> = emptyList(),
     val folders: List<FolderSummary> = emptyList(),
     val excluded: List<FolderSummary> = emptyList(),
@@ -66,6 +69,7 @@ internal fun buildFoldersState(
 
     return FoldersUiState(
         loaded = true,
+        collectionsLoaded = true,
         pinned = pinned,
         folders = rest,
         excluded = excluded,

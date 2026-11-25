@@ -238,6 +238,9 @@ internal class FakeFolders(
     override suspend fun setExcluded(id: FolderId, excluded: Boolean) =
         mutate(id) { it.copy(excluded = excluded) }
 
+    override suspend fun setIndexed(id: FolderId, indexed: Boolean) =
+        mutate(id) { it.copy(indexed = indexed) }
+
     override suspend fun setCustomLabel(id: FolderId, label: String?) =
         mutate(id) { it.copy(customLabel = label) }
 

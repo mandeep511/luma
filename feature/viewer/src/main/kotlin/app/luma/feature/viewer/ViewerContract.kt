@@ -24,6 +24,13 @@ sealed interface ViewerDestination {
     /** "Open folder" (Details > Where it lives). */
     data class Folder(val folderId: FolderId) : ViewerDestination
 
+    /**
+     * "Show in All" (Details > When): return to the library timeline with this photo at the reveal
+     * line and the photos around it on screen. The host owns the surface switch; the viewer only
+     * states the intent and the exact photo, never a scroll position.
+     */
+    data class ShowInAll(val mediaId: MediaId) : ViewerDestination
+
     /** Banner action "Sources" (`gallery://sources`). */
     data object Sources : ViewerDestination
 

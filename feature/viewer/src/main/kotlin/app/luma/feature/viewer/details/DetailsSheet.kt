@@ -179,6 +179,8 @@ internal fun DetailsSheet(
     onWatermarkCheck: (WatermarkService) -> Unit = {},
     onOpenAiSetup: () -> Unit = {},
     pane: Boolean = false,
+    /** False for Locked: that photo has no All timeline row to reveal. */
+    inLibrary: Boolean = true,
 ) {
     val colors = LumaTheme.colors
     val density = LocalDensity.current
@@ -347,7 +349,16 @@ internal fun DetailsSheet(
                         }
                     }
                 Keys.LOADING -> LoadingBlock()
-                Keys.WHEN -> WhenBlock(details!!.date!!, details.origin, copy, state, today)
+                Keys.WHEN ->
+                    WhenBlock(
+                        details!!.date!!,
+                        details.origin,
+                        copy,
+                        state,
+                        today,
+                        showInAll = canShowInAll(details, inLibrary),
+                        onShowInAll = { onNavigate(ViewerDestination.ShowInAll(item.id)) },
+                    )
                 Keys.SPEC -> SpecBlock(copy.spec(details!!.camera))
                 Keys.PLACE ->
                     PlaceBlock(
@@ -548,6 +559,8 @@ private fun WhenBlock(
     copy: DetailsCopy,
     state: DetailsSheetState,
     today: LocalDate,
+    showInAll: Boolean,
+    onShowInAll: () -> Unit,
 ) {
     val colors = LumaTheme.colors
     val styles = LocalDetailsStyles.current
@@ -596,6 +609,19 @@ private fun WhenBlock(
         }
         if (note != null)
             DetailsFlagNote(note, Modifier.padding(start = Margin, end = Margin, top = 10.dp))
+        // The date is the library's own coordinate: one tap takes this photo back to its place in
+        // the timeline, with the day pill naming the section and its neighbours around it. It sits
+        // outside the expandable row so it never competes with "show the other date fields".
+        if (showInAll) {
+            Row(Modifier.padding(start = Margin, end = Margin, top = 2.dp)) {
+                DetailsChipButton(
+                    stringResource(R.string.details_show_in_all),
+                    onClick = onShowInAll,
+                    icon = LumaIcons.Grid,
+                    outline = true,
+                )
+            }
+        }
         if (expanded) {
             Column(Modifier.padding(start = Margin, end = Margin, top = 12.dp)) {
                 date.rows.forEach { DetailsKeyValue(it.key, it.value) }

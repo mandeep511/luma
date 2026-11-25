@@ -59,7 +59,6 @@ import app.luma.designsystem.component.LumaIconButton
 import app.luma.designsystem.component.LumaLinkButton
 import app.luma.designsystem.component.LumaListRow
 import app.luma.designsystem.component.LumaRadio
-import app.luma.designsystem.component.LumaSelectionTopBar
 import app.luma.designsystem.component.LumaSkeletonGrid
 import app.luma.designsystem.component.LumaSnackbarHost
 import app.luma.designsystem.component.LumaSnackbarHostState
@@ -287,8 +286,11 @@ private fun MediaGridScreen(
 
     Box(modifier.fillMaxSize().background(LumaTheme.colors.canvas)) {
         Column(Modifier.fillMaxSize()) {
+            // The bar morphs in place: same component, same subtitle, same height. Swapping in a
+            // shorter contextual bar moved every cell under the finger and could turn a still
+            // long-press into a range.
             if (selection.active) {
-                SelectionBar(selection)
+                SelectionBar(header, selection)
             } else {
                 DetailTopBar(header, onBack, onMore = { showMore = true })
             }
@@ -434,37 +436,16 @@ private val ACTION_BAR_CLEARANCE = 96.dp
 
 @Composable
 private fun DetailTopBar(header: DetailHeader, onBack: (() -> Unit)?, onMore: () -> Unit) {
-    val res = LocalContext.current.resources
     val title =
         when (header) {
             is DetailHeader.OfFolder -> header.summary.label
             is DetailHeader.OfCollection -> header.collection.name
             else -> ""
         }
-    val subtitle =
-        when (header) {
-            is DetailHeader.OfFolder ->
-                remember(res, header.summary.folder.itemCount, header.summary.sourceLabel) {
-                    res.getQuantityString(
-                        R.plurals.folders_item_count,
-                        header.summary.folder.itemCount,
-                        NumberFormat.getInstance().format(header.summary.folder.itemCount),
-                    ) + " · " + header.summary.sourceLabel
-                }
-            is DetailHeader.OfCollection ->
-                remember(res, header.collection.itemCount) {
-                    res.getQuantityString(
-                        R.plurals.folders_item_count,
-                        header.collection.itemCount,
-                        NumberFormat.getInstance().format(header.collection.itemCount),
-                    ) + " · " + res.getString(R.string.folders_collection_caption)
-                }
-            else -> null
-        }
     LumaTopAppBar(
         title = title,
         onBack = onBack,
-        subtitle = subtitle,
+        subtitle = detailSubtitle(header),
         backContentDescription = stringResource(R.string.folders_back),
         actions = {
             LumaIconButton(
@@ -476,21 +457,49 @@ private fun DetailTopBar(header: DetailHeader, onBack: (() -> Unit)?, onMore: ()
     )
 }
 
+/** The same count-and-source line in both modes, so the bar's height cannot change. */
+@Composable
+private fun detailSubtitle(header: DetailHeader): String? {
+    val res = LocalContext.current.resources
+    return when (header) {
+        is DetailHeader.OfFolder ->
+            remember(res, header.summary.folder.itemCount, header.summary.sourceLabel) {
+                res.getQuantityString(
+                    R.plurals.folders_item_count,
+                    header.summary.folder.itemCount,
+                    NumberFormat.getInstance().format(header.summary.folder.itemCount),
+                ) + " · " + header.summary.sourceLabel
+            }
+        is DetailHeader.OfCollection ->
+            remember(res, header.collection.itemCount) {
+                res.getQuantityString(
+                    R.plurals.folders_item_count,
+                    header.collection.itemCount,
+                    NumberFormat.getInstance().format(header.collection.itemCount),
+                ) + " · " + res.getString(R.string.folders_collection_caption)
+            }
+        else -> null
+    }
+}
+
 /**
  * "3 selected" in its own leaf: only this reads the count, so a toggle never recomposes the grid.
+ * It is the same [LumaTopAppBar] as [DetailTopBar], with the count as the title and the folder as
+ * the subtitle, so entering selection does not resize the chrome above the grid.
  */
 @Composable
-private fun SelectionBar(selection: SelectionState) {
+private fun SelectionBar(header: DetailHeader, selection: SelectionState) {
     val numbers = remember { NumberFormat.getIntegerInstance() }
     val count = selection.count
     val title =
         if (count == 0) stringResource(R.string.folders_select_title)
         else pluralStringResource(R.plurals.folders_selected_count, count, numbers.format(count))
-    LumaSelectionTopBar(
+    LumaTopAppBar(
         title = title,
-        onClose = selection::clear,
-        closeContentDescription = stringResource(R.string.folders_cancel_selection),
-        modifier = Modifier.background(LumaTheme.colors.canvas),
+        onBack = selection::clear,
+        subtitle = detailSubtitle(header),
+        backContentDescription = stringResource(R.string.folders_cancel_selection),
+        navigationIcon = LumaIcons.Close,
         actions = {
             Box(Modifier.padding(end = 8.dp)) {
                 LumaLinkButton(

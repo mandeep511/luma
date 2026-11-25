@@ -47,6 +47,7 @@ import app.luma.designsystem.component.LumaBottomSheet
 import app.luma.designsystem.component.LumaDivider
 import app.luma.designsystem.component.LumaIconButton
 import app.luma.designsystem.component.LumaImage
+import app.luma.designsystem.component.LumaSkeletonGrid
 import app.luma.designsystem.component.lumaScrollIndicator
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.foundation.lumaClickable
@@ -225,7 +226,20 @@ private fun ListPane(
         contentPadding = padding,
         verticalArrangement = Arrangement.Top,
     ) {
-        if (!state.loaded) return@LazyColumn
+        val loaded = if (tab == 0) state.loaded else state.collectionsLoaded
+        val failed = if (tab == 0) state.foldersFailed else state.collectionsFailed
+        if (failed) {
+            item(key = "catalog-query-failure", contentType = 4) {
+                FolderCatalogFailure(ctx.actions.onRetry)
+            }
+            if (!loaded) return@LazyColumn
+        }
+        if (!loaded) {
+            item(key = "catalog-query-loading", contentType = 4) {
+                LumaSkeletonGrid(columns = 1, rows = 3, withLabels = true)
+            }
+            return@LazyColumn
+        }
         if (tab == 0) {
             if (state.visibleCount == 0) {
                 item(key = -1L, contentType = 0) {

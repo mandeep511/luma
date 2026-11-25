@@ -9,9 +9,10 @@ import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.collection.MutableLongSet
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.ColumnScope
@@ -60,6 +61,7 @@ import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -93,6 +95,10 @@ import app.luma.designsystem.component.LumaToolbarAction
 import app.luma.designsystem.component.RootPaging
 import app.luma.designsystem.component.rememberLumaRootInsets
 import app.luma.designsystem.foundation.LumaText
+import app.luma.designsystem.gesture.LumaGridDragSelection
+import app.luma.designsystem.gesture.LumaGridGestureHandler
+import app.luma.designsystem.gesture.lumaGridGestures
+import app.luma.designsystem.gesture.lumaGridIndexAt
 import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.photo.photoActionConfirmBody
 import app.luma.designsystem.photo.photoActionConfirmLabel
@@ -214,6 +220,7 @@ fun AllScreen(
     val window = vm.windowFor(surface)
     val grid = rememberLazyGridState()
     val snackbar = remember { LumaSnackbarHostState() }
+    val scope = rememberCoroutineScope()
     CollectAllMessages(vm.messages, snackbar, vm::undo)
     AllConsentEffect(vm.consentRequests, vm::onConsentResult)
     // The ViewModel owns the saved density (Settings → Appearance writes the same key); the grid
@@ -267,11 +274,10 @@ fun AllScreen(
                 LumaTheme.layout.photoGrid.gutter.roundToPx(),
             )
         }
-    LaunchedEffect(viewerReturn) {
-        val request = viewerReturn ?: return@LaunchedEffect
-        vm.revealOnReturn(request, returnOffsetPx)
-        onViewerReturnHandled()
-    }
+    // The one explicit-reveal pulse: a ring around the photo for about a second after "Show in All"
+    // lands it, so the eye knows which tile the jump was for. The holder owns its timer off
+    // composition; the tile reads the id through its own derived flag.
+    val revealPulse = remember(scope) { RevealPulse(scope) }
 
     val controller = remember(grid, window) { LazyGridController(grid, window) }
     DisposableEffect(vm, controller) {
@@ -343,9 +349,53 @@ fun AllScreen(
     val locale = LocalLocale.current.platformLocale
     val undated = stringResource(R.string.all_undated)
     val labels = remember(locale, undated) { DateLabels(locale, undated) }
+    val revealMissing = stringResource(R.string.all_reveal_missing)
+    // One request per viewer close or Details > Show in All. A deliberate reveal waits for the
+    // timeline's first answer instead of dropping the request during Loading/Discovering: the All
+    // ViewModel may be starting fresh after the viewer was opened from another surface.
+    LaunchedEffect(
+        viewerReturn,
+        vm.ready,
+        layout.mediaCount,
+        layout.snapshotSeq,
+        status.access,
+        status.syncing,
+        status.discoveryComplete,
+        vm.newItemsPending,
+    ) {
+        val request = viewerReturn ?: return@LaunchedEffect
+        if (
+            request.revealAlways &&
+                (!vm.ready ||
+                    (layout.mediaCount == 0 &&
+                        (status.syncing || !status.discoveryComplete)))
+        )
+            return@LaunchedEffect
+        val applied = vm.revealOnReturn(request, returnOffsetPx)
+        if (
+            !applied &&
+                request.revealAlways &&
+                vm.newItemsPending &&
+                request.settledId > layout.snapshotSeq
+        ) {
+            // The photo is newer than the layout All is showing (the viewer was opened from a
+            // folder, person or search before All applied its pending inserts). Apply them once,
+            // keep the request, and retry when the new snapshot lands. The id test is exact: a
+            // photo missing for any other reason never moves an unrelated grid.
+            vm.showNewItems()
+            return@LaunchedEffect
+        }
+        if (request.revealAlways) {
+            if (applied) {
+                revealPulse.show(request.settledId)
+            } else {
+                snackbar.show(revealMissing)
+            }
+        }
+        onViewerReturnHandled()
+    }
     val view = LocalView.current
     val haptics = LumaTheme.haptics
-    val scope = rememberCoroutineScope()
     val motion = LumaTheme.motion
     val photoLabel = stringResource(R.string.all_photo)
     val videoLabel = stringResource(R.string.all_video)
@@ -567,9 +617,18 @@ fun AllScreen(
         gestures.gridWidth = gridWidth
         gestures.density = density.density
     }
+    // The gesture node is remembered for the screen's life; only its callbacks change, so a
+    // selection update mid-drag can never restart the pointer recognizer.
+    val gestureHandler = remember { LumaGridGestureHandler() }
+    gestureHandler.onLongPress = gestures::onLongPress
+    gestureHandler.onDragSelect = gestures::onDragSelect
+    gestureHandler.onDragSelectEnd = gestures::onDragSelectEnd
+    gestureHandler.onPinchStart = gestures::onPinchStart
+    gestureHandler.onPinch = gestures::onPinch
+    gestureHandler.onPinchEnd = gestures::onPinchEnd
     // One modifier chain for the life of the screen: recompositions never rebuild gesture nodes.
     val gridModifier =
-        remember(grid, gestures, pinch, picker != null) {
+        remember(grid, gestureHandler, pinch, picker != null) {
             Modifier.fillMaxSize()
                 .onSizeChanged { gridWidth = it.width }
                 .graphicsLayer {
@@ -577,7 +636,11 @@ fun AllScreen(
                     scaleY = pinch.scale
                     transformOrigin = pinch.origin
                 }
-                .then(if (picker == null) Modifier.gridGestures(grid, gestures) else Modifier)
+                .then(
+                    if (picker == null) {
+                        Modifier.lumaGridGestures(grid, gestureHandler)
+                    } else Modifier
+                )
         }
 
     val mode by
@@ -760,34 +823,12 @@ fun AllScreen(
                                     closeContentDescription =
                                         stringResource(R.string.all_cancel_selection),
                                 )
-                            } else if (surface == GridSurface.Locked && !selection.active) {
+                            } else if (surface == GridSurface.Locked) {
                                 LockedTopBar(
                                     count = vaultCount,
                                     query = lockedQuery,
                                     onQuery = { lockedQuery = it },
                                     onExit = { onExitLocked?.invoke() },
-                                )
-                            } else if (selection.active) {
-                                LumaSelectionTopBar(
-                                    title = selectionTitle(selection),
-                                    onClose = selection::clear,
-                                    closeContentDescription =
-                                        stringResource(R.string.all_cancel_selection),
-                                    actions = {
-                                        Box(Modifier.padding(end = 8.dp)) {
-                                            LumaLinkButton(
-                                                stringResource(
-                                                    if (selection.allSelected)
-                                                        R.string.all_deselect_all
-                                                    else R.string.all_select_all
-                                                ),
-                                                onClick = {
-                                                    if (selection.allSelected) selection.clear()
-                                                    else selection.selectAll()
-                                                },
-                                            )
-                                        }
-                                    },
                                 )
                             }
                             Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -858,6 +899,9 @@ fun AllScreen(
                                     // The viewer's hole by media id, read here as well as in the
                                     // tile's draw so clearing it always redraws the tile.
                                     hiddenMediaId = firstGrid.hiddenMediaId,
+                                    // The photo a deliberate "Show in All" just landed on wears one
+                                    // quiet ring while the eye finds it; every other cell ignores it.
+                                    revealMediaId = revealPulse.mediaId,
                                     // The date header is the batch handle while selecting.
                                     onToggleDay = if (picker == null) onToggleDay else null,
                                     // The title item stays at index 0 so timeline indices never
@@ -871,18 +915,38 @@ fun AllScreen(
                                                     onExit = { onExitLocked?.invoke() },
                                                 )
                                             }
-                                        } else if (picker == null && !selection.active) {
-                                            TitleBlock(
-                                                vm = vm,
-                                                layout = layout,
-                                                onViewOptions = { showViewOptions = true },
-                                                onChooseMore = requestAccess,
-                                                onOpenSettings =
-                                                    onOpenSettings.takeUnless { selection.active },
-                                                columns = columns,
-                                                showDiscovery = mode,
-                                                memoriesLine = memoriesLine,
-                                            )
+                                        } else if (picker == null) {
+                                            // Kept composed in selection mode too: removing it
+                                            // would reflow the first screenful under the finger.
+                                            // It is hidden behind the floating selection bar, and
+                                            // its own actions must not be reachable through it.
+                                            Box(
+                                                Modifier.graphicsLayer {
+                                                        alpha = if (selection.active) 0f else 1f
+                                                    }
+                                                    .then(
+                                                        if (selection.active) {
+                                                            Modifier.pointerInput(Unit) {
+                                                                    detectTapGestures { }
+                                                                }
+                                                                .clearAndSetSemantics {}
+                                                        } else Modifier
+                                                    )
+                                            ) {
+                                                TitleBlock(
+                                                    vm = vm,
+                                                    layout = layout,
+                                                    onViewOptions = { showViewOptions = true },
+                                                    onChooseMore = requestAccess,
+                                                    onOpenSettings =
+                                                        onOpenSettings.takeUnless {
+                                                            selection.active
+                                                        },
+                                                    columns = columns,
+                                                    showDiscovery = mode,
+                                                    memoriesLine = memoriesLine,
+                                                )
+                                            }
                                         }
                                     },
                                 )
@@ -981,6 +1045,38 @@ fun AllScreen(
                         }
                     }
                 }
+        }
+
+        // Selection chrome floats over the grid instead of taking a row above it. The grid keeps
+        // its exact viewport and scroll offset, so opening selection can never move the photo
+        // under the finger or turn a still press into a range.
+        if (picker == null && selection.active) {
+            LumaSelectionTopBar(
+                title = selectionTitle(selection),
+                onClose = selection::clear,
+                closeContentDescription = stringResource(R.string.all_cancel_selection),
+                modifier =
+                    Modifier.align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .background(LumaTheme.colors.canvas)
+                        // The bar floats over the grid: make its whole footprint a hit target
+                        // so a tap between its controls cannot reach a photo underneath.
+                        .pointerInput(Unit) { detectTapGestures { } },
+                actions = {
+                    Box(Modifier.padding(end = 8.dp)) {
+                        LumaLinkButton(
+                            stringResource(
+                                if (selection.allSelected) R.string.all_deselect_all
+                                else R.string.all_select_all
+                            ),
+                            onClick = {
+                                if (selection.allSelected) selection.clear()
+                                else selection.selectAll()
+                            },
+                        )
+                    }
+                },
+            )
         }
 
         if (vm.newItemsPending && !selection.active && picker == null) {
@@ -1618,18 +1714,28 @@ private class AllGestureHandler(
     private val haptics: app.luma.designsystem.theme.LumaHaptics,
     private val scope: kotlinx.coroutines.CoroutineScope,
     private val commitColumns: (columns: Int, anchorIndex: Int, anchorTop: Int) -> Unit,
-) : GridGestureHandler {
+) {
     var layout: TimelineLayout = TimelineLayout.Empty
     var columns = DEFAULT_COLUMNS
     var gridWidth = 0
     var density = 1f
 
-    private var anchorOrdinal = -1
-    private var lo = -1
-    private var hi = -1
-    private var selecting = true
-    private val touched = MutableLongSet()
-    private val wasSelected = MutableLongSet()
+    private val drag =
+        LumaGridDragSelection().apply {
+            idAt = { index ->
+                val ordinal = ordinalAt(index)
+                if (ordinal < 0) null else window.peek(ordinal)?.id?.value
+            }
+            isSelected = selection::isSelected
+            setSelected = selection::set
+            onBegin = { id ->
+                haptics.perform(view, LumaHapticEvent.SelectionStart)
+                // A cold press enters the mode; on a live selection the range logic owns the
+                // toggles so the anchor is not selected twice.
+                if (!selection.active) selection.start(id)
+            }
+            onEnd = { if (selection.count == 0) selection.clear() }
+        }
 
     private var accumulated = 1f
     private var committed = 1f
@@ -1640,50 +1746,13 @@ private class AllGestureHandler(
         return layout.mediaOrdinalAt(i)
     }
 
-    override fun onLongPress(index: Int): Boolean {
-        val ordinal = ordinalAt(index)
-        if (ordinal < 0) return false
-        val item = window.peek(ordinal) ?: return false
-        haptics.perform(view, LumaHapticEvent.SelectionStart)
-        val id = item.id.value
-        selecting = !(selection.active && selection.isSelected(id))
-        if (!selection.active) selection.start(id) else selection.set(id, selecting)
-        anchorOrdinal = ordinal
-        lo = ordinal
-        hi = ordinal
-        touched.clear()
-        wasSelected.clear()
-        return true
-    }
+    fun onLongPress(index: Int): Boolean = drag.begin(index)
 
-    override fun onDragSelect(index: Int) {
-        val ordinal = ordinalAt(index)
-        if (ordinal < 0 || anchorOrdinal < 0) return
-        val newLo = minOf(anchorOrdinal, ordinal)
-        val newHi = maxOf(anchorOrdinal, ordinal)
-        val from = minOf(lo, newLo)
-        val to = maxOf(hi, newHi)
-        for (o in from..to) {
-            if (o == anchorOrdinal) continue
-            val id = window.peek(o)?.id?.value ?: continue
-            val inRange = o in newLo..newHi
-            if (inRange) {
-                if (touched.add(id) && selection.isSelected(id)) wasSelected.add(id)
-                selection.set(id, selecting)
-            } else if (id in touched) {
-                selection.set(id, id in wasSelected)
-            }
-        }
-        lo = newLo
-        hi = newHi
-    }
+    fun onDragSelect(index: Int) = drag.move(index)
 
-    override fun onDragSelectEnd() {
-        anchorOrdinal = -1
-        if (selection.count == 0) selection.clear()
-    }
+    fun onDragSelectEnd() = drag.end()
 
-    override fun onPinchStart(centroid: Offset) {
+    fun onPinchStart(centroid: Offset) {
         accumulated = 1f
         committed = 1f
         pinch.previewColumns = columns
@@ -1691,7 +1760,7 @@ private class AllGestureHandler(
         setOrigin(centroid)
     }
 
-    override fun onPinch(zoom: Float, centroid: Offset) {
+    fun onPinch(zoom: Float, centroid: Offset) {
         accumulated *= zoom
         setOrigin(centroid)
         val visual = accumulated / committed
@@ -1704,7 +1773,7 @@ private class AllGestureHandler(
         pinch.scale = (accumulated / committed).coerceIn(MIN_SCALE, MAX_SCALE)
     }
 
-    override fun onPinchEnd() {
+    fun onPinchEnd() {
         pinch.active = false
         val from = pinch.scale
         if (from == 1f) return
@@ -1720,7 +1789,7 @@ private class AllGestureHandler(
 
     private fun commit(next: Int, centroid: Offset) {
         val old = columns
-        val hit = hitTest(grid, centroid)
+        val hit = lumaGridIndexAt(grid, centroid)
         val info = grid.layoutInfo.visibleItemsInfo.firstOrNull { it.index == hit }
         if (info != null && gridWidth > 0) {
             val inset = 8f * density

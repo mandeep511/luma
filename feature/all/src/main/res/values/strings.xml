@@ -12,6 +12,8 @@
     <string name="all_undated">Undated</string>
     <string name="all_new_items">New items</string>
     <string name="all_back_to_where">Back to where you were</string>
+    <!-- Details > Show in All when the photo no longer has a row in library All. -->
+    <string name="all_reveal_missing">That photo isn’t in All.</string>
 
     <string name="all_permission_title">Your photos live here</string>
     <string name="all_permission_body">Gallery shows the photos and videos on this phone, including SD cards. Everything stays on your device.</string>

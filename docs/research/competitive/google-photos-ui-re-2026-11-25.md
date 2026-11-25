@@ -374,3 +374,21 @@ density readout does not scale. Direct manipulation is never slowed.
 | **L1** | [motion.md](../../design/motion.md) | Springs, detent warp, label granularity, reduced motion |
 | **L2** | [all-timeline.md](../all-timeline.md), [gallery-patterns-2026-11-16.md](gallery-patterns-2026-11-16.md) | Prior competitor study; date-as-batch, refusals |
 | **L3** | `feature/all`, `core/designsystem` | What we already own and what changed in this pass |
+
+## Follow-through: one selection grammar across the grid (25 November 2026)
+
+The rail work exposed a product-level inconsistency: All had drag-select, gesture-owned long
+press, a still grid, and a per-tile viewer affordance; folder detail, person detail and Recently
+deleted had none of the four. Google Photos keeps those behaviours in every photo surface, and so
+should we.
+
+- The gesture moved to `core/designsystem/.../gesture/LumaGridGestures.kt` (`lumaGridGestures`,
+  `LumaGridDragSelection`). One slop gate, one edge auto-scroll, delta-only range writes, and a
+  reversible range. All, folder detail, person detail and Trash now share it.
+- The contextual bar is the **same top bar with a different voice**, not a shorter replacement, so
+  the grid never reflows when it opens. All's bar floats over the grid for the same reason.
+- Selection no longer insets the photo. The ring/check do the work on the photo's real bounds.
+- The selected-tile expand disc is on every selected photo; dense grids shrink the target instead
+  of dropping the affordance.
+- The generic scroll thumb follows its target with a short settle, so a lazy page append no longer
+  makes it jump. That is the same "instrument, not a ruler" principle applied to unknown totals.

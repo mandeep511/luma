@@ -133,8 +133,8 @@ People & faces); it is **off by default** and writes no face, person or cluster 
 restores the exact face-only album.
 
 The pass is conservative. It requires at least two strong anchors (visible still, assigned face,
-not ambiguous, face >=64 px and detector quality >=.85; manual/confirmed assignments are exempt
-from the detector-quality filter), a candidate within 30 minutes of an anchor, and current
+not ambiguous, face >=64 px and detector quality >=.85; manual tags and confirmed
+assignments bypass the detector gate), a candidate within 30 minutes of an anchor, and current
 whole-image vector cosine >=.97 against one of the eight nearest anchors in time. Adjacent time
 windows are merged; the person's own photos are excluded in SQL; classified documents are filtered
 out. A photo with another person's face is not rejected automatically, because group photos are
@@ -144,7 +144,9 @@ The nearby list is computed once per person-page model from stored vectors, in 5
 the same identity fence as search. It is merged with the existing keyset face pages by
 `(sortKey, mediaId)` using a two-stream cursor, so paging stays one face query per page and the grid
 still keys by media id. Inferred cells carry a quiet clock badge and a TalkBack description; the
-person header states how many nearby photos are included.
+person header states how many nearby photos are included. Because a nearby photo is not in the
+person's face-neighbour set, opening one uses a single-item viewer rather than a pager that cannot
+page it; the face photos keep the person pager.
 
 "Not {name}" on an inferred photo stores a durable per-person media dismissal, because there is no
 face row to constrain. The dismissal is one reversible token; a consent purge clears the nearby
@@ -255,3 +257,18 @@ covers correct for media deletions and folder moves in the same transaction. `In
 default-on, off/on with evidence retained, the move and delete triggers, You ordering, and the
 repository path; `IndexScopeSqlTest` pins the search fragment. Known limit: folder preferences are
 keyed by folder row, so an on-disk rename that creates a new folder row starts that folder included.
+
+## Selection parity (25 November 2026)
+
+Person detail uses the shared `lumaGridGestures`: long-press and drag-to-select now behave exactly
+as All and folder detail, including reversing a drag and pausing over the "Who is this?" / "Same
+person?" header rows. The tile's own long-click is gone so only one recognizer owns the anchor.
+
+Because TalkBack cannot use that gesture, the person overflow gained **Select photos**. It arms the
+selection with no photo chosen (`selecting` is remembered alongside the id set), so Back, the
+contextual bar and the first tap all work before anything is selected. The bar and the normal bar
+are the same `LumaTopAppBar` with the photo-count subtitle, so opening selection does not move the
+grid.
+
+Every selected photo carries `LumaTileExpandButton` (48dp target, 36dp in dense grids), which opens
+the viewer without leaving selection.

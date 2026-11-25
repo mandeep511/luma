@@ -18,13 +18,18 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
@@ -48,14 +53,24 @@ public class FoldersViewModel(
 ) : ViewModel(), FolderMessageSource {
     public val covers: CoverRefs = CoverRefs(media)
 
+    private val catalogRetry = MutableStateFlow(0L)
+
     private val catalog =
-        combine(folders.observeFolders(), collections.observeCollections()) { all, cols ->
-            buildFoldersState(all, cols, trashCount = 0)
+        combine(
+            observeCatalog(catalogRetry) { folders.observeFolders() },
+            observeCatalog(catalogRetry) { collections.observeCollections() },
+        ) { all, cols ->
+            buildFoldersState(all.rows, cols.rows, trashCount = 0).copy(
+                loaded = all.loaded,
+                collectionsLoaded = cols.loaded,
+                foldersFailed = all.failed,
+                collectionsFailed = cols.failed,
+            )
         }
 
     /**
      * The folder list must not wait for the optional trash badge. [catalog] renders as soon as the
-     * folders and collections answer; the count arrives independently and updates only that slot. A
+     * folders answer; collections and the count arrive independently. A
      * count failure keeps the list usable instead of taking the whole screen down with it.
      */
     public val state: StateFlow<FoldersUiState> =
@@ -75,6 +90,11 @@ public class FoldersViewModel(
     override val messages: Flow<FolderMessage> = outbox.receiveAsFlow()
 
     public fun refreshAccess() = sync.refreshAccess()
+
+    /** Restarts failed catalog observations without requiring a new navigation entry. */
+    public fun retryCatalog() {
+        catalogRetry.value++
+    }
 
     public fun setPinned(id: Long, pinned: Boolean) {
         viewModelScope.launch { report(folders.setPinned(FolderId(id), pinned)) }
@@ -143,4 +163,29 @@ public class FoldersViewModel(
                 false
             }
         }
+}
+
+private data class CatalogRead<T>(
+    val rows: List<T> = emptyList(),
+    val loaded: Boolean = false,
+    val failed: Boolean = false,
+)
+
+/** Each tab owns its readiness; a delayed or failed sibling never blocks useful content. */
+@OptIn(ExperimentalCoroutinesApi::class)
+private fun <T> observeCatalog(
+    retry: Flow<Long>,
+    source: () -> Flow<List<T>>,
+): Flow<CatalogRead<T>> = retry.flatMapLatest {
+    flow {
+        var last = CatalogRead<T>()
+        emit(last)
+        source()
+            .map { CatalogRead(rows = it, loaded = true) }
+            .catch { emit(last.copy(failed = true)) }
+            .collect {
+                last = it
+                emit(it)
+            }
+    }
 }

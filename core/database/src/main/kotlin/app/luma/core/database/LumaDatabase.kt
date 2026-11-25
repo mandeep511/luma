@@ -143,7 +143,7 @@ import kotlinx.coroutines.CoroutineDispatcher
             MemoryBucketEntity::class,
             VaultEntryEntity::class,
         ],
-    version = 11,
+    version = 12,
     exportSchema = true,
 )
 abstract class LumaDatabase : RoomDatabase() {

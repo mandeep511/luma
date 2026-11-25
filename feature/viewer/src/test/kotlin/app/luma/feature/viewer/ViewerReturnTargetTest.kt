@@ -75,7 +75,11 @@ class ViewerReturnTargetTest {
     private val window =
         ViewerWindow(SampleMedia.library.toImmutableList(), moreBefore = false, moreAfter = false)
 
-    private fun show(target: ViewerReturnTarget, onBack: () -> Unit = {}) {
+    private fun show(
+        target: ViewerReturnTarget,
+        openingBounds: Rect? = null,
+        onBack: () -> Unit = {},
+    ) {
         rule.setContent {
             LumaTheme {
                 ViewerContent(
@@ -89,6 +93,7 @@ class ViewerReturnTargetTest {
                     onNavigate = {},
                     onBack = onBack,
                     returnTarget = target,
+                    openingBounds = openingBounds,
                 )
             }
         }
@@ -113,6 +118,20 @@ class ViewerReturnTargetTest {
         assertEquals(listOf(1L), target.boundsAsked)
         assertEquals(listOf<Long?>(1L), target.hiddenCalls)
         assertTrue("nothing settled, so the grid must not move", target.followed.isEmpty())
+    }
+
+    @Test
+    fun aCapturedOriginIsUsedOnlyForOpeningAndReturnStillFindsTheLiveTile() {
+        val target = RecordingTarget(rect = Rect(500f, 900f, 800f, 1200f))
+        show(target, openingBounds = Rect(24f, 240f, 324f, 540f))
+
+        assertTrue("the opening must use the tap-time tile", target.boundsAsked.isEmpty())
+        assertEquals(listOf<Long?>(1L), target.hiddenCalls)
+
+        rule.onAllNodesWithContentDescription("Back")[0].performTouchInput { click() }
+        settle()
+
+        assertEquals("the close must use the tile's current position", listOf(1L), target.boundsAsked)
     }
 
     @Test

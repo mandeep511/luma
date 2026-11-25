@@ -25,6 +25,12 @@ public data class FolderSummary(
     /** Epoch millis the source was last seen, for "Last seen 2 days ago"; null when available. */
     val lastSeenMillis: Long?,
     val capabilities: Capabilities,
+    /**
+     * Photos here feed on-device AI indexing (search, People, objects and text). On by default for
+     * every folder, including folders that appear later. Turning it off hides them from AI results
+     * and stops new analysis; the photos stay in the library and their stored vectors are kept.
+     */
+    val indexed: Boolean = true,
 )
 
 @JvmInline public value class CollectionId(public val value: Long)

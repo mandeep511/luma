@@ -20,8 +20,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -48,6 +50,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -174,6 +177,16 @@ private const val THUMB_ALPHA_LIGHT = 0.70f
 private const val THUMB_ALPHA_DARK = 0.66f
 private const val CONTACT_EDGE_ALPHA = 0.50f
 private const val REVEAL_EPSILON = 0.001f
+
+/** How much of the remaining gap the follower closes each frame (~60 Hz). */
+private const val FOLLOW_PER_FRAME = 0.42f
+private const val FOLLOW_EPSILON = 0.0004f
+
+/** Frames the follower keeps running after the scroller stops (~230 ms at 60 Hz). */
+private const val FOLLOW_AFTER_STOP_FRAMES = 14
+
+/** Extra screens of content over [ScrollIndicatorDefaults.MinScreens] before the thumb is full. */
+private const val RAMP_SCREENS = 0.5f
 
 /**
  * Pixel geometry of the indicator. A mutable holder reused in the draw phase: one instance per
@@ -512,14 +525,68 @@ private fun Modifier.lumaScrollIndicator(
     val fill = colors.content
     val fillAlpha = if (colors.isDark) THUMB_ALPHA_DARK else THUMB_ALPHA_LIGHT
 
+    // The drawn thumb follows its target with a short exponential settle. A page append changes
+    // the lazy item count (the denominator of the position) in one step; the thumb glides to the
+    // new fraction instead of jumping, and releasing a scrub settles instead of snapping. A new
+    // gesture snaps to the real position first, so a scroll never starts with a glide from the
+    // previous session. Both values are read in draw, so this never recomposes the screen.
+    val shownFraction = remember { mutableFloatStateOf(-1f) }
+    var indicatorHeight by remember { mutableIntStateOf(0) }
+    val followMetrics = remember { ScrollMetrics() }
+    val followGeometry = remember { LumaScrollIndicatorGeometry() }
+    LaunchedEffect(reader, startInsetPx, endInsetPx, minThumbPx) {
+        shownFraction.floatValue = -1f
+        snapshotFlow { reader.isScrolling() }
+            .collectLatest { scrolling ->
+                if (!scrolling && reveal.value <= REVEAL_EPSILON) return@collectLatest
+                var first = true
+                var settleFrames = 0
+                while (isActive) {
+                    withFrameNanos { }
+                    // After motion stops, keep following just long enough to land a late page
+                    // append, then let the linger run without scheduling frames.
+                    if (!scrolling && ++settleFrames > FOLLOW_AFTER_STOP_FRAMES) break
+                    if (indicatorHeight <= 0) continue
+                    reader.read(indicatorHeight.toFloat(), followMetrics)
+                    computeScrollIndicatorGeometry(
+                        viewportLength = followMetrics.viewport,
+                        contentLength = followMetrics.content,
+                        scrollOffset = followMetrics.offset,
+                        startInset = startInsetPx,
+                        endInset = endInsetPx,
+                        minThumbLength = minThumbPx,
+                        out = followGeometry,
+                    )
+                    val target = if (followGeometry.hasRange) followGeometry.fraction else 0f
+                    val current = shownFraction.floatValue
+                    if (first || current < 0f) {
+                        shownFraction.floatValue = target
+                        first = false
+                    } else {
+                        val next = current + (target - current) * FOLLOW_PER_FRAME
+                        shownFraction.floatValue =
+                            if (abs(target - next) < FOLLOW_EPSILON) target else next
+                    }
+                    if (!scrolling && reveal.value <= REVEAL_EPSILON) break
+                }
+            }
+    }
+
     // One cache per draw node: a name changes only when the finger crosses an item boundary.
     var measuredLabel: String? = null
     var measuredLabelWidth: Float = -1f
     var labelLayout: TextLayoutResult? = null
     var measuredBubble: String? = null
     var bubbleLayout: TextLayoutResult? = null
+    // The page label is looked up by index. Cache it so a date or name is formatted once per
+    // crossing, not once per frame; a page that changes its lambda (a rename, a new sort)
+    // invalidates it naturally.
+    var labelAtFor: ((Int) -> String?)? = null
+    var labelAtIndex = Int.MIN_VALUE
+    var labelAtText: String? = null
 
     return this
+        .onSizeChanged { indicatorHeight = it.height }
         .pointerInput(reader, labelAt, minScreens) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
@@ -542,7 +609,8 @@ private fun Modifier.lumaScrollIndicator(
                     minThumbLength = minThumbPx,
                     out = geometry,
                 )
-                val thumbCenter = top + (bottom - top) * geometry.fraction
+                val shown = shownFraction.floatValue.takeIf { it >= 0f } ?: geometry.fraction
+                val thumbCenter = top + (bottom - top) * shown
                 val onThumb = abs(down.position.y - thumbCenter) <= grabSlopPx
                 if (!longEnough || !onStrip || !onThumb || reveal.value < 0.5f) {
                     waitForUpOrCancellation()
@@ -593,12 +661,18 @@ private fun Modifier.lumaScrollIndicator(
                 minThumbLength = minThumbPx,
                 out = geometry,
             )
-            val alpha = reveal.value
-            val longEnough = metrics.content >= metrics.viewport * minScreens
+            val screens = if (metrics.viewport > 0f) metrics.content / metrics.viewport else 0f
+            // A page append can cross the "enough to need a thumb" threshold in one step. Fade it
+            // in over half a screen of extra content instead of popping it into existence.
+            val presence = ((screens - minScreens) / RAMP_SCREENS).coerceIn(0f, 1f)
+            val longEnough = screens >= minScreens
+            val alpha = reveal.value * presence
             if (!longEnough || !isScrollIndicatorVisible(geometry.hasRange, alpha))
                 return@drawWithContent
 
-            val fraction = if (scrubbing) scrubFraction else geometry.fraction
+            val fraction =
+                if (scrubbing) scrubFraction
+                else shownFraction.floatValue.takeIf { it >= 0f } ?: geometry.fraction
             val cx =
                 if (rtl) edgeInsetPx + thumbActivePx / 2f
                 else size.width - edgeInsetPx - thumbActivePx / 2f
@@ -612,8 +686,19 @@ private fun Modifier.lumaScrollIndicator(
 
             // A page-owned name is the useful label; otherwise the pill states the honest
             // position while the finger is down and stays quiet during a normal scroll.
+            val labelIndex = if (scrubbing) scrubIndex else reader.currentIndex
             val currentLabel =
-                labelAt?.invoke(if (scrubbing) scrubIndex else reader.currentIndex)
+                if (labelAt === labelAtFor && labelIndex == labelAtIndex) {
+                    labelAtText
+                } else {
+                    labelAt
+                        ?.invoke(labelIndex)
+                        .also {
+                            labelAtFor = labelAt
+                            labelAtIndex = labelIndex
+                            labelAtText = it
+                        }
+                }
             if (currentLabel != null && !scrubbing) {
                 val maxLabelWidth = (size.width - 120.dp.toPx()).coerceAtLeast(96.dp.toPx())
                 if (currentLabel != measuredLabel || maxLabelWidth != measuredLabelWidth) {
@@ -658,7 +743,7 @@ private fun Modifier.lumaScrollIndicator(
 
             if (scrubbing) {
                 val text =
-                    labelAt?.invoke(scrubIndex)?.takeIf { it.isNotBlank() }
+                    currentLabel?.takeIf { it.isNotBlank() }
                         ?: reader.positionLabel(scrubIndex)
                 if (text.isNotBlank()) {
                     if (text != measuredBubble) {

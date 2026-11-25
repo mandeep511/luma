@@ -7,6 +7,7 @@ import androidx.room3.Query
 import androidx.room3.RawQuery
 import androidx.room3.RoomRawQuery
 import androidx.room3.Update
+import app.luma.core.database.IndexScope
 import app.luma.core.database.model.DateBucketEntity
 import app.luma.core.database.model.MediaEntity
 
@@ -244,6 +245,59 @@ interface MediaDao {
         "SELECT id FROM media WHERE accessible = 1 AND hidden = 0 AND id > :afterId ORDER BY id LIMIT :limit"
     )
     suspend fun visibleIdsPage(afterId: Long, limit: Int): List<Long>
+
+    // ---- AI index scope ---------------------------------------------------------------------
+    //
+    // These are the only paging/validation queries that add `folder_prefs.ai_indexed`. The library
+    // keeps using the visible queries above: turning a folder out of AI scope must not remove one
+    // photo from All, Folders or the viewer.
+
+    /** Timeline-visible ids inside the AI scope, ascending: the indexing plan's corpus. */
+    @Query(
+        """
+        SELECT m.id FROM media m
+        WHERE m.accessible = 1 AND m.hidden = 0 AND ${IndexScope.MEDIA} AND m.id > :afterId
+        ORDER BY m.id LIMIT :limit
+        """
+    )
+    suspend fun indexableIdsPage(afterId: Long, limit: Int): List<Long>
+
+    /** Which of [ids] are visible **and** in the AI scope; used before queueing changed media. */
+    @Query(
+        """
+        SELECT m.id FROM media m
+        WHERE m.id IN (:ids) AND m.accessible = 1 AND m.hidden = 0 AND ${IndexScope.MEDIA}
+        """
+    )
+    suspend fun indexableIds(ids: List<Long>): List<Long>
+
+    /** Visible ids in one folder that are in the AI scope, for a targeted re-add. */
+    @Query(
+        """
+        SELECT m.id FROM media m
+        WHERE m.folder_id = :folderId AND m.accessible = 1 AND m.hidden = 0
+          AND ${IndexScope.MEDIA} AND m.id > :afterId
+        ORDER BY m.id LIMIT :limit
+        """
+    )
+    suspend fun indexableFolderIdsPage(folderId: Long, afterId: Long, limit: Int): List<Long>
+
+    /** The denominator every AI progress percentage uses. */
+    @Query(
+        """
+        SELECT COUNT(*) FROM media m
+        WHERE m.accessible = 1 AND m.hidden = 0 AND ${IndexScope.MEDIA}
+        """
+    )
+    suspend fun indexableCount(): Int
+
+    @Query(
+        """
+        SELECT COUNT(*) FROM media m
+        WHERE m.accessible = 1 AND m.hidden = 0 AND ${IndexScope.MEDIA}
+        """
+    )
+    fun observeIndexableCount(): kotlinx.coroutines.flow.Flow<Int>
 
     /** Visible count (the sum of the Taken buckets equals it; this reads the small table). */
     @Query("SELECT IFNULL(SUM(count), 0) FROM date_buckets WHERE sort = 0")

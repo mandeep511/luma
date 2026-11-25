@@ -114,6 +114,17 @@ class FolderDetailScreenTest {
     }
 
     @Test
+    fun enteringSelectionDoesNotMoveTheGrid() {
+        showFolder(1, vm())
+        val before =
+            rule.onAllNodesWithContentDescription("Photo")[0].fetchSemanticsNode().boundsInRoot
+        selectFirst()
+        val after =
+            rule.onAllNodesWithContentDescription("Photo")[0].fetchSemanticsNode().boundsInRoot
+        assertEquals("the bar morphs in place; the grid must not reflow", before, after)
+    }
+
+    @Test
     fun selectionSurvivesRecreation() {
         val vm = vm()
         val restoration = StateRestorationTester(rule)
