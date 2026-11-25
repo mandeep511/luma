@@ -17,16 +17,20 @@ installs as one debug package with the owner's launcher artwork:
 - APK `dist/app-debug-main-consolidated-2026-11-25.apk`, SHA-256
   `7a230da2f82cecb75d0f2e27da0b4b0df3199e85e648447a1c288e5e9e838ce9`, 211,199,386 bytes,
   `lastUpdateTime` 25 November 2026 20:23:03 IST; device hash matches. Database schema is 12.
-- v15 marker complete on **12,219** faces.
+- v15 marker complete on **12,346** faces.
 - The person-level strong pass attached **159** faces; the reviewed fallback attached the remaining
-  free strong faces. Final: **272 people / 269 visible, 2,490 ambiguous, 13 Not-a-face, 0 empty
+  free strong faces. Final: **280 people / 277 visible, 2,520 ambiguous, 30 Not-a-face, 0 empty
   unnamed, 0 anchored cluster ids, 0 orphan clusters**.
 - 1852 and 2022 are **3 faces / 3 photos each**, protected by CANNOT_LINK in both directions; the
   older woman is restored, the younger remains separate.
-- Only four `>= .68` ambiguous candidates remain; all four are same-photo duplicate detections of a
-  face already on that photo, intentionally unresolved. Unowned two-photo clusters max .408 against
-  any person, so none is a person overlap.
-- 599 2,311/2,229; 620 587/546; 1709 747/712; 600 1,063/1,053; 602 680/660.
+- All 131 unowned two-photo clusters were opened as pair sheets. Eight were not people and were
+  marked Not-a-face: Buddha statues, two Modi screen/poster pairs, a beauty-parlour poster, line-art
+  portraits, Forrest Gump movie stills, two TV anchors, and a framed portrait painting. The
+  remaining 123 pairs are real-face unknown people; best match to any person is .408.
+- Three `>= .68` ambiguous candidates remain (`184879`, `182016`, `180305`); each is a real but
+  different person inside a group/collage photo, so it stays ambiguous instead of being forced into
+  the host.
+- 599 2,366/2,285; 620 587/546; 1709 758/724; 600 1,100/1,090; 602 695/675.
 - Gate: designsystem **133**, data **484**, people **69**, search **97** - **783 tests, 0
   failures** - plus assembly green.
 - The v15/v14 sections below remain as provenance; the consolidated build supersedes them.

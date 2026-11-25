@@ -10,19 +10,24 @@ Final read-only audit (`pragma integrity_check = ok`, v15 marker complete on **1
 
 | Measure | Result |
 |---|---|
-| People | 272 total / 269 visible |
-| Faces | 12,219 |
-| Ambiguous | 2,490 |
-| Not-a-face | 13 |
+| People | 280 total / 277 visible |
+| Faces | 12,346 |
+| Ambiguous | 2,520 |
+| Not-a-face | 30 |
 | Empty unnamed | 0 |
 | Anchored cluster ids | 0 |
 | Orphan clusters | 0 |
+| Unowned two-photo clusters | 123, all visually opened |
 | 1852 / 2022 | 3 / 3 faces each, cannot-link both ways |
 
 The person-level pass attached 159 faces and the reviewed fallback attached the last free strong
-faces. The only four remaining `>=.68` candidates are same-photo duplicate detections, which are
-intentionally left unresolved. 599 has 2,311 faces / 2,229 photos; 620 has 587 / 546; 1709 747 /
-712; 600 1,063 / 1,053; 602 680 / 660.
+faces. Every one of the 131 unowned two-photo clusters was then opened as a pair sheet. Eight were
+not people and were marked Not-a-face: Buddha statues, two Modi screen/poster pairs, a beauty-parlour
+poster, line-art portraits, Forrest Gump movie stills, two TV anchors, and a framed portrait
+painting. The remaining 123 pairs are real-face unknown people; their best match to any person is
+.408. Three strong ambiguous faces remain (`184879`, `182016`, `180305`); each is a real but different
+person inside a group/collage photo, so they stay ambiguous rather than being forced into the host.
+599 has 2,366 faces / 2,285 photos; 620 587 / 546; 1709 758 / 724; 600 1,100 / 1,090; 602 695 / 675.
 
 Gate: designsystem 133, data 484, people 69, search 97 = **783 tests, 0 failures**; assembly green.
 
