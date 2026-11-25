@@ -875,3 +875,7 @@ Search now uses the on-device People groups it already had:
 - **States.** Loading, unavailable reference, no region, selected region, hidden people and empty results are explicit; the region editor's stage carries a content description and selected/empty state for screen readers.
 
 Tests: `PeopleInSearchTest`, `RegionMathTest`, and the new `SearchControllerTest` cases (`:feature:search:testDebugUnitTest`: 94 tests, 0 failures). Device walk, screenshots and a real-library performance measurement remain for the main agent.
+
+Explore observation follows the screen's STARTED lifecycle. Stopping cancels all four observation
+children and pending preview lookup, while preserving loaded rows and resolved references in its
+retained ViewModel. Resuming reconciles live results; user-initiated writes keep their own scope.

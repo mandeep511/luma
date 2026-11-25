@@ -140,3 +140,15 @@ padding. `LumaRootScaffold` does the same for root docks, safe horizontal insets
 clearance. Settings child pages, Wardrobe, All and Folders are migrated; Viewer/Editor stay
 edge-to-edge by design. Remaining screens should use these helpers rather than adding status/nav
 padding individually.
+
+### Smoothness and root chrome (25 November 2026)
+
+Root dock targets and Search are 56dp high; the selected surface is 44dp. Icon slots remain
+measured at their full width, while icon reveal and label centering change only graphics layers.
+No animation can move a tab's hit bounds. Constrained widths use labeled accessibility semantics
+with icons. Cancelled presses stop their press-in instead of displaying a completed tap after a
+scroll takes over. Released taps retain the intentional short press feedback.
+
+The navigation host moves one dock composition between root scaffold slots. Root-to-root changes
+exchange content in place; the indicator carries the motion. Child pushes and viewer flights keep
+their own transitions. This keeps the dock below each screen's sheets and above its list.

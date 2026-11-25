@@ -27,7 +27,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [35], application = android.app.Application::class)
 class RootEntryCacheTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
@@ -68,6 +68,10 @@ class RootEntryCacheTest {
         rule.runOnIdle { assertTrue(child.cleared); assertSame(folder, observed) }
         rule.mainClock.autoAdvance = false
         rule.runOnIdle { active = listOf(AllRoute) }
+        rule.mainClock.advanceTimeByFrame()
+        rule.waitForIdle()
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+            .idleFor(java.time.Duration.ofMillis(1_200))
         rule.mainClock.advanceTimeBy(1_200)
         rule.waitForIdle()
         rule.runOnIdle { assertTrue(folder.cleared) }

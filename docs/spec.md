@@ -83,7 +83,7 @@ These formalise the light theme; they are not exact raster pixel samples. Dark-t
 | Spacing | 4dp base; 4, 8, 12, 16, 24, 32dp rhythm |
 | Radii | Image 8dp; card 16dp; sheet 24dp; pills fully rounded |
 | Core targets | At least 48dp where applicable; readable large-font reflow |
-| Dock starting geometry | 52dp high; at 360dp width, dock 204dp + 8dp gap + 52dp Search, about 74%; adapt for font scaling and wider layouts |
+| Dock starting geometry | 56dp high and 56dp minimum tab targets; dock at least 204dp + 8dp gap + 56dp Search. Reserve stable icon/label slots, and use accessible icons when labels cannot fit. Active pill 44dp; adapt for font scaling and wider layouts |
 | Photo grid | Phone default 3 equal square columns; 4dp gutters; 8dp outer inset. Pinch densities 3 / 4 / 5 / 7 on phones, with 2 offered only in the View sheet (`design/motion.md` §8b). Wider windows derive columns from tile size (`design/adaptive-layouts.md` §4) |
 | Wardrobe grid | 2 equal square columns; 12dp gutters; 16dp outer inset |
 

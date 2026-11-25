@@ -491,3 +491,12 @@ Tests: no new goldens. The existing `ViewerScreenshotTest`, `ViewerAdaptiveScree
 `details/ViewerDetailsScreenshotTest` still cover the layouts. Emulator re-check needed: details at
 scroll 0 and fully scrolled on a gesture-nav device, the viewer status/nav icons on a light app
 theme and after predictive back/drag-to-dismiss, and an Undo from a details action.
+
+### Opening work isolation (25 November 2026)
+
+The host captures the All tile's opening bounds when the viewer entry is first composed, before
+catalog lookup completes. The viewer uses that snapshot for opening and live source bounds for
+closing. Neighbor pages remain uncomposed until the opening motion finishes; catalog neighbors
+arriving mid-flight cannot start extra page composition/decode setup. The photo ladder still
+refines independently. Cold startup still requires the authoritative media row (the grid's lean
+TimelineItem has no dimensions); these changes do not claim to remove that metadata latency.
