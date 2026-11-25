@@ -102,6 +102,8 @@ dependencies {
     baselineProfile(projects.baselineprofile)
 
     testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
     // WorkManager-backed tests initialize a real WorkDatabase per test: work-testing supplies
     // WorkManagerTestInitHelper (the same seam :core:ml's successor tests use).
     testImplementation(libs.androidx.work.testing)

@@ -43,6 +43,13 @@ TrashCoordinator: WriteAttempt.NeedsConsent -> PendingConsent -> ConsentEffect -
 ```
 
 - `FoldersUiState`: pinned / folders / excluded / collections / ambiguous ids, built by `buildFoldersState` (pure).
+- Physical folders and Collections have independent readiness (`loaded` and `collectionsLoaded`).
+  A delayed collection cover query cannot hold the physical grid in its skeleton, and the
+  Collections tab does not declare an empty result until its own query answers. Either observer
+  can fail into a terminal retry panel; previously loaded rows stay visible, and `retryCatalog()`
+  restarts observation while preserving those rows. Compact grids and Expanded lists use the same
+  readiness/failure state. `FoldersViewModelTest` gates each source independently and exercises
+  both failure/retry paths; physical frame-time qualification remains separate.
 - `GridItems`: loaded media, append-only; keys are media ids. `reload()` re-reads the loaded extent and swaps once.
 - `CoverRefs`: lazy cover id -> uri cache; cards resolve their own cover.
 - `SelectionState` + `SelectionSnapshot`: by id, "select all" stored as exclusions so unloaded items count.

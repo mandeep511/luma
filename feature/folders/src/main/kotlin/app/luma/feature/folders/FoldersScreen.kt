@@ -828,7 +828,7 @@ private fun LazyGridScope.collectionsTab(
 @Composable
 internal fun FolderCatalogFailure(onRetry: () -> Unit) {
     LumaStatePanel(
-        kind = LumaStateKind.Unavailable,
+        kind = LumaStateKind.Error,
         title = stringResource(R.string.folders_catalog_failed_title),
         body = stringResource(R.string.folders_catalog_failed_body),
         modifier = Modifier.fillMaxWidth(),
