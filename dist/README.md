@@ -1,8 +1,8 @@
 # Current installed Gallery artifact
 
 Pixel 9 runs the consolidated schema-12 main build in the normal Gallery debug package. SHA-256
-`10e0f6dbae7c1cf89eb4b8b601b30c6970ab3f7e2468cdb69afd6f87105d66bc`, 218,493,618 bytes, installed
-at 20:05:05 IST and hash-verified. It includes the owner's launcher artwork, the v15 People
+`7a230da2f82cecb75d0f2e27da0b4b0df3199e85e648447a1c288e5e9e838ce9`, 211,199,386 bytes, installed
+at 20:23:03 IST and hash-verified. It includes the owner's launcher artwork, the v15 People
 generation, the strong-cluster and person-level attachment passes, the symmetric Split fix,
 the Not-a-face cleanup, and the other integrated UI/performance/schema work.
 

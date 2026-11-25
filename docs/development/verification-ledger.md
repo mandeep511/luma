@@ -15,8 +15,8 @@ The owner ended parallel work and asked for everything on `main`. The integrated
 installs as one debug package with the owner's launcher artwork:
 
 - APK `dist/app-debug-main-consolidated-2026-11-25.apk`, SHA-256
-  `10e0f6dbae7c1cf89eb4b8b601b30c6970ab3f7e2468cdb69afd6f87105d66bc`, 218,493,618 bytes,
-  `lastUpdateTime` 25 November 2026 20:05:05 IST; device hash matches. Database schema is 12.
+  `7a230da2f82cecb75d0f2e27da0b4b0df3199e85e648447a1c288e5e9e838ce9`, 211,199,386 bytes,
+  `lastUpdateTime` 25 November 2026 20:23:03 IST; device hash matches. Database schema is 12.
 - v15 marker complete on **12,219** faces.
 - The person-level strong pass attached **159** faces; the reviewed fallback attached the remaining
   free strong faces. Final: **272 people / 269 visible, 2,490 ambiguous, 13 Not-a-face, 0 empty
