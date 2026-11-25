@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
@@ -176,16 +177,18 @@ private data class CatalogRead<T>(
 private fun <T> observeCatalog(
     retry: Flow<Long>,
     source: () -> Flow<List<T>>,
-): Flow<CatalogRead<T>> = retry.flatMapLatest {
-    flow {
-        var last = CatalogRead<T>()
-        emit(last)
-        source()
-            .map { CatalogRead(rows = it, loaded = true) }
-            .catch { emit(last.copy(failed = true)) }
-            .collect {
-                last = it
-                emit(it)
-            }
-    }
+): Flow<CatalogRead<T>> = flow {
+    var last = CatalogRead<T>()
+    emitAll(retry.flatMapLatest {
+        flow {
+            emit(last.copy(failed = false))
+            source()
+                .map { CatalogRead(rows = it, loaded = true) }
+                .catch { emit(last.copy(failed = true)) }
+                .collect {
+                    last = it
+                    emit(it)
+                }
+        }
+    })
 }

@@ -11,6 +11,7 @@ import app.luma.feature.search.data.PreviewLookup
 import app.luma.feature.search.data.PreviewRef
 import app.luma.feature.search.data.SearchPeopleDirectory
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emitAll
@@ -112,5 +113,38 @@ class ExploreLifecycleTest {
 
         assertTrue(controller.spaces.any { it.kind == ExploreSpaceKind.Cleanup })
         assertFalse(ExploreSpaceKind.Cleanup in controller.addable)
+    }
+
+    @Test
+    fun leavingAlsoCancelsAnUnfinishedPreviewLookupAndReturnRetriesIt() = runTest {
+        val sources = Sources()
+        var slow = true
+        var resolving = false
+        val lookup = PreviewLookup { id ->
+            if (slow) {
+                resolving = true
+                try {
+                    awaitCancellation()
+                } finally {
+                    resolving = false
+                }
+            }
+            PreviewRef(id, "content://test/${id.value}", 1L, 0)
+        }
+        val controller = ExploreController(sources.repository, sources.people, lookup, controllerScope())
+        controller.start()
+        advanceUntilIdle()
+        assertTrue(resolving)
+
+        controller.stop()
+        advanceUntilIdle()
+        assertFalse(resolving)
+        assertEquals(0, sources.subscriptions)
+        assertTrue(controller.loaded)
+
+        slow = false
+        controller.start()
+        advanceUntilIdle()
+        assertTrue(controller.refs.isNotEmpty())
     }
 }
