@@ -126,9 +126,31 @@ The pass now belongs to the generation itself (v17+), gained an opt-in `.85` anc
 whole-identity evidence and three converging rounds, and v20 writes the generation marker only
 after it finishes. The device run on 17,326 faces attached **368** in the pass.
 
-### Printed matter and artwork
+### Outlier series in a large identity
 
-The detector finds faces on drawings and printed material: cartoons, ad banners, posters, ID cards,
+The centroid ladder keeps a real identity's long tail together, but it can also absorb a foreign
+series: a second man photographed at the same wedding can end up inside a 2,000-face person even
+though his mean cosine to that person's centroid is .06-.37. The prior-person guard cannot see it
+because the absorption is stable from generation to generation.
+
+A final pass (`separateOutlierSeries`) looks inside every cluster of 50+ faces with no confirmed
+anchor. It builds connected components over cross-photo edges >= .62 and extracts a component when
+all of the following hold:
+
+- 4-100 faces over at least 3 photos;
+- internal mean >= .64 (it is one coherent identity);
+- mean cosine to the host centroid <= .42 and mean cross cosine to the rest <= .40 (it is not an
+  appearance mode of the host);
+- best cross edge < .66 (it barely touches the host);
+- at least 20 faces remain in the host.
+
+Measured on 599's 2,886-face cluster, the rule extracts the cap series at .249 and the suit series
+at .372 while keeping Mandeep's red-beanie trip at .468 and his other modes. It runs after every
+merge pass so the extracted series cannot be folded straight back in; the extracted faces become a
+new automatic cluster and can be named or merged by the usual later passes. Generation
+`people.regroup.batch.v21`.
+
+### Printed matter and artworkThe detector finds faces on drawings and printed material: cartoons, ad banners, posters, ID cards,
 invitation cards and memorial portraits. Two such faces can form a two-photo Review cluster with no
 person behind it. The visual pass clears a printed face with Not-a-face when it has no identity link
 to the catalog — 35 faces on 13 media in the 26 November audit. A printed face that is the same

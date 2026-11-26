@@ -82,6 +82,23 @@ internal object PeopleBatch {
         val seedCrossMax: Float = 0.46f,
         val seedBestMax: Float = 0.72f,
         val seedMajorityShare: Float = 0.60f,
+        /**
+         * A foreign identity absorbed by the centroid ladder into a large person. Unlike
+         * [seedMaxFaces], this is not capped at 20: a whole second man can have 20-100 faces. It
+         * is proven by geometry instead of the prior person (which already says host once the
+         * absorption is stable): a coherent multi-photo component far from the host centroid and
+         * barely connected to the rest.
+         */
+        val outlierHostMinFaces: Int = 50,
+        val outlierMinFaces: Int = 4,
+        val outlierMaxFaces: Int = 100,
+        val outlierMinPhotos: Int = 3,
+        val outlierEdge: Float = 0.62f,
+        val outlierInternalMin: Float = 0.64f,
+        val outlierBestMax: Float = 0.66f,
+        val outlierCrossMeanMax: Float = 0.40f,
+        val outlierCentroidMax: Float = 0.42f,
+        val outlierRestMinFaces: Int = 20,
         // Protection of a small identity split by the ladder.
         val protectMinFaces: Int = 3,
         val protectMaxFaces: Int = 40,
@@ -153,6 +170,7 @@ internal object PeopleBatch {
         val comparableFaces: Int,
         val clusters: Int,
         val separated: Int,
+        val outlierSeries: Int,
         val protectedPeople: Int,
         val mixedSplits: Int,
         val fragmentsMerged: Int,
@@ -182,7 +200,7 @@ internal object PeopleBatch {
         config: Config = Config(),
         checkpoint: () -> Unit = {},
     ): Result {
-        if (faces.isEmpty()) return Result(faces, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+        if (faces.isEmpty()) return Result(faces, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
         checkpoint()
         val started = System.nanoTime()
         val mustLink = HashMap<Long, Long>()
@@ -229,7 +247,7 @@ internal object PeopleBatch {
                 )
         }
         if (nodes.isEmpty() || nodes.size > config.maxFaces) {
-            return Result(faces, nodes.size, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+            return Result(faces, nodes.size, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
         }
 
         var labels = mergeOwned(nodes)
@@ -248,6 +266,10 @@ internal object PeopleBatch {
         labels = evidenced.first
         val attached = attachSingletons(nodes, labels, config)
         labels = attached.first
+        // Last: a foreign identity the ladder absorbed into a large person. Runs after every merge
+        // pass so the extracted series cannot be folded straight back in.
+        val outliers = separateOutlierSeries(nodes, labels, config)
+        labels = outliers.first
 
         val members = HashMap<Int, MutableList<Int>>()
         for (index in labels.indices) members.getOrPut(labels[index]) { ArrayList() }.add(index)
@@ -291,6 +313,7 @@ internal object PeopleBatch {
             comparableFaces = nodes.size,
             clusters = members.size,
             separated = separation.second,
+            outlierSeries = outliers.second,
             protectedPeople = protection.second,
             mixedSplits = unrelated.second,
             fragmentsMerged = evidenced.second,
@@ -683,6 +706,120 @@ internal object PeopleBatch {
                 next++
                 count++
                 break
+            }
+        }
+        return labels to count
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // 3b. Separate a foreign series that the centroid ladder absorbed
+    // ---------------------------------------------------------------------------------------------
+
+    /** The calibrated decision for one component of a large cluster; unit-tested on real stats. */
+    internal fun outlierSeriesEligible(
+        faces: Int,
+        photos: Int,
+        internalMean: Float,
+        bestCross: Float,
+        crossMean: Float,
+        centroidMean: Float,
+        rest: Int,
+        config: Config = Config(),
+    ): Boolean =
+        faces in config.outlierMinFaces..config.outlierMaxFaces &&
+            photos >= config.outlierMinPhotos &&
+            internalMean >= config.outlierInternalMin &&
+            bestCross < config.outlierBestMax &&
+            crossMean <= config.outlierCrossMeanMax &&
+            centroidMean <= config.outlierCentroidMax &&
+            rest >= config.outlierRestMinFaces
+
+    private fun separateOutlierSeries(
+        nodes: List<Node>,
+        start: IntArray,
+        config: Config,
+    ): Pair<IntArray, Int> {        val labels = start.copyOf()
+        val members = HashMap<Int, MutableList<Int>>()
+        for (index in labels.indices) members.getOrPut(labels[index]) { ArrayList() }.add(index)
+        var next = (labels.maxOrNull() ?: 0) + 1
+        var count = 0
+        for (list in members.values.sortedBy { it.first() }) {
+            if (list.size < config.outlierHostMinFaces) continue
+            if (list.any { nodes[it].ownerPerson != null }) continue
+            val dimension = nodes[list[0]].vector.size
+            val center = FloatArray(dimension)
+            for (index in list) {
+                val vector = nodes[index].vector
+                for (d in 0 until dimension) center[d] += vector[d]
+            }
+            var norm = 0f
+            for (d in 0 until dimension) norm += center[d] * center[d]
+            norm = kotlin.math.sqrt(norm)
+            if (norm <= 0f) continue
+            for (d in 0 until dimension) center[d] /= norm
+
+            val local = IntArray(list.size) { it }
+            for (a in list.indices) {
+                val left = nodes[list[a]]
+                for (b in a + 1 until list.size) {
+                    val right = nodes[list[b]]
+                    if (left.mediaId == right.mediaId) continue
+                    if (!candidate(left.signature, right.signature, config.maxSignatureDistance))
+                        continue
+                    if (dot(left.vector, right.vector) < config.outlierEdge) continue
+                    union(local, a, b)
+                }
+            }
+            val components = HashMap<Int, MutableList<Int>>()
+            for (i in list.indices) components.getOrPut(find(local, i)) { ArrayList() }.add(list[i])
+            val remaining = list.toMutableSet()
+            for (component in components.values.sortedBy { it.first() }) {
+                if (component.size !in config.outlierMinFaces..config.outlierMaxFaces) continue
+                if (component.any { nodes[it].ownerPerson != null }) continue
+                if (component.map { nodes[it].mediaId }.distinct().size < config.outlierMinPhotos)
+                    continue
+                val inSeed = HashSet<Int>(component.size * 2)
+                for (index in component) inSeed.add(index)
+                val rest = list.filter { it !in inSeed && it in remaining }
+                if (rest.size < config.outlierRestMinFaces) continue
+                var internalSum = 0.0
+                var internalCount = 0
+                for (a in component.indices) {
+                    for (b in a + 1 until component.size) {
+                        if (nodes[component[a]].mediaId == nodes[component[b]].mediaId) continue
+                        internalSum += dot(nodes[component[a]].vector, nodes[component[b]].vector)
+                        internalCount++
+                    }
+                }
+                if (internalCount == 0) continue
+                val internalMean = (internalSum / internalCount).toFloat()
+                var crossSum = 0.0
+                var best = -1f
+                for (a in component) {
+                    for (b in rest) {
+                        val cosine = dot(nodes[a].vector, nodes[b].vector)
+                        crossSum += cosine
+                        if (cosine > best) best = cosine
+                    }
+                }
+                var centroidSum = 0f
+                for (index in component) centroidSum += dot(nodes[index].vector, center)
+                val eligible =
+                    outlierSeriesEligible(
+                        faces = component.size,
+                        photos = component.map { nodes[it].mediaId }.distinct().size,
+                        internalMean = internalMean,
+                        bestCross = best,
+                        crossMean = (crossSum / (component.size * rest.size)).toFloat(),
+                        centroidMean = centroidSum / component.size,
+                        rest = rest.size,
+                        config = config,
+                    )
+                if (!eligible) continue
+                for (index in component) labels[index] = next
+                next++
+                count++
+                remaining.removeAll(inSeed)
             }
         }
         return labels to count

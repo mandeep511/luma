@@ -104,7 +104,8 @@ internal object PeopleRegrouper {
             strong.rows,
             owners,
             "comparable=${batch.comparableFaces} clusters=${batch.clusters} " +
-                "separated=${batch.separated} protected=${batch.protectedPeople} " +
+                "separated=${batch.separated} outliers=${batch.outlierSeries} " +
+                "protected=${batch.protectedPeople} " +
                 "mixed=${batch.mixedSplits} repaired=${batch.mixedRepaired} " +
                 "fragments=${batch.fragmentsMerged} attachments=${batch.singletonsAttached} " +
                 "ms=${batch.elapsedMillis} dismantled=${refined.dismantled} " +

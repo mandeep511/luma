@@ -6,6 +6,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -37,6 +38,60 @@ class PeopleBatchTest {
         assertTrue(result.separated >= 1)
         assertNotEquals(clusterOf(result, 1L), clusterOf(result, 51L))
         assertEquals(clusterOf(result, 53L), clusterOf(result, 56L))
+    }
+
+    @Test
+    fun keepsAnAppearanceModeCloseToTheCentroid() {
+        val faces = ArrayList<FaceEntity>()
+        var id = 1L
+        var media = 1L
+        repeat(50) { faces += face(id++, media++, person = 1L, vector = dir(0.0 + it % 3 - 1)) }
+        repeat(10) { faces += face(id++, media++, person = 1L, vector = dir(30.0 + it % 3 - 1)) }
+        val result = apply(faces)
+        assertEquals(0, result.outlierSeries)
+        assertEquals(1, result.clusters)
+    }
+
+    @Test
+    fun outlierSeriesPredicateMatchesTheCalibratedRealClusterStats() {
+        // Measured on person 599's 2,886-face cluster (26 November): a foreign 14-photo series
+        // (internal .676, best cross .617, cross mean .174, centroid .249) is extracted.
+        assertTrue(
+            PeopleBatch.outlierSeriesEligible(
+                faces = 14,
+                photos = 14,
+                internalMean = .676f,
+                bestCross = .617f,
+                crossMean = .174f,
+                centroidMean = .249f,
+                rest = 2872,
+            )
+        )
+        // Mandeep's real red-beanie trip mode is tighter (internal .935) but sits at centroid
+        // .468; extracting it would split one man, so it must stay.
+        assertFalse(
+            PeopleBatch.outlierSeriesEligible(
+                faces = 4,
+                photos = 4,
+                internalMean = .935f,
+                bestCross = .595f,
+                crossMean = .330f,
+                centroidMean = .468f,
+                rest = 2882,
+            )
+        )
+        // A tight series too close to the host centroid is an appearance mode, not a stranger.
+        assertFalse(
+            PeopleBatch.outlierSeriesEligible(
+                faces = 10,
+                photos = 10,
+                internalMean = .800f,
+                bestCross = .700f,
+                crossMean = .500f,
+                centroidMean = .600f,
+                rest = 100,
+            )
+        )
     }
 
     @Test
