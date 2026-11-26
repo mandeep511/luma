@@ -105,6 +105,26 @@ class PeopleClusterIngestionTest {
     }
 
     @Test
+    fun detachToReviewLeavesThePersonAndTheCannotLinkSurvivesReplay() = runBlocking {
+        fixture { catalog, people ->
+            people.ingest(listOf(analysis(1), analysis(2), analysis(3)))
+            val person = people.observePeople().first().single()
+            val face = catalog.db.peopleDao().facesIn(1).single()
+            people.correct(
+                PersonCorrection.DetachFace(FaceId(face.id), PersonId(person.id.value))
+            )
+            val detached = catalog.db.peopleDao().face(face.id)!!
+            assertNull(detached.personId)
+            assertNull(detached.clusterId)
+            assertTrue("detached faces return to Review", detached.ambiguous)
+            assertEquals(FaceAssignment.None.ordinal, detached.assignment)
+            assertEquals(2, people.observePeople().first().single().photoCount)
+            people.ingest(listOf(analysis(1), analysis(2), analysis(3), analysis(4)))
+            assertNull(catalog.db.peopleDao().face(face.id)!!.personId)
+        }
+    }
+
+    @Test
     fun refreshBoundsRepresentativesAndExcludesHiddenObservations() = runBlocking {
         fixture { catalog, people ->
             people.ingest((1L..10L).map { analysis(it) })

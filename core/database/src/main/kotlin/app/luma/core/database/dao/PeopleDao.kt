@@ -162,19 +162,38 @@ interface PeopleDao {
 
     /**
      * Removes unnamed automatic person shells left by earlier generations: no face rows, no
-     * constraints, no cluster reference, and not the owner's "me" or hidden state. Named rows and
-     * any row with evidence are retained.
+     * cluster reference, and not the owner's "me" or hidden state. Constraints that point only at
+     * such an empty shell are stale (a cannot-link to a person with no faces has no effect) and are
+     * removed with it. Named rows and any row with evidence are retained.
      */
+    @Query(
+        """
+        DELETE FROM face_constraints
+        WHERE person_id IN (
+            SELECT id FROM persons p
+            WHERE p.name IS NULL AND p.is_me = 0 AND p.hidden = 0
+              AND NOT EXISTS (SELECT 1 FROM faces f WHERE f.person_id = p.id)
+              AND NOT EXISTS (SELECT 1 FROM face_clusters fc WHERE fc.person_id = p.id)
+        )
+        """
+    )
+    suspend fun deleteConstraintsOfEmptyUnnamedPersons()
+
     @Query(
         """
         DELETE FROM persons
         WHERE name IS NULL AND is_me = 0 AND hidden = 0
           AND NOT EXISTS (SELECT 1 FROM faces f WHERE f.person_id = persons.id)
-          AND NOT EXISTS (SELECT 1 FROM face_constraints c WHERE c.person_id = persons.id)
           AND NOT EXISTS (SELECT 1 FROM face_clusters fc WHERE fc.person_id = persons.id)
         """
     )
-    suspend fun pruneEmptyUnnamedPersons()
+    suspend fun deleteEmptyUnnamedPersons()
+
+    @androidx.room3.Transaction
+    suspend fun pruneEmptyUnnamedPersons() {
+        deleteConstraintsOfEmptyUnnamedPersons()
+        deleteEmptyUnnamedPersons()
+    }
 
     @Query("UPDATE persons SET is_me = 0 WHERE is_me = 1") suspend fun clearMe()
 
@@ -464,6 +483,19 @@ interface PeopleDao {
         "DELETE FROM face_clusters WHERE NOT EXISTS (SELECT 1 FROM faces f WHERE f.cluster_id = face_clusters.id)"
     )
     suspend fun pruneUnreferencedClusters()
+
+    /** Guarded cleanup for an invisible empty shell; only unnamed persons with no faces qualify. */
+    @Query("SELECT COUNT(*) FROM faces WHERE person_id = :personId")
+    suspend fun facesOfPersonCount(personId: Long): Long
+
+    @Query("DELETE FROM face_constraints WHERE person_id = :personId")
+    suspend fun deleteConstraintsForPerson(personId: Long)
+
+    @Query("DELETE FROM face_constraints WHERE face_id = :faceId")
+    suspend fun deleteConstraintsForFace(faceId: Long)
+
+    @Query("DELETE FROM persons WHERE id = :personId")
+    suspend fun deletePersonRow(personId: Long)
 
     @Query(
         "SELECT COUNT(*) FROM faces f JOIN media m ON m.id = f.media_id WHERE m.accessible = 1 AND m.hidden = 0 AND ${IndexScope.MEDIA} AND f.assignment IN (0,1,2,3) AND f.size_px >= 40 AND f.embedding IS NOT NULL AND f.embedding_producer IS NOT NULL"

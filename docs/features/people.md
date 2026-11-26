@@ -170,6 +170,57 @@ on document media, and six of them belong to real people already in the catalog 
 printed/drawn cleanup therefore stays a reviewed data decision (Not-a-face), with the policy above
 for which printed faces to keep.
 
+### Isolated face inside a large identity
+
+A single foreign face with no second photo cannot form a series for `separateOutlierSeries`. The
+`detachIsolatedReviewLocked` pass (after the person-level attach) returns such a face to Review and
+writes a CANNOT_LINK to the host. A face qualifies only when the host has **200+ faces**, the face's
+cosine to the host centroid is **<= .30**, and its best cross-photo link to any host face is
+**< .45**. Calibrated on 599: the checkered-turban stranger measured `.279 / .43`, while every
+legitimate low-cosine profile (blur, profiles, Holi and white-turban modes) measured `.456` or
+higher; three other big persons were screened and only one face each qualified, with no better home
+anywhere in the catalog (best outside .247 / .215 / .441, zero supporting photos).
+
+The rule is bounded: at most **2 faces per person** are ever detached, and a face with a confirmed
+assignment or MUST_LINK is never touched. A genuinely mixed person is the outlier-series pass's job,
+so this rule cannot mass-shed an identity if its thresholds meet an unfamiliar catalog.
+
+### Empty shell pruning
+
+`pruneEmptyUnnamedPersons` is now a transaction that first deletes the stale constraints pointing
+at an empty unnamed shell and then the shell itself. A CANNOT_LINK to a person with no faces has no
+effect, and keeping it alive was the only reason an invisible shell (2450) survived; named people,
+`is_me`, hidden people and anyone with a face or cluster are never touched.
+
+### Duplicate reconciliation after the person pass
+
+The post-publication duplicate pass ran before the person-level attach, which is the last writer of
+a generation. A pair that was invisible to that comparison (counts not yet refreshed, or grown by
+the attach) survived until the next generation: on 27 November, 2384 (18 photos) and 2507 (12) were
+the same bearded man - centroid `.775`, best cross-photo link `.735`, disjoint photos, one producer,
+no constraints - yet both survived a full run. The generation now runs the duplicate reconciliation
+again after the person pass (force, ~10 s), and a regression test pins that exact pair shape. Pairs
+the owner separated are protected by their two-way CANNOT_LINK rows and never merge.
+
+The cross-person overlap audit on the 27 November snapshot (404 people, pairs with centroid >= .40
+and a cross-photo link >= .52) found **16 candidate pairs**, all small/medium, none large-large.
+Only 2384/2507 cleared the `.66` nearest gate; 1852/2022 (`.683`) are the owner's reviewed split and
+carry two-way CANNOT_LINKs; the next candidates were `.675`, `.653`, `.634` and `.627` and stay
+separate. The audit is a probe: the merge gate, not the audit, decides.
+
+### Open: Review faces that satisfy the attach rules
+
+An offline replay of the person pass on the same snapshot (2,380 ambiguous faces with vectors) found
+**129 faces whose best person clears the pass's own `strong`/`anchored` rules** (best link up to
+`.968`, margin > .15, two or more supporting photos). Ruled out as causes: constraints (none on any
+of them), the top-8 prefilter shortlist (the true host ranks in the top 8 for 128/129), host drops
+(599/620 have no missing embeddings, small faces or ambiguous members), media dedupe (6), same-photo
+conflict (5) and visibility (all accessible and unhidden). The pass ran three rounds and reported
+247 attachments. The next device run measures `LIGHT_REFRESH_PEOPLE`, which is exactly
+`attachStrongLocked` and logs its own `attached=` count: if that count covers the gap the earlier
+pass stopped early, and if it is zero the replay is missing a real gate. This is a coverage gap, not
+a wrong merge.
+
 A manual Split is symmetric: moved faces get CANNOT_LINK to the old person, and faces that stayed
 get CANNOT_LINK to the new person. Without the second direction, v15 reabsorbed the older woman from
 the 1852/2022 split into 2022. The fix is shipped; 1852 is 4/4 and 2022 is 3/3 on device.
@@ -302,6 +353,16 @@ Use the read-only [vector export tool](../../tools/people/export_vectors.py) for
 Keep outputs ignored; evaluate held-out photo events and report false merges, fragments and coverage
 separately. Preserve ordinary group photos, collages/reflections, aging, lookalikes, cancellation,
 source changes and repeated publication in future algorithm checks.
+
+`PeopleBatchGeneralizationTest` is the not-this-catalog check: 12 identities x 20 faces, four foreign
+series and two singletons at 256 dimensions with noise scaled by `1/sqrt(dimension)` (within-identity
+cosines around .95). It asserts **precision 1.0, recall 1.0 and exactly 18 clusters**, so a change
+that only fits the owner's catalog fails a synthetic geometry. Calibration probes stay debugging
+tools, not product flows: `RESET_FACE_AUTOMATIC` returns one face to automatic grouping and removes
+its manual constraints, `DETACH_FACE` is the reviewed detach, and `PRUNE_EMPTY_PERSON` is the guarded
+shell cleanup. The 27 November loop reset the experimental anchors and let the rules reproduce the
+split; per-face edits were probes, and every confirmed case ended up as a rule (outlier series,
+isolated-face detach, constraint-aware shell prune, late duplicate reconciliation).
 
 ## You first (25 November 2026)
 

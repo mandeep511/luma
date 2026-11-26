@@ -364,17 +364,42 @@ class CatalogPeopleRepository(
                             // someone fires the debug action. A pass freezes its hosts, so an
                             // attachment that adds a supporting photo can unlock another face;
                             // repeat until no face moves (bounded).
-                            var attachedStrong = 0
-                            for (round in 1..3) {
-                                val added = attachStrongLocked()
-                                attachedStrong += added
-                                if (added == 0) break
-                            }
-                            if (attachedStrong > 0)
-                                android.util.Log.i(
-                                    "LumaPeople",
-                                    "regroup person-level strong attached=$attachedStrong",
-                                )
+                val attachedStrong = run {
+                    var attached = 0
+                    for (round in 1..3) {
+                        val added = attachStrongLocked()
+                        attached += added
+                        if (added == 0) break
+                    }
+                    attached
+                }
+                if (attachedStrong > 0)
+                    android.util.Log.i(
+                        "LumaPeople",
+                        "regroup person-level strong attached=$attachedStrong",
+                    )
+                // A single foreign face can sit in a huge identity with no two-photo component to
+                // extract. Calibrated on 599: the foreign singleton links to the host at .43 while
+                // every legitimate low-cosine profile is .456 or higher.
+                val detached = detachIsolatedReviewLocked()
+                if (detached > 0)
+                    android.util.Log.i(
+                        "LumaPeople",
+                        "isolated review detached=$detached",
+                    )
+                // The person pass is the last writer, and it attaches faces in bulk. A pair that
+                // was invisible to the post-publication comparison (counts not yet refreshed, or
+                // grown by this pass) would otherwise stay duplicated until the next generation.
+                // Measured case: 2384 (18 photos) and 2507 (12) are the same man, centroid .775,
+                // best link .735, yet both survived a full run.
+                run {
+                    val late = reconcileDuplicatePeople(clock.now(), force = true)
+                    if (late > 0)
+                        android.util.Log.i(
+                            "LumaPeople",
+                            "duplicate reconciliation after person pass merged=$late",
+                        )
+                }
                             // The marker is written last. A kill between publication and the
                             // person-level pass now leaves the generation incomplete, so the next
                             // maintenance run replans instead of adopting a half-finished
@@ -764,6 +789,18 @@ class CatalogPeopleRepository(
                         )
                     )
                 }
+            }
+            is PersonCorrection.DetachFace -> {
+                val f = tx.face(correction.face.value) ?: throw NotFound()
+                tx.constraint(f.id, correction.person.value, FaceConstraintEntity.CANNOT_LINK)
+                tx.saveFace(
+                    f.copy(
+                        personId = null,
+                        clusterId = null,
+                        assignment = FaceAssignment.None.ordinal,
+                        ambiguous = true,
+                    )
+                )
             }
             is PersonCorrection.Stranger -> {
                 val f = tx.face(correction.face.value) ?: throw NotFound()
@@ -1286,6 +1323,175 @@ class CatalogPeopleRepository(
         return attached
     }
 
+    /**
+     * Debug/qualification cleanup: remove an unnamed person that has no faces and only stale
+     * constraints. Named people and anyone with evidence never qualify.
+     */
+    suspend fun pruneEmptyPersonNow(personId: Long): Boolean =
+        withContext(io) {
+            ingestMutex.withLock {
+                val person = dao.person(personId) ?: return@withLock false
+                if (!person.name.isNullOrBlank()) return@withLock false
+                if (dao.facesOfPersonCount(personId) > 0L) return@withLock false
+                db.withWriteTransaction {
+                    dao.deleteConstraintsForPerson(personId)
+                    dao.deletePersonRow(personId)
+                }
+                true
+            }
+        }
+
+    /**
+     * A single foreign face inside a large identity has no component to extract. It is safe to
+     * return to Review only when it is far from the host centroid and its best cross-photo link to
+     * the host is weak. Calibrated on 599: the foreign singleton links at .43; legitimate
+     * low-cosine profiles are .456 or higher.
+     */
+    internal fun isolatedOutlier(centroidMean: Float, bestLink: Float): Boolean =
+        centroidMean <= ISOLATED_CENTROID_MAX && bestLink < ISOLATED_BEST_MAX
+
+    private suspend fun detachIsolatedReviewLocked(): Int {
+        val faces = dao.regroupFaces()
+        val constraints = dao.regroupConstraints()
+        val must =
+            constraints
+                .filter { it.kind == FaceConstraintEntity.MUST_LINK }
+                .mapTo(HashSet()) { it.faceId }
+        val existingCannot =
+            constraints
+                .filter { it.kind == FaceConstraintEntity.CANNOT_LINK }
+                .mapTo(HashSet()) { it.faceId to it.personId }
+        val hosts =
+            faces
+                .filter {
+                    it.personId != null &&
+                        it.clusterId != null &&
+                        !it.ambiguous &&
+                        it.assignment in 1..3 &&
+                        it.sizePx >= 40 &&
+                        it.embedding != null
+                }
+                .groupBy { it.personId!! }
+        val now = clock.now()
+        val detached = ArrayList<Triple<FaceEntity, Long, Long>>()
+        val added = ArrayList<FaceConstraintEntity>()
+        for ((personId, members) in hosts) {
+            if (members.size < ISOLATED_HOST_MIN_FACES) continue
+            val hostHits = ArrayList<Pair<FaceEntity, Pair<Long, Float>>>()
+            val vectors = HashMap<Long, FloatArray>(members.size * 2)
+            for (member in members) {
+                val embedding = member.embedding?.let(FaceEmbedding::ofInt8) ?: continue
+                val vector = FloatArray(embedding.dimension) { embedding.component(it) }
+                var norm = 0.0
+                for (value in vector) norm += value.toDouble() * value
+                if (norm <= 0.0) continue
+                val inverse = (1.0 / kotlin.math.sqrt(norm)).toFloat()
+                for (d in vector.indices) vector[d] *= inverse
+                vectors[member.id] = vector
+            }
+            if (vectors.isEmpty()) continue
+            val centroid = FloatArray(vectors.values.first().size)
+            for (vector in vectors.values) {
+                for (d in vector.indices) centroid[d] += vector[d]
+            }
+            var norm = 0.0
+            for (value in centroid) norm += value.toDouble() * value
+            if (norm <= 0.0) continue
+            val inverse = (1.0 / kotlin.math.sqrt(norm)).toFloat()
+            for (d in centroid.indices) centroid[d] *= inverse
+            for (member in members) {
+                if (member.assignment >= 2 || member.id in must) continue
+                val vector = vectors[member.id] ?: continue
+                var centroidMean = 0f
+                for (d in vector.indices) centroidMean += vector[d] * centroid[d]
+                if (centroidMean > ISOLATED_CENTROID_MAX) continue
+                var best = -1f
+                for (other in members) {
+                    if (other.id == member.id || other.mediaId == member.mediaId) continue
+                    val otherVector = vectors[other.id] ?: continue
+                    var score = 0f
+                    for (d in vector.indices) score += vector[d] * otherVector[d]
+                    if (score > best) best = score
+                }
+                if (!isolatedOutlier(centroidMean, best)) continue
+                val cluster = member.clusterId ?: continue
+                hostHits += member to (cluster to best)
+            }
+            // Blast-radius cap: a genuinely mixed person has a component for the outlier-series
+            // pass, so this rule may only ever shed a couple of stray faces. If the thresholds
+            // misfire on an unfamiliar catalog, the damage stays bounded per person.
+            hostHits
+                .sortedBy { it.second.second }
+                .take(ISOLATED_MAX_PER_HOST)
+                .forEach { (member, target) ->
+                    val (cluster, _) = target
+                    detached += Triple(member, personId, cluster)
+                    if ((member.id to personId) !in existingCannot) {
+                        added +=
+                            FaceConstraintEntity(
+                                0,
+                                member.id,
+                                personId,
+                                FaceConstraintEntity.CANNOT_LINK,
+                                now,
+                            )
+                    }
+                }
+        }
+        if (detached.isEmpty()) return 0
+        val rows =
+            detached.map { (face, _, _) ->
+                face.copy(
+                    personId = null,
+                    clusterId = null,
+                    assignment = FaceAssignment.None.ordinal,
+                    ambiguous = true,
+                )
+            }
+        val touchedPeople = detached.map { it.second }.toMutableSet()
+        val touchedClusters = detached.map { it.third }.toSet()
+        db.withWriteTransaction {
+            dao.upsertFaces(rows)
+            if (added.isNotEmpty()) dao.insertConstraints(added)
+            refreshClusters(touchedClusters, touchedPeople, now)
+            for (chunk in touchedPeople.chunked(256)) dao.refreshPersons(chunk, now)
+            dao.pruneUnreferencedClusters()
+            dao.pruneEmptyUnnamedPersons()
+        }
+        return rows.size
+    }
+
+    /**
+     * Debug/qualification: return one face to automatic grouping and remove the manual
+     * constraints written for it. Used to prove the algorithm reproduces a result without a
+     * per-face edit.
+     */
+    suspend fun resetFaceToAutomaticNow(faceId: Long): Boolean =
+        withContext(io) {
+            ingestMutex.withLock {
+                val face = dao.face(faceId) ?: return@withLock false
+                val before = face.personId
+                val now = clock.now()
+                db.withWriteTransaction {
+                    dao.deleteConstraintsForFace(faceId)
+                    dao.upsertFaces(
+                        listOf(
+                            face.copy(
+                                personId = null,
+                                clusterId = null,
+                                assignment = FaceAssignment.None.ordinal,
+                                ambiguous = false,
+                            )
+                        )
+                    )
+                    before?.let { dao.refreshPersons(listOf(it), now) }
+                    dao.pruneUnreferencedClusters()
+                    dao.pruneEmptyUnnamedPersons()
+                }
+                true
+            }
+        }
+
     /** Debug/qualification entry point for the routine light refresh. */
     suspend fun lightRefreshNow(): Int =
         withContext(io) {
@@ -1604,5 +1810,11 @@ class CatalogPeopleRepository(
         /** Tiny crops are often patterns/statues; they stay assigned but do not found a person. */
         private const val MIN_AUTOMATIC_FACE_PX = 40
         const val DUPLICATE_RECONCILE_MS = 30_000L
+        /** A single foreign face inside a large identity: measured on 599 (see the rule). */
+        const val ISOLATED_HOST_MIN_FACES = 200
+        const val ISOLATED_CENTROID_MAX = .30f
+        const val ISOLATED_BEST_MAX = .45f
+        /** Blast-radius bound: a mixed person is the outlier-series pass's job, not this rule's. */
+        const val ISOLATED_MAX_PER_HOST = 2
     }
 }

@@ -423,6 +423,28 @@ class InMemoryPeopleRepository : PeopleRepository, SyntheticMediaSource {
                     )
                 }
             }
+            is PersonCorrection.DetachFace -> {
+                val face = w.faces[c.face.value]
+                if (face == null) null
+                else {
+                    val next =
+                        if (face.personId == c.person)
+                            face.copy(
+                                personId = null,
+                                clusterId = null,
+                                assignment = FaceAssignment.None,
+                            )
+                        else face
+                    Change(
+                        w.copy(
+                            faces = w.faces + (face.id.value to next),
+                            suggestions = w.suggestions - face.id.value,
+                        ),
+                        faces = setOf(face.id.value),
+                        suggestions = setOf(face.id.value),
+                    )
+                }
+            }
             is PersonCorrection.Stranger -> release(w, c.face, FaceAssignment.Stranger)
             is PersonCorrection.NotAFace -> release(w, c.face, FaceAssignment.NotAFace)
             is PersonCorrection.Tag -> {

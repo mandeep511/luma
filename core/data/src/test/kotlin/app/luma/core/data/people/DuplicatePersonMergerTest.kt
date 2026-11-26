@@ -245,8 +245,24 @@ class DuplicatePersonMergerTest {
         )
     }
 
-    private fun person(id: Long, name: String? = null) =
-        PersonEntity(id, name, null, false, 1, false, false, 0, 0, 0)
+    @Test
+    fun aMediumDuplicatePairFromTheCatalogMerges() {
+        // 2384 (18 photos) and 2507 (12 photos) are the same bearded man; measured centroid .775
+        // and best cross-photo link .735, disjoint photos, one producer, no constraints. The
+        // fragment path needs a 30-photo host, so this pair must merge on the general path.
+        val large = (1..18).map { face(it.toLong(), 1, 1f, 0f) }
+        val medium = (100..111).map { face(it.toLong(), 2, 0.735f, 0.678f) }
+        val plan =
+            DuplicatePersonMerger.plan(
+                listOf(person(1, photoCount = 18), person(2, photoCount = 12)),
+                large + medium,
+                emptyList(),
+            )
+        assertEquals(listOf(2L to 1L), plan.map { it.from to it.into })
+    }
+
+    private fun person(id: Long, name: String? = null, photoCount: Int = 1) =
+        PersonEntity(id, name, null, false, photoCount, false, false, 0, 0, 0)
 
     private fun face(id: Long, personId: Long, vararg values: Float): FaceEntity =
         FaceEntity(

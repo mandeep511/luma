@@ -74,7 +74,20 @@ class PeopleCatalogSurfaceTest {
     }
 
     @Test
-    fun emptyUnnamedPersonsArePrunedButNamedOrEvidencedRowsSurvive() = runBlocking {
+    fun isolatedSingletonThresholdsMatchTheCalibratedCatalog() = runBlocking {
+        withRepository { _, people, _ ->
+            // Checkered singleton inside 599: centroid .279, best link .43 -> Review.
+            assertTrue(people.isolatedOutlier(.279f, .43f))
+            // Legitimate low-cosine profiles measured at .456 and above stay.
+            assertFalse(people.isolatedOutlier(.164f, .465f))
+            assertFalse(people.isolatedOutlier(.30f, .456f))
+            assertFalse(people.isolatedOutlier(.335f, .464f))
+            assertFalse(people.isolatedOutlier(.30f, .45f))
+        }
+    }
+
+    @Test
+    fun emptyUnnamedPersonsArePrunedIncludingStaleConstraintShells() = runBlocking {
         withRepository { catalog, people, dao ->
             catalog.seed(8)
             val media = catalog.db.mediaDao().visibleRows((1L..8L).toList()).associateBy { it.id }
@@ -112,7 +125,14 @@ class PeopleCatalogSurfaceTest {
             assertFalse("unnamed shell must be pruned", emptyUnnamed in ids)
             assertTrue("named owner data must survive", namedEmpty in ids)
             assertTrue("a person with a face must survive", withFace in ids)
-            assertTrue("a person referenced by a constraint must survive", withConstraint in ids)
+            assertFalse(
+                "an empty shell referenced only by a stale constraint is pruned",
+                withConstraint in ids,
+            )
+            assertTrue(
+                "its stale constraint is removed with the shell",
+                dao.regroupConstraints().none { it.personId == withConstraint },
+            )
         }
     }
 
@@ -157,6 +177,35 @@ class PeopleCatalogSurfaceTest {
                 anchors.all { it.clusterId == null },
             )
             assertEquals(3, dao.person(owner)!!.photoCount)
+        }
+    }
+
+    @Test
+    fun anEmptyUnnamedShellWithOnlyAStaleConstraintCanBePruned() = runBlocking {
+        withRepository { catalog, people, dao ->
+            catalog.seed(4)
+            val media = catalog.db.mediaDao().visibleRows((1L..4L).toList()).associateBy { it.id }
+            val now = TestCatalog.NOW
+            val shell = dao.insertPerson(person(null, now))
+            dao.upsertFaces(listOf(face(1, 1, 0.0, media.getValue(1).revision)))
+            dao.insertConstraints(
+                listOf(
+                    FaceConstraintEntity(
+                        0,
+                        1,
+                        shell,
+                        FaceConstraintEntity.CANNOT_LINK,
+                        now,
+                    )
+                )
+            )
+            assertTrue(people.pruneEmptyPersonNow(shell))
+            assertNull(dao.person(shell))
+            assertTrue(dao.regroupConstraints().none { it.personId == shell })
+            // Named people and anyone with evidence never qualify.
+            val named = dao.insertPerson(person("Keep", now))
+            assertFalse(people.pruneEmptyPersonNow(named))
+            assertNotNull(dao.person(named))
         }
     }
 

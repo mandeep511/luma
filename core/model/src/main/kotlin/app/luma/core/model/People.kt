@@ -125,6 +125,12 @@ public sealed interface PersonCorrection {
     /** "Not {name}, leave unnamed": adds a cannot-link constraint. */
     public data class NotThisPerson(val face: FaceId, val person: PersonId) : PersonCorrection
 
+    /**
+     * Reviewed detach: the face leaves [person] and returns to Review. It is not reassigned and the
+     * cannot-link keeps it out of that person on later generations.
+     */
+    public data class DetachFace(val face: FaceId, val person: PersonId) : PersonCorrection
+
     /** "Someone I don't know". */
     public data class Stranger(val face: FaceId) : PersonCorrection
 

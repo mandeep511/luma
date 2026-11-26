@@ -199,6 +199,55 @@ class DebugIndexReceiver : BroadcastReceiver() {
                     }
                 }
             }
+            "app.luma.debug.DETACH_FACE" -> {
+                val personId = intent.getLongExtra("personId", -1L)
+                val faceId = intent.getLongExtra("faceId", -1L)
+                if (personId <= 0L || faceId <= 0L) return
+                app.onboardingScope.launch(Dispatchers.IO) {
+                    try {
+                        val result =
+                            app.graph.peopleRepository.correct(
+                                PersonCorrection.DetachFace(FaceId(faceId), PersonId(personId))
+                            )
+                        Log.i(
+                            "LumaPeople",
+                            "detach face=$faceId person=$personId result=$result",
+                        )
+                    } catch (error: Exception) {
+                        Log.e("LumaPeople", "detach failed", error)
+                    }
+                }
+            }
+            "app.luma.debug.RESET_FACE_AUTOMATIC" -> {
+                val faceId = intent.getLongExtra("faceId", -1L)
+                if (faceId <= 0L) return
+                app.onboardingScope.launch(Dispatchers.IO) {
+                    try {
+                        val reset =
+                            (app.graph.peopleRepository
+                                    as app.luma.core.data.people.CatalogPeopleRepository)
+                                .resetFaceToAutomaticNow(faceId)
+                        Log.i("LumaPeople", "reset face=$faceId reset=$reset")
+                    } catch (error: Exception) {
+                        Log.e("LumaPeople", "reset face failed", error)
+                    }
+                }
+            }
+            "app.luma.debug.PRUNE_EMPTY_PERSON" -> {
+                val personId = intent.getLongExtra("personId", -1L)
+                if (personId <= 0L) return
+                app.onboardingScope.launch(Dispatchers.IO) {
+                    try {
+                        val pruned =
+                            (app.graph.peopleRepository
+                                    as app.luma.core.data.people.CatalogPeopleRepository)
+                                .pruneEmptyPersonNow(personId)
+                        Log.i("LumaPeople", "prune empty person=$personId pruned=$pruned")
+                    } catch (error: Exception) {
+                        Log.e("LumaPeople", "prune empty person failed", error)
+                    }
+                }
+            }
             "app.luma.debug.SPLIT_PERSON" -> {
                 val personId = intent.getLongExtra("personId", -1L)
                 val faceIds =
