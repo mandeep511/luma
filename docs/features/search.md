@@ -1,9 +1,9 @@
 # Search and Explore (`:feature:search`)
 
 ## 1. What it does
-AI Search ([spec 06](../spec.md), [mock 06](../../design/mocks/06-semantic-search.png)): one focused surface for text and example-image ("find similar") search. Exact, metadata and OCR results come first and semantic results stream in. Scope is editable, evidence shows on long press, filters include "AI-generated", and coverage is honest. When the query is about a person, a quiet people strip sits above the results: real cover media, the user's name, and the catalog's photo count, tapping through to that person's existing People page. A calm, per-query "Hide people" toggle removes face-matched photos while keeping literal and semantic hits, so "what is this person wearing" works; hiding every face result is its own named state, not "no results". Image search can be narrowed to a region with a non-destructive editor (draw, move, resize, clear) that never zooms or rescales the photo. The module also hosts the Explore root ([spec 05](../spec.md), [mock 05](../../design/mocks/05-explore.png)): pinned spaces, Edit, and Add a space, plus the Documents space with its own calm empty state. Places is not a text query: the catalog has place names, but no grouped browse view, so its card explains that instead of searching for the word "Places".
+AI Search ([spec 06](../spec.md), [mock 06](../../design/mocks/06-semantic-search.png)): one focused surface for text and example-image ("find similar") search. Exact, metadata and OCR results come first and semantic results stream in. Scope is editable, long press selects results (with "Why this matched" on the selection bar), filters include "AI-generated", and coverage is honest. When the query is about a person, a quiet people strip sits above the results: real cover media, the user's name, and the catalog's photo count, tapping through to that person's existing People page. A calm, per-query "Hide people" toggle removes face-matched photos while keeping literal and semantic hits, so "what is this person wearing" works; hiding every face result is its own named state, not "no results". Image search can be narrowed to a region with a non-destructive editor (draw, move, resize, clear) that never zooms or rescales the photo. The module also hosts the Explore root ([spec 05](../spec.md), [mock 05](../../design/mocks/05-explore.png)): pinned spaces, Edit for pin and order, and a Spaces sheet that turns each space on or off in one gesture (a setup kind is chosen before its task opens, so a removed People card always has a way back), plus the Documents space with its own calm empty state. Places is not a text query: the catalog has place names, but no grouped browse view, so its card explains that instead of searching for the word "Places".
 
-Explore has two honest non-content states. Before the first catalog answer it says “Opening Explore” with one real indeterminate line, never a header over a blank surface and never fake cards. When the list is genuinely empty it says spaces appear as Gallery indexes photos and offers “Add a space” immediately, so a first run does not look broken.
+Explore has two honest non-content states. Before the first catalog answer it says “Opening Explore” with one real indeterminate line, never a header over a blank surface and never fake cards. When the list is genuinely empty it says spaces appear as Gallery indexes photos and offers “Add a space” immediately, so a first run does not look broken. The whole Explore page arrives with the shared `Modifier.lumaPageArrival()` (86% → 100% / 6dp, 220 ms): it is a space you enter, unlike All, which is the anchor.
 
 Explore's spaces and Add a space list share one catalog snapshot in `CatalogExploreRepository`.
 An invalidation arriving during a query requests one trailing refresh instead of cancelling the
@@ -18,13 +18,15 @@ shared work, short-return replay and idle expiry; physical frame-time qualificat
 | API | File |
 |---|---|
 | `SearchRoute`, `SearchQueryRoute(text)`, `DocumentsRoute`, `ThingsRoute`, `FindSimilarRoute(mediaId, l,t,r,b)`, `ExploreRoute` | `SearchNavigation.kt` |
-| `SearchScreen(onOpenMedia, entry, onBack, onImageQuery, origin, onOpenSettings, onOpenPerson)`, `DocumentsScreen(onOpenMedia, onBack, onImageQuery, onOpenSettings)`, `ThingsScreen`, `ExploreScreen(onOpenSpace, dock, onOpenSettings, onOpenSearch)` | `SearchNavigation.kt` |
+| `SearchScreen(onOpenMedia, entry, onBack, onImageQuery, origin, onOpenSettings, onOpenPerson, beforeMoveToLocked)`, `DocumentsScreen(onOpenMedia, onBack, onImageQuery, onOpenSettings, beforeMoveToLocked)`, `ThingsScreen`, `ExploreScreen(onOpenSpace, dock, onOpenSettings, onOpenSearch)` | `SearchNavigation.kt` |
 | `SearchViewModel` (adds `previews: PreviewLookup` for people covers and the region stage), `ExploreViewModel`, `ThingsViewModel` | `SearchViewModels.kt` |
 | `SearchController`, `SearchEntry`, `SearchMode` (`Idle/Searching/Results/NoResults/NotReady/PeopleHidden`, testable state, no Android) | `state/SearchController.kt` |
 | `PeopleInSearch`, `PersonMatch`, `matchingPeople`, `personQuery`, `overlayPerson`, `applyFaceScope`, `peopleInResults` (pure person composition and face policy) | `state/PeopleInSearch.kt` |
 | `RegionMath`, `RegionHandle`, `fit`, `move`, `resize`, `handleAt` (pure normalized region math) | `state/RegionMath.kt` |
 | `RegionSheet` (region editor over the current image query) | `ui/RegionSheet.kt` |
 | `PeopleStrip`, `PeopleHiddenPanel`, `ResultActions.onOpenPerson`, `ResultActions.previews` | `ui/ResultsGrid.kt`, `ui/SearchStates.kt` |
+| Selection: `SearchController.selection` / `removeHits`, `SearchSelectionLayer` (top/bottom bars, receipt, confirm) | `state/SearchController.kt`, `ui/SearchSelection.kt` |
+| `PhotoActionSession` (Share/Move to Locked/Trash through the one runner), `LumaPhotoFeedbackEffect`, `LumaConsentEffect` | `core/data/action/PhotoActionSession.kt`, `core/designsystem/component` |
 | `CoverageLine`, `CoverageSpace`, `CoverageMeasure`, `coverageMeasure`, `CoverageRowState`, `coverageRows` | `state/Coverage.kt` |
 | `DocumentsEmptyState`, `documentsEmptyState` (pure, Visual-space readiness) | `state/DocumentsState.kt` |
 | `SearchOrigin` (dock circle bounds), `SearchSurface` (Search/Documents), `SearchContent` (stateless, for tests) | `ui/SearchContent.kt` |
@@ -70,7 +72,7 @@ UI: QueryField(text) · ScopeRow(scope, suggestions) · StatusSlot(running | cov
 - `Reformulator` follows the [empty-edge-states.md](../design/empty-edge-states.md) `search_no_results` rules: widen the date or drop a person, drop the least informative term, add one synonym. Back restores the original query (`history`).
 - Explore: `ExploreRow.of(spaces)` makes People, Wardrobe and LiveCollection full-width rows and pairs the other spaces. Preview ids resolve to `PreviewRef` once each through `PreviewLookup`. While the catalog is rebuilding face groups, the People card keeps its last groups faded and captions them "Rebuilding people · N learned faces" (or "· showing earlier groups" when no positive count is reported), using the real `FaceLearning` rebuild signal; the card remains tappable.
 - Places: `spaceTap(Places)` returns `ExplainPlaces`, so the card opens `PlacesSheet` instead of calling `onOpenSpace`. The sheet names the count the catalog really holds (`ExploreSpace.count`, distinct `media_metadata.place_name`) and says grouped browsing is not built; the optional "Search by place name" action appears only when `:app` wires `onOpenSearch` to `SearchRoute`. Typing a place name is already a real search: `media_fts.place` is matched by `SearchEngine.textHits`.
-- Documents: `DocumentsScreen` starts `SearchEntry.Scope(SearchScope(hasText = true))` with `autoFocus = false` (a browsing space never raises the keyboard). With no cards and no typed query, `DocumentsEmptyPanel` reads `documentsEmptyState(coverage)`: consent off, missing visual pack, still looking, or none found. Readiness is the **Visual** space because `media_documents` is written by the document classifier over image vectors; OCR rows are not the trigger. A typed query, find-similar or any extra filter inside Documents falls back to the ordinary `NoResultsPanel`/`NotReadyPanel`, so a real no-match is never hidden behind a space state. Long press still opens evidence.
+- Documents: `DocumentsScreen` starts `SearchEntry.Scope(SearchScope(hasText = true))` with `autoFocus = false` (a browsing space never raises the keyboard). With no cards and no typed query, `DocumentsEmptyPanel` reads `documentsEmptyState(coverage)`: consent off, missing visual pack, still looking, or none found. Readiness is the **Visual** space because `media_documents` is written by the document classifier over image vectors; OCR rows are not the trigger. A typed query, find-similar or any extra filter inside Documents falls back to the ordinary `NoResultsPanel`/`NotReadyPanel`, so a real no-match is never hidden behind a space state. Long press enters result selection here too; "Why this matched" is the single-selection bar action (and a TalkBack custom action).
 - Coverage: the line under the field reads `CoverageLine.of` (Visual only). The sheet reads one `CoverageRow` per space, and each row's count is named by `coverageMeasure`: "photos searchable" (Visual), "Text found in N of M photos" (Text), "Faces found in N of M photos" (People). A row with no reported total shows no count rather than "0 of 0".
 - Motion ([motion.md](../design/motion.md) §e and §g): `SearchContent` draws the circle-to-field container transform (pill plus glass) behind the content, all in draw. `ThinkingSparkle` dims its petals while running and plays the glint once per landed result. `SearchHairline` steps through the phases on `drift`.
 
@@ -88,6 +90,7 @@ UI: QueryField(text) · ScopeRow(scope, suggestions) · StatusSlot(running | cov
 | A skip is never a result | `indexed` counts committed results only; scheduling completeness may include intentional skips | Counting `Skipped` as done (the 10 November bug) |
 | A zero-count space opens its own screen | The screen's empty state explains readiness; Settings is a setup action, not the destination for a space that already exists | Routing Documents/Things to Settings because their count is 0 |
 | Explore lives here | contracts.md: "until it gets its own module" | A new module now |
+| Removing a space is a switch, not a dismiss | The Spaces sheet lists every space with one On/Off switch; a setup kind is added before its task opens, so a removed People card can always be turned back on | A bare × on the card with no path back (the 26 November report) |
 | Object labels are a literal search path beside FTS | `media_objects` is an indexed table; a query whose text equals a label the photo has returns it immediately with `SearchEvidence.Thing`, and semantic hits still append unchanged | A second FTS column, which would mix "dog" with OCR text and could match labels the photo does not have |
 | Documents is `SearchScope(hasText = true)`, not a query string | The old `SearchQueryRoute("Documents")` searched for the literal word; the scope now joins `media_documents` for the current revision. Labels (v4) come from existing Gemma image vectors scored against two sharp positives (printed page; receipt/note/whiteboard/sign) and three specific negatives (screens/app UI, portraits/selfies/groups, scenes/food/products), with a 0.05 margin and a hard veto when a detected face covers ≥2% of the frame. OCR text alone never creates a Documents card | A hidden text query, an OCR-length threshold, or a fake collection |
 | Things is a real space | Labels are counted per photo, previewed, and open their photos through a normal object search | A dead card or an "Unavailable" row |
@@ -159,7 +162,17 @@ null previews port leaves initials in the strip and shows the region editor's un
 - TODO: editing sources and folders in Filters needs a sources list. A find-similar source that is inaccessible isn't detected yet. Telemetry `search.reformulate[kind]` is not yet recorded.
 - TODO: Explore People previews need `PeopleRepository`, and Documents shows a 2×2 grid rather than the mock's fanned cards.
 - Results aren't passed to the viewer as a collection: the viewer pages the whole library.
-- Search results and Explore have no multi-select or trash (LIB-03). Deletion stays on All and Folders by design; the result grid offers open, evidence and find-similar, not destructive batch actions.
+- **Result selection (26 November 2026).** Search results support long-press and drag multi-select.
+  The top bar replaces the query field (same viewport, same scroll) with the count, Select all /
+  Deselect all and the close control. The bottom bar carries the normal photo actions — **Share**
+  (with the location receipt), **Move to Locked** (through the host's first-use explainer) and
+  **Trash** (confirm, then Undo) — plus the two search-specific actions for a single result:
+  **Why this matched** and **Find similar**. Long press no longer opens evidence directly; evidence
+  stays a TalkBack custom action and the single-selection bar action. Every result tile carries the
+  subdued `LumaTileExpandButton` while selecting, so any result can be opened without losing the
+  selection. Trashed rows leave the visible snapshot at once; Undo re-runs the current ranked query
+  so they return in their real places. A new query clears the selection.
+- Search **Explore** still has no multi-select; the card surface is a navigator, not a photo grid.
 - `:app` still has `else -> SearchQueryRoute(space.title)` for unhandled space kinds. Places never reaches it now (`spaceTap` intercepts the card), but the fallback should be deleted so a future kind cannot regress into a literal title query.
 - The Places sheet's "Search by place name" action and the Documents "Open Settings" action are wired in `:app`; `SearchScreen(onOpenSettings)` is still unwired, so the Coverage action appears on Documents but not on plain Search (the copy is fixed either way, see §7).
 - The Coverage sheet's three counts measure different things (photos searchable, photos with text, photos with faces). They are not comparable to each other and must never be summed or averaged.
@@ -310,8 +323,8 @@ Three truth fixes in `:feature:search` (no `:app`, core or database change):
 3. **Documents has a calm, honest empty state.** `documentsEmptyState` reads the Visual space
    (documents come from image vectors, not OCR rows) and distinguishes loading, still looking,
    none found, consent off and missing pack. `DocumentsScreen` opens without focus or keyboard,
-   its field reads "Search documents", result tiles are labelled "Document", and long-press
-   evidence is unchanged. A typed query, find-similar or
+   its field reads "Search documents", result tiles are labelled "Document", and long press enters
+   selection (evidence is the single-selection bar action). A typed query, find-similar or
    any extra filter falls back to the ordinary no-result help. "Open Settings" is optional
    (`onOpenSettings`, unwired); Coverage is always available.
 
@@ -326,9 +339,9 @@ Coverage sheet, the Places sheet or the Documents empty state, so no golden was 
 
 Still needs a device walk: a Places card on a catalog with real `place_name` rows (open the sheet,
 read the count, confirm no search runs); Documents with zero cards while visual indexing is
-partial, then complete, then with consent off/missing pack; long-press evidence from a Documents
-tile; Coverage sheet at font scale 2.0 in both themes; and keyboard dismissal from Filters and
-Evidence. The optional `:app` callbacks and the unreachable
+partial, then complete, then with consent off/missing pack; the single-selection "Why this matched"
+action from a Documents tile; Coverage sheet at font scale 2.0 in both themes; and keyboard
+dismissal from Filters and Evidence. The optional `:app` callbacks and the unreachable
 `else -> SearchQueryRoute(space.title)` fallback are still open wiring items.
 
 ## 12 November 2026 — emulator walk fixes
@@ -879,3 +892,13 @@ Tests: `PeopleInSearchTest`, `RegionMathTest`, and the new `SearchControllerTest
 Explore observation follows the screen's STARTED lifecycle. Stopping cancels all four observation
 children and pending preview lookup, while preserving loaded rows and resolved references in its
 retained ViewModel. Resuming reconciles live results; user-initiated writes keep their own scope.
+
+**Viewer hand-off (25 November 2026).** `ResultsGrid` registers a `LazyPhotoGridTarget` with the
+`LocalPhotoGridTarget` holder for its search entry. Opening a result flies from its tile to fit;
+`indexOf` accounts for the people strip when it is shown, and reads the current (possibly refined)
+hit list at call time, so a settle follows the right row even after a rerank.
+
+**Person matching is indexed (25 November 2026).** `PeopleInSearch.NameIndex` normalizes each
+person's name once when the people directory changes. `SearchController.refreshPeople` and person
+query preparation reuse it, so typing a query no longer re-runs `Normalizer` and two regexes over
+every named person while face indexing is also updating counts.

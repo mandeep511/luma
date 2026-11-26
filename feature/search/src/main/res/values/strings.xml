@@ -19,6 +19,18 @@
     <string name="search_scope_folders">%1$d folders</string>
     <string name="search_scope_more_like">More like %1$d</string>
 
+    <!-- Result selection -->
+    <plurals name="search_selected_count">
+        <item quantity="one">%s selected</item>
+        <item quantity="other">%s selected</item>
+    </plurals>
+    <string name="search_cancel_selection">Cancel selection</string>
+    <string name="search_cancel">Cancel</string>
+    <string name="search_select_all">Select all</string>
+    <string name="search_deselect_all">Deselect all</string>
+    <string name="search_tile_select">Select photo</string>
+    <string name="search_tile_deselect">Deselect photo</string>
+
     <!-- People in search -->
     <string name="search_people_title">People</string>
     <string name="search_people_open">Open %1$s</string>
@@ -223,13 +235,15 @@
     <string name="explore_done">Done</string>
     <string name="explore_see_all">See all</string>
     <string name="explore_add_space">Add a space</string>
-    <string name="explore_add_space_supporting">Organise what matters to you</string>
+    <string name="explore_spaces">Spaces</string>
+    <string name="explore_spaces_supporting">Choose what appears on Explore</string>
+    <string name="explore_space_on">On Explore</string>
     <string name="explore_add_nothing">Every available space is already here.</string>
     <string name="explore_pin">Pin</string>
     <string name="explore_unpin">Unpin</string>
     <string name="explore_move_up">Move up</string>
     <string name="explore_move_down">Move down</string>
-    <string name="explore_remove">Remove %1$s</string>
+    
     <string name="explore_space_people">People</string>
     <string name="explore_space_wardrobe">Wardrobe</string>
     <string name="explore_space_documents">Documents</string>

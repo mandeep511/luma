@@ -201,18 +201,24 @@ class ExploreController(
                 launch { repository.observeAddableKinds().collect { addable = it } }
                 launch {
                     people.observePeople().collectLatest { list ->
+                        // The card shows the three covers the spaces snapshot already carries; the
+                        // directory is only needed for names. (Cover resolution lives with the
+                        // spaces pass, so a 5k-person library costs no extra catalog reads here.)
                         peopleById = list.associateBy { it.id }
-                        resolve(list.mapNotNull { it.coverMediaId })
                     }
                 }
                 launch {
-                    people.observeFaceLearning().collect { peopleGrouping = explorePeopleGrouping(it) }
+                    people.observeFaceLearning().collect {
+                        peopleGrouping = explorePeopleGrouping(it)
+                    }
                 }
             }
         }
     }
 
-    /** Stop offscreen reads, including preview resolution; user-initiated writes keep their scope. */
+    /**
+     * Stop offscreen reads, including preview resolution; user-initiated writes keep their scope.
+     */
     fun stop() {
         observation?.cancel()
         observation = null
@@ -254,10 +260,10 @@ class ExploreController(
     }
 
     /**
-     * Adds a space, or opens the task that makes it possible. A kind whose own screen exists is
-     * added and opened even when its count is zero, so its empty state is the destination; only
-     * kinds that need consent/setup open [onSetup] instead. [onOpen] receives a descriptor with no
-     * invented counts or previews.
+     * Adds a space, or opens the task that makes it possible. A setup kind is chosen first and
+     * then opens its task: the space is chosen, and its card appears as soon as the task makes it
+     * available. Without the add, removing People and choosing it again would open People and
+     * leave Explore unchanged.
      */
     fun chooseSpace(
         kind: ExploreSpaceKind,
@@ -270,7 +276,10 @@ class ExploreController(
             return
         }
         when (spaceEntry(kind)) {
-            SpaceEntry.Setup -> onSetup(kind)
+            SpaceEntry.Setup -> {
+                add(kind)
+                onSetup(kind)
+            }
             SpaceEntry.AddAndOpen -> {
                 add(kind)
                 onOpen(kind)

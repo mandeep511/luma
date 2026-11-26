@@ -20,7 +20,7 @@ class ExploreControllerTest {
     private val lookup = PreviewLookup { id -> PreviewRef(id, "content://test/${id.value}", 1L, 0) }
 
     @Test
-    fun emptySpaceChoiceOpensSetupWithoutCreatingSyntheticCard() = runTest {
+    fun emptySpaceChoiceAddsTheSpaceAndOpensSetup() = runTest {
         val c = ExploreController(FakeExploreRepository(emptyList()), FakeSearchPeopleDirectory(), lookup, controllerScope())
         c.start()
         advanceUntilIdle()
@@ -30,7 +30,30 @@ class ExploreControllerTest {
         advanceUntilIdle()
         assertEquals(ExploreSpaceKind.People, opened)
         assertTrue(!c.addSheetOpen)
-        assertTrue(c.spaces.isEmpty())
+        // Chosen is not the same as shown: the repository hides the card until setup makes the
+        // space available. The choice persists so a later setup reveals it instead of a dead end.
+        assertTrue(c.spaces.any { it.kind == ExploreSpaceKind.People })
+    }
+
+    @Test
+    fun aRemovedSpaceCanBeChosenAgain() = runTest {
+        val c =
+            ExploreController(
+                FakeExploreRepository(),
+                FakeSearchPeopleDirectory(),
+                lookup,
+                controllerScope(),
+            )
+        c.start()
+        advanceUntilIdle()
+        c.remove(SpaceId("people"))
+        advanceUntilIdle()
+        assertTrue(c.spaces.none { it.kind == ExploreSpaceKind.People })
+        var setup: ExploreSpaceKind? = null
+        c.chooseSpace(ExploreSpaceKind.People, onSetup = { setup = it })
+        advanceUntilIdle()
+        assertEquals(ExploreSpaceKind.People, setup)
+        assertEquals(1, c.spaces.count { it.kind == ExploreSpaceKind.People })
     }
 
     @Test

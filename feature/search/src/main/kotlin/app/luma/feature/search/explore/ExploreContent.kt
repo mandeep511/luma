@@ -51,6 +51,7 @@ import app.luma.designsystem.component.LumaStateKind
 import app.luma.designsystem.component.LumaStatePanel
 import app.luma.designsystem.component.LumaStatusLead
 import app.luma.designsystem.component.LumaStatusLine
+import app.luma.designsystem.component.LumaSwitchRow
 import app.luma.designsystem.component.LumaStatePlacement
 import app.luma.designsystem.component.RootPaging
 import app.luma.designsystem.component.lumaScrollIndicator
@@ -114,7 +115,7 @@ internal fun ExploreContent(
         dock = dock,
         swipe = paging?.swipe(enabled = !blocked, scrolling = list.isScrollInProgress),
         overlays = {
-            AddSpaceSheet(controller, onSetupSpace, onOpenSpace)
+            SpacesSheet(controller, onSetupSpace, onOpenSpace)
             PlacesSheet(controller, onOpenSearch)
         },
     ) { insets ->
@@ -254,7 +255,8 @@ private fun ExploreHeader(
 
 /**
  * One space. People and Wardrobe show their own previews (avatars, item row); the rest show a 2 × 2
- * preview. In edit mode the card gains pin, move and remove controls and stops opening.
+ * preview. In edit mode the card gains pin and move controls and stops opening; what appears on
+ * Explore is decided once, in the Spaces sheet.
  */
 @Composable
 private fun SpaceCard(
@@ -479,12 +481,6 @@ private fun EditControls(space: ExploreSpace, controller: ExploreController) {
                 onClick = { controller.move(space.id, 1) },
             )
         }
-        Spacer(Modifier.weight(1f))
-        LumaIconButton(
-            LumaIcons.Close,
-            stringResource(R.string.explore_remove, space.title),
-            onClick = { controller.remove(space.id) },
-        )
     }
 }
 
@@ -497,17 +493,17 @@ private fun AddSpaceRow(modifier: Modifier, onClick: () -> Unit) {
         color = LumaTheme.colors.surface,
     ) {
         LumaListRow(
-            title = stringResource(R.string.explore_add_space),
-            supporting = stringResource(R.string.explore_add_space_supporting),
+            title = stringResource(R.string.explore_spaces),
+            supporting = stringResource(R.string.explore_spaces_supporting),
             leading = { LumaIconWell(LumaIcons.Plus, size = 44.dp) },
             showChevron = true,
         )
     }
 }
 
-/** "Add a space": every available kind not yet added (Documents, Things, Cleanup, ...). */
+/** "Spaces": one switch per space, both directions, so hiding and showing are one gesture. */
 @Composable
-private fun AddSpaceSheet(
+private fun SpacesSheet(
     controller: ExploreController,
     onSetupSpace: (ExploreSpaceKind) -> Unit,
     onOpenSpace: (ExploreSpace) -> Unit,
@@ -515,11 +511,13 @@ private fun AddSpaceSheet(
     LumaBottomSheet(
         visible = controller.addSheetOpen,
         onDismissRequest = { controller.addSheetOpen = false },
-        title = stringResource(R.string.explore_add_space),
+        title = stringResource(R.string.explore_spaces),
     ) {
-        val kinds = controller.addable
+        val spaces = controller.spaces
+        val addable = controller.addable
+        val onExplore = stringResource(R.string.explore_space_on)
         Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
-            if (kinds.isEmpty()) {
+            if (spaces.isEmpty() && addable.isEmpty()) {
                 LumaText(
                     stringResource(R.string.explore_add_nothing),
                     Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
@@ -527,18 +525,36 @@ private fun AddSpaceSheet(
                     color = LumaTheme.colors.contentSecondary,
                 )
             }
-            for (kind in kinds) {
+            // On Explore: the card is visible now. Turning the switch off takes it away.
+            for (space in spaces) {
+                LumaSwitchRow(
+                    title = space.title,
+                    supporting = onExplore,
+                    icon = kindIcon(space.kind),
+                    checked = true,
+                    onCheckedChange = { on -> if (!on) controller.remove(space.id) },
+                )
+            }
+            // Not on Explore: choosing it adds it; setup kinds open their task, and the card
+            // appears once that task makes the space available. A saved search is owned by its
+            // collection, so it has no generic off switch to turn back on.
+            for (kind in addable) {
+                if (kind == ExploreSpaceKind.LiveCollection) continue
                 val title = kindTitle(kind)
-                LumaListRow(
+                LumaSwitchRow(
                     title = title,
                     supporting = kindSupporting(kind),
-                    leading = { LumaIconWell(kindIcon(kind), size = 44.dp) },
-                    onClick = {
-                        controller.chooseSpace(
-                            kind,
-                            onSetup = onSetupSpace,
-                            onOpen = { opened -> onOpenSpace(spaceRoute(opened, title)) },
-                        )
+                    icon = kindIcon(kind),
+                    checked = false,
+                    onCheckedChange = { on ->
+                        if (on)
+                            controller.chooseSpace(
+                                kind,
+                                onSetup = onSetupSpace,
+                                onOpen = { opened ->
+                                    onOpenSpace(spaceRoute(opened, title))
+                                },
+                            )
                     },
                 )
             }
