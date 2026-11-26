@@ -90,7 +90,7 @@ internal object PeopleBatch {
          * barely connected to the rest.
          */
         val outlierHostMinFaces: Int = 200,
-        val outlierMinFaces: Int = 4,
+        val outlierMinFaces: Int = 3,
         val outlierMaxFaces: Int = 100,
         val outlierMinPhotos: Int = 3,
         val outlierEdge: Float = 0.62f,

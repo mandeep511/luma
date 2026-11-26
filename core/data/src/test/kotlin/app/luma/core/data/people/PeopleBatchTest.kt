@@ -80,6 +80,18 @@ class PeopleBatchTest {
                 rest = 2882,
             )
         )
+        // A three-photo cap/seaside series that survives inside 599 is still a separate identity.
+        assertTrue(
+            PeopleBatch.outlierSeriesEligible(
+                faces = 3,
+                photos = 3,
+                internalMean = .900f,
+                bestCross = .300f,
+                crossMean = .100f,
+                centroidMean = .064f,
+                rest = 2750,
+            )
+        )
         // A tight series too close to the host centroid is an appearance mode, not a stranger.
         assertFalse(
             PeopleBatch.outlierSeriesEligible(

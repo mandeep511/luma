@@ -2,7 +2,7 @@ package app.luma.core.data.people
 
 /** Shared bound for scheduling and the exact batch builder; never publish a capacity no-op. */
 internal object PeopleRebuildPolicy {
-    const val GENERATION = "people.regroup.batch.v24"
+    const val GENERATION = "people.regroup.batch.v25"
     const val MAX_FACES = 20_000
     const val GROWTH = 50L
 
