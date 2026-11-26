@@ -138,6 +138,12 @@ evidence. When a mixed cluster loses its printed half, the real face stays and t
 to a singleton. The 175-pair audit at 17,326 faces removed 9 printed clusters, dropped the pair
 count to 166, and left no unexplained pair.
 
+A blanket exclusion of faces on `media_documents` was evaluated and **rejected**: only 17 faces sit
+on document media, and six of them belong to real people already in the catalog (599, 1709, 1743,
+1826, 1864, 2008), so the document classifier is not a reliable printed-matter detector. The
+printed/drawn cleanup therefore stays a reviewed data decision (Not-a-face), with the policy above
+for which printed faces to keep.
+
 A manual Split is symmetric: moved faces get CANNOT_LINK to the old person, and faces that stayed
 get CANNOT_LINK to the new person. Without the second direction, v15 reabsorbed the older woman from
 the 1852/2022 split into 2022. The fix is shipped; 1852 is 4/4 and 2022 is 3/3 on device.

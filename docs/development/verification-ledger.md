@@ -110,12 +110,37 @@ contact sheet: every one is either a second face on a group photo that already c
 appeared.
 
 **Person-neighbour overlap.** The closest automatic pair was opened at full album size. 2340
-(5 photos) and 2369 (12) are the same demographic but clearly **two different women** — correct to
+(5 photos) and 2369 (12) are the same demographic but clearly **two different women** - correct to
 keep separate. 1852/2022 remains the deliberate split. 2395/2411 is a one-photo, constraint-backed
-fragment, not a group. 2384 (18 photos) and 2413 (12), centroid .78 / max .73 with no shared photo,
-look plausibly like one man (same beard, glasses and beanie style) at two settings, but not
-conclusively; the generation's duplicate reconciliation (7 merges that pass) did not merge them.
-They stay separate rather than risk a wrong 30-face merge; a manual Merge remains available.
+fragment, not a group.
+
+2384 (18 photos) and 2413 (12), centroid .78 with no shared photo, were then compared as
+side-by-side crops at 320 px. The four strongest cross-pairs are `.735` (191219-191599), `.729`
+(191208-187725), `.709` (183940-187749) and `.670` (183122-187737). Every 2413 sample is a soft,
+outdoor market shot; 2384 is sharp, indoor, often with a red tilak. The two men share the dense
+beard, glasses and beanie style and could be one man on a trip, but the match distribution is thin
+(only two pairs above .72 across 30 faces). The duplicate pass's evidence-weighted gate (.66
+nearest, .58 centroid, shared-photo veto) did not merge them. **Recorded as an accepted lookalike**:
+kept separate rather than risk a wrong 30-face merge; a manual Merge remains available.
+
+**The five largest named albums at the 17k state.** Contact sheets were opened for 599 (2,899
+faces), 600 (1,577), 602 (1,018), 620 (560) and 1709 (950), 15-16 members each, including the
+lowest-cosine tiles. All sampled members are the correct identity; the weak tiles are profiles,
+motion blur, coloured light or a younger/older appearance of the same person. No cross-contamination
+between the five was found in this sample. Cohesion is low by design for the largest people (599
+.500, 620 .472) because appearance modes vary across years; it is not evidence of mixing.
+
+**Attempted rule rejected.** Excluding faces whose media has a current `media_documents` row looked
+like the durable fix for ID-card and document faces. The catalog holds only **17** such faces, and
+**six are already attached to real people** (599, 1709, 1743, 1826, 1864, 2008) through photos that
+the document classifier also accepts. A blanket exclusion would detach genuine faces. The classifier
+is not a printed-matter detector, so the cleanup stays data-level (Not-a-face) and the policy is
+recorded in the People feature doc.
+
+Fresh re-audit after the lookalike decision: new DB copies, `pragma integrity_check = ok`, counts
+unchanged - **398 people / 395 visible, 17,326 faces, 3,503 ambiguous (2,260 current-vector), 65
+Not-a-face, 0 empty/anchor/orphan, 166 unowned pairs, 28 strong candidates, 1852 4/4, 2022 3/3**,
+marker v20 complete on 17,326.
 
 People tests are **115, 0 failures**, including the new due-gate test.
 
