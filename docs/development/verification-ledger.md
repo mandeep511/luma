@@ -84,7 +84,7 @@ revisit (battery not low); the due gate stands down without posting anything. De
   moved to **17,326** (after the pass), the notification and service cleared, and the periodic row
   stayed ENQUEUED.
 
-**The 175-pair visual pass (same session).** All 22 pair sheets were opened. 160 pairs are real
+**The 175-pair visual pass (same session).** All 22 pair sheets were opened. 166 pairs are real
 people; the remaining 9 clusters were printed matter and were cleared with Not-a-face, **35 faces**
 in total:
 
@@ -99,8 +99,8 @@ in total:
 
 Printed faces that correspond to a real attendee already in the catalog (the banner grid carrying
 p1872/p1869/p1814/...) were deliberately **kept**: the face and the person are the same identity,
-and clearing them would delete genuine evidence. Pair count fell **175 -> 166**; six clusters were
-cleared entirely and three mixed clusters kept only their real face. No new cluster appeared.
+and clearing them would delete genuine evidence. Pair count fell **175 -> 166**; seven clusters were
+cleared entirely and two mixed clusters kept only their real face. No new cluster appeared.
 
 Final audit: **398 people / 395 visible, 17,326 faces, 3,503 ambiguous (2,260 current-vector),
 65 Not-a-face, 0 empty unnamed, 0 anchored, 0 orphan, 166 unowned pairs**, 1852 **4/4**, 2022
