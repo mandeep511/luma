@@ -18,6 +18,16 @@ class PeopleRebuildPolicyTest {
     }
 
     @Test
+    fun smallGrowthIsALightRefreshAndABacklogIsAFullRebuild() {
+        assertFalse(PeopleRebuildPolicy.lightRefresh(1_000, 1_049))
+        assertTrue(PeopleRebuildPolicy.lightRefresh(1_000, 1_050))
+        assertTrue(PeopleRebuildPolicy.lightRefresh(1_000, 1_399))
+        assertFalse(PeopleRebuildPolicy.lightRefresh(1_000, 1_400))
+        assertFalse(PeopleRebuildPolicy.lightRefresh(1_000, 1_000))
+        assertFalse(PeopleRebuildPolicy.lightRefresh(1_000, 900))
+    }
+
+    @Test
     fun anUncompletedGenerationStillObeysTheBatchCapacity() {
         val capacity = PeopleRebuildPolicy.MAX_FACES.toLong()
         assertTrue(PeopleRebuildPolicy.shouldRun(false, 0, capacity))

@@ -115,13 +115,20 @@ internal object PeopleRegrouper {
         )
     }
 
-    fun sameSnapshot(a: List<FaceEntity>, b: List<FaceEntity>): Boolean =
-        a.size == b.size &&
-            a.indices.all { index ->
-                val left = a[index]
-                val right = b[index]
-                left.copy(embedding = null) == right.copy(embedding = null) &&
-                    (left.embedding?.contentEquals(right.embedding ?: byteArrayOf())
-                        ?: (right.embedding == null))
-            }
+    /**
+     * True when every planned face is still identical. Extra faces are allowed: indexing can add
+     * observations while a minute-long plan runs, and discarding the whole plan for a purely
+     * additive change was the main cause of repeated, doubled refreshes. New faces stay unassigned
+     * and are picked up by the next due generation.
+     */
+    fun sameSnapshot(planned: List<FaceEntity>, current: List<FaceEntity>): Boolean {
+        if (current.size < planned.size) return false
+        val byId = current.associateBy { it.id }
+        return planned.all { left ->
+            val right = byId[left.id] ?: return@all false
+            left.copy(embedding = null) == right.copy(embedding = null) &&
+                (left.embedding?.contentEquals(right.embedding ?: byteArrayOf())
+                    ?: (right.embedding == null))
+        }
+    }
 }

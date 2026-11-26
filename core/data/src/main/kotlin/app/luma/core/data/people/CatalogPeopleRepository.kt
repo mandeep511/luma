@@ -157,6 +157,35 @@ class CatalogPeopleRepository(
                             comparableCount = dao.regroupComparableCount(),
                         )
                 if (!due) return@withLock false
+                val completed = kv.kv(generationKey) == "complete"
+                if (
+                    !force &&
+                        completed &&
+                        PeopleRebuildPolicy.lightRefresh(passedAt, currentFaces)
+                ) {
+                    regrouping.value = true
+                    try {
+                        var attached = 0
+                        for (round in 1..2) {
+                            val added = attachStrongLocked()
+                            attached += added
+                            if (added == 0) break
+                        }
+                        db.withWriteTransaction {
+                            kv.putKv(KvEntity(countKey, currentFaces.toString()))
+                            dao.pruneUnreferencedClusters()
+                            dao.pruneEmptyUnnamedPersons()
+                        }
+                        android.util.Log.i(
+                            "LumaPeople",
+                            "light refresh faces=$currentFaces growth=${currentFaces - passedAt} " +
+                                "attached=$attached",
+                        )
+                    } finally {
+                        regrouping.value = false
+                    }
+                    return@withLock true
+                }
                 regrouping.value = true
                 try {
                     repeat(3) {
@@ -1200,8 +1229,9 @@ class CatalogPeopleRepository(
                 synthetic,
                 constraints,
                 PeopleStrongAttachments.Config(
-                    prefilter = 0f,
-                    shortlist = 1000,
+                    prefilter = .55f,
+                    shortlist = 8,
+                    diverseRepresentatives = true,
                     maxComparisons = 100_000_000,
                     anchorEdge = .85f,
                     anchorSupportEdge = .55f,

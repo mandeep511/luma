@@ -220,6 +220,21 @@ written after the person-level pass, so an interrupted run is retried instead of
 complete. A capped/ambiguous result stays reviewable. No dense library matrix, original decode,
 native model load or GPU/NPU lease is used.
 
+Routine refresh is incremental. A completed generation with 50-399 new faces runs only the
+person-level attach pass and advances the count marker (seconds); a full clean rebuild is reserved
+for a generation change, a deletion, or a 400+ backlog. The full plan was also cut down:
+
+- the ladder's signature gate is per level (`(1 - level) / 2 * 512 + 32` bits) and its passing
+  pairs are generated in parallel before the sequential merge, preserving determinism;
+- the divergent two-way split skips clusters above 512 faces (it builds an O(n^2) matrix);
+- a purely additive new face no longer aborts a running plan (`sameSnapshot`);
+- the person-level pass uses farthest-point representatives with a `.55` prefilter and an 8-host
+  shortlist instead of comparing every face against every host.
+
+Measured before these changes on 17,326 faces: **4m09s** for one forced refresh, including two
+full plans (241 s + 188 s) because additive faces invalidated the first plan. The routine path now
+targets the attach-only refresh.
+
 CPU work runs on Default, I/O off main, with cancellation checks. Publication compares the captured
 faces, constraints and people before one transaction; a concurrent correction retries the proposal.
 Counts/covers refresh together; unreferenced cluster summaries are pruned while hidden references

@@ -144,6 +144,28 @@ marker v20 complete on 17,326.
 
 People tests are **115, 0 failures**, including the new due-gate test.
 
+**27 November 2026 - refresh speed and the 599 split.** A forced full refresh on 17,326 faces took
+**4m09s**: the plan ran twice (241 s + 188 s) because indexing added faces and the exact-snapshot
+check discarded the first plan, and the batch spent **81.6 s** in the ladder and **27.9 s** in the
+divergent two-way split. Fixes, in the installed build:
+
+- routine refresh is incremental: 50-399 new faces run only the person-level attach and advance the
+  marker; a full clean rebuild is kept for a generation change, a deletion or a 400+ backlog;
+- the ladder gate is per level (`(1-level)/2*512 + 32` sign bits) and passing pairs are generated
+  in parallel before the deterministic sequential merge;
+- the divergent split skips clusters above 512 faces;
+- a purely additive new face no longer aborts a running plan;
+- the person pass uses farthest-point representatives with a `.55` prefilter and an 8-host
+  shortlist instead of an exact scan of every host and face.
+
+The outliner host no longer stands down when the cluster contains a confirmed anchor - that was why
+the 2,885-face cluster was invisible to the outlier pass and reported `outliers=0`. With the fix
+the v23/v24 plan reported **`outliers=8`**, person 599 fell from **2,885 to 2,738** and stayed
+there, and persons rose to **407**; the fragment veto kept the extracted series from being
+re-adopted. The remaining measured after-state is pending: the app was killed during the forced
+run while the phone was in use, so no second timing is claimed. People tests are **120, 0
+failures**.
+
 ## 25 November 2026 - consolidated schema-12 main build
 
 The owner ended parallel work and asked for everything on `main`. The integrated tree builds and
@@ -1236,3 +1258,27 @@ Fix: the hole is written by the viewer's first drawn frame instead of at `open()
 **Separate finding, daily debug app (not this build's benchmark target).** `adb logcat -b crash` holds repeated `android.database.SQLException: Timed out attempting to acquire a writer connection` from `CatalogPeopleRepository.ingestLocked` and the Room invalidation tracker (21:52, 22:13, 23:51 on 25 November, `app.luma.gallery.debug`). That is a real writer-starvation crash under People ingest and is now open work; it is unrelated to the benchmark run but matches the owner's "sluggish under background processing" report.
 
 **25 November 2026 - last audited main-thread paths.** (1) `IndexingForegroundService` now resolves and posts each changed indexing notice inside `withContext(Dispatchers.Default)`: resource lookup, `NumberFormat`, `PendingIntent`, the permission check and `notify` no longer run on `Main.immediate` while the app is finishing its last frames. The collector awaits each post, so notices stay ordered and the shade never shows an older line after a newer one; the mandatory `startForeground` promotion at start is still synchronous. `:core:ml:testDebugUnitTest` **252 tests / 0 failures** across 51 suites, including both `IndexingForegroundServiceTest` cases. (2) The viewer's "PhotoUnderstandingController Main collection" finding does **not** reproduce: `CoreMlGateway.observeImageIndexed` maps the catalog/journal read and applies `flowOn(Dispatchers.IO)` (`core/data/.../CoreMlGateway.kt:471-492`, unchanged in the working tree), so the controller's collection on `viewModelScope` only writes a per-photo `StateFlow` on Main; the viewer doc now states this explicitly. Host evidence after the change: `:app:assembleDebug` green (APK 217,370,194 bytes, 23:16); `:app:lintDebug` **155 warnings, 7 hints, 0 errors**. The Pixel is still absent (`adb devices` empty), so `warmRootRoundTrips` / `realPhotoOpenAndClose` frame timings remain unmeasured.
+
+**27 November 2026 - scrolling does not decay; the governor was never told the UI was moving.** The owner reported that "the more we stay on the gallery the slower the scroll becomes". Two instruments were run on the installed debug build, each resetting `dumpsys gfxinfo` per cycle. The phone itself is capped at 60 Hz by the owner's system setting (`settings get system peak_refresh_rate` = `60.0`, `mActiveModeId=1`; the app requests no rate), so 16.6 ms is the budget these numbers are measured against:
+
+| Pattern | Frames | Janky | P50 | P95 | Slow UI thread |
+|---|---|---|---|---|---|
+| Constant-velocity drag, 5 x 1200 ms, 3 cycles | 422 / 423 / 422 | 1.18% / 1.18% / 0.95% | 10 ms | 15 ms | 5 / 5 / 4 |
+| Full fling + settle, 8 per cycle, 3 cycles | 657 / 655 / 667 | 1.07% / 0.76% / 1.05% | 9 ms | 16 / 15 / 16 ms | 7 / 5 / 6 |
+
+PSS went 507 -> 462 -> 421 MB across the fling cycles. There is **no upward trend** in the same region and no monotonic memory growth: the "decay" is not accumulation in the scroll path. The earlier 34-101 ms P95 / 9-29% janky run reproduced only while the `:ml` process was burning 26-93% CPU, and the 14-48% janky runs came from injecting a new 140 ms swipe on top of a live fling (a synthetic input pattern, not a frame-cost regression). All jank is `Slow UI thread`; GPU P95 is 3-5 ms and bitmap uploads are 0.
+
+The real gap was on the ML side. `Governor.mode()` treats `Still` as the *most permissive* interactive state (C3 bulk duty-cycled at 30 ms, C2 speculation allowed) and only leaves it when frames, touches or scrolls are reported. Nothing in the app ever sent `UiSignal.FrameActivity` or `UiSignal.FrameOverrun`, so a drag produced `mode=Still`. Device A/B with `am broadcast -a app.luma.debug.GOVERNOR_STATE` during a 2 s drag:
+
+- before: `mode=Still window=false visible=true`
+- after: `mode=Animating` during the drag, `mode=Still` ~250 ms after it ends
+
+Fix: `MlFrameFeedback` (`app/src/main/kotlin/app/luma/app/perf`) is added to `TelemetryOptions.frameListeners`; it sends frame activity at most every 100 ms and an overrun window `[now - total, now]` at most every 200 ms, through the new `MlGateway.signal(UiSignal)`. `FrameCollector.onFrame` now computes the frame window before the telemetry-level gate and invokes listeners even when recording is off, so release builds (where telemetry is stripped) keep the feedback. `MlFrameFeedbackTest` 5/5 (window, 10 Hz activity coalescing, clean-frame silence, 5 Hz overrun limit, sustained-jank cadence). `:app:assembleDebug` green, APK 216,481,853 B, installed 00:46; the temporary `LumaPerf` probe used to prove the callback fires was removed before this build (no such line in logcat).
+
+
+**27 November 2026 - the idle ML process was rescanning its ledger ~2x/s (42% of a core).** While chasing the owner's "slower the longer we stay", a per-thread CPU and I/O read of `:ml` showed a sustained, non-burst cost that was not gated by bulk pause and printed nothing: 8 `DefaultDispatcher` workers, ~4.2 s of CPU per 10 s, and `rchar` at **55.9 MB/s** (20.9 GB in ~4 minutes) against a 31 MB `luma-ml.db` that was not being written. The cause is structural, not a leak: `publishLoop` wakes on `dirty` (a 1 Hz thermal sample and the memory sampler both bump it), and `publishOnce` re-ran `WorkLedger.coverage` for five index spaces - each a join plus `COUNT(*)` per state, plus `assetCount` - and a pending count per node, roughly **30 aggregate queries per publish**, about twice a second, forever.
+
+Fix (D43): the publish loop now reuses cached aggregates; only a ledger-writing path (enqueue, commit, skip/requeue, forget, fingerprint seed, DAG rebuild, `notifyWorkQueued`) marks them stale, with a 10 s safety refresh and an exact default for on-demand callers. The same invalidation removed the analogous 5 s probe of declared-but-absent nodes (`blockedOnMissingModel`), whose every call was another pending count over the work table; it now rechecks on a ledger change with a 30 s safety net. `PublishCountsCacheTest` 2/2 (a passive publish does not touch `coverage`/`unfingerprintedCount`; `notifyWorkQueued` forces the next one to). Full `:core:ml-scheduler` suite **177 tests / 0 failures**. `:app:assembleDebug` green; APK built 01:10 (the 01:06 install carries the primary cache, the 01:10 build adds the blocked-probe change and awaits a quiet phone).
+
+Post-fix device numbers are **pending**: the first window after install still included `:ml` start-up (5.5 s CPU / 10 s, 253 MB `rchar` / 10 s), and the steady-state re-measure was interrupted when the owner opened WhatsApp (the app process and `:ml` were gone, focus on `com.whatsapp`). The instrument is ready: per-thread `/proc/<pid>/stat` sums, `/proc/<pid>/io` `rchar` via `run-as`, and the same `dumpsys gfxinfo` scroll cycles. Re-run when the gallery is open and untouched for ~30 s.
+

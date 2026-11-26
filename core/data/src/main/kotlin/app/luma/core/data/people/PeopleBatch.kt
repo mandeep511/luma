@@ -89,7 +89,7 @@ internal object PeopleBatch {
          * absorption is stable): a coherent multi-photo component far from the host centroid and
          * barely connected to the rest.
          */
-        val outlierHostMinFaces: Int = 50,
+        val outlierHostMinFaces: Int = 200,
         val outlierMinFaces: Int = 4,
         val outlierMaxFaces: Int = 100,
         val outlierMinPhotos: Int = 3,
@@ -163,6 +163,12 @@ internal object PeopleBatch {
         val divergentMinCohesion: Float = 0.35f,
         val divergentMargin: Float = 0.08f,
         val divergentCrossMax: Float = 0.33f,
+        /**
+         * The two-way split builds an O(n^2) similarity matrix. For a 2,886-face identity that is
+         * 28 seconds of work on a phone to prove what the cohesion already says: it is one long
+         * identity, not two. Large clusters are the outlier pass's territory.
+         */
+        val divergentMaxFaces: Int = 512,
     )
 
     data class Result(
@@ -251,25 +257,43 @@ internal object PeopleBatch {
         }
 
         var labels = mergeOwned(nodes)
+        var phaseAt = started
+        fun phase(name: String) {
+            val now = System.nanoTime()
+            android.util.Log.i(
+                "LumaPeople",
+                "batch $name ms=${(now - phaseAt) / 1_000_000}",
+            )
+            phaseAt = now
+        }
         labels = ladder(nodes, labels, config, checkpoint)
+        phase("ladder")
         val divergent = splitDivergent(nodes, labels, config)
         labels = divergent.first
+        phase("divergent")
         val separation = separateSeries(nodes, labels, config)
         labels = separation.first
+        phase("series")
         val protection = protectSplitPeople(nodes, labels, config)
         labels = protection.first
+        phase("protect")
         val unrelated = splitUnrelated(nodes, labels, config)
         labels = unrelated.first
+        phase("unrelated")
         val repair = repairMixed(nodes, labels, config)
         labels = repair.first
+        phase("repair")
         val evidenced = mergeEvidenced(nodes, labels, config)
         labels = evidenced.first
+        phase("evidenced")
         val attached = attachSingletons(nodes, labels, config)
         labels = attached.first
+        phase("attach")
         // Last: a foreign identity the ladder absorbed into a large person. Runs after every merge
         // pass so the extracted series cannot be folded straight back in.
         val outliers = separateOutlierSeries(nodes, labels, config)
         labels = outliers.first
+        phase("outliers")
 
         val members = HashMap<Int, MutableList<Int>>()
         for (index in labels.indices) members.getOrPut(labels[index]) { ArrayList() }.add(index)
@@ -385,10 +409,38 @@ internal object PeopleBatch {
                 val parent = IntArray(k) { it }
                 var merges = 0
                 val filtered = level >= config.filteredAbove - 1e-4f
-                for (a in 0 until k - 1) {
-                    if (a % 16 == 0) checkpoint()
-                    for (b in a + 1 until k) {
-                        if (filtered) {
+                // A true pair at or above the current level agrees on at least roughly
+                // (1 - level) / 2 of the sign bits. Gating at that bound (plus ~4 sigma) keeps
+                // nearly every real pair and rejects almost every unrelated one before the
+                // 512-float dot. The old fixed 200-bit gate let half the catalog reach the dot at
+                // .74, which is where the 80-second ladder went.
+                val hammingLimit =
+                    if (filtered)
+                        minOf(
+                            config.maxSignatureDistance,
+                            ((1f - level) * 0.5f * dim).toInt() + 32,
+                        )
+                    else config.maxSignatureDistance
+                fun tryMerge(a: Int, b: Int): Boolean {
+                    if (!mergeAllowed(nodes, a, b, parent, members, owners, config))
+                        return false
+                    val ra = find(parent, a)
+                    val rb = find(parent, b)
+                    if (ra == rb) return false
+                    parent[rb] = ra
+                    if (owners[ra] == null) owners[ra] = owners[rb]
+                    mergeInto(ra, rb, members)
+                    return true
+                }
+                if (filtered) {
+                    // The expensive part is pure: hamming gate + 512-float dot. Generate every
+                    // passing pair in parallel, then merge sequentially in the original order, so
+                    // the result is identical to the old single-threaded loop.
+                    checkpoint()
+                    val candidates =
+                        java.util.Collections.synchronizedList(ArrayList<Long>(4096))
+                    java.util.stream.IntStream.range(0, k).parallel().forEach { a ->
+                        for (b in a + 1 until k) {
                             var hamming = 0
                             for (word in signatures[a].indices) {
                                 hamming +=
@@ -396,18 +448,22 @@ internal object PeopleBatch {
                                         signatures[a][word] xor signatures[b][word]
                                     )
                             }
-                            if (hamming > config.maxSignatureDistance) continue
+                            if (hamming > hammingLimit) continue
+                            if (dot(centroids[a], centroids[b]) < level) continue
+                            candidates.add((a.toLong() shl 32) or (b.toLong() and 0xffffffffL))
                         }
-                        if (dot(centroids[a], centroids[b]) < level) continue
-                        if (mergeAllowed(nodes, a, b, parent, members, owners, config)) {
-                            val ra = find(parent, a)
-                            val rb = find(parent, b)
-                            if (ra != rb) {
-                                parent[rb] = ra
-                                if (owners[ra] == null) owners[ra] = owners[rb]
-                                mergeInto(ra, rb, members)
-                                merges++
-                            }
+                    }
+                    candidates.sort()
+                    for (packed in candidates) {
+                        if (tryMerge((packed ushr 32).toInt(), packed.toInt())) merges++
+                    }
+                    checkpoint()
+                } else {
+                    for (a in 0 until k - 1) {
+                        if (a % 16 == 0) checkpoint()
+                        for (b in a + 1 until k) {
+                            if (dot(centroids[a], centroids[b]) < level) continue
+                            if (tryMerge(a, b)) merges++
                         }
                     }
                 }
@@ -745,7 +801,6 @@ internal object PeopleBatch {
         var count = 0
         for (list in members.values.sortedBy { it.first() }) {
             if (list.size < config.outlierHostMinFaces) continue
-            if (list.any { nodes[it].ownerPerson != null }) continue
             val dimension = nodes[list[0]].vector.size
             val center = FloatArray(dimension)
             for (index in list) {

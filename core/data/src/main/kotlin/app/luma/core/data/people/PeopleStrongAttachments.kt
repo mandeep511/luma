@@ -25,6 +25,13 @@ internal object PeopleStrongAttachments {
         val shortlist: Int = 6,
         val minFacePx: Int = 40,
         val maxComparisons: Long = 4_000_000,
+        val representatives: Int = 8,
+        /**
+         * The person-level pass must cover the whole identity, not only its best-quality looks.
+         * Farthest-point representatives let the prefilter see a rare mode (a trip, a hat) that
+         * the top-quality photos miss, so the exact pass can stay shortlisted and fast.
+         */
+        val diverseRepresentatives: Boolean = false,
         /**
          * The person-level pass can see a whole identity, not one cluster. A near-identical
          * anchor (.85+) whose only other photos sit at .55-.62 is still the same person: a
@@ -51,6 +58,66 @@ internal object PeopleStrongAttachments {
         val vectors: List<FloatArray>,
         val representatives: List<FloatArray>,
     )
+
+    private fun dotRaw(a: FloatArray, b: FloatArray): Float {
+        var sum = 0f
+        for (d in a.indices) sum += a[d] * b[d]
+        return sum
+    }
+
+    private fun topRepresentatives(
+        rows: List<Pair<FaceEntity, FloatArray>>,
+        count: Int,
+    ): List<FloatArray> =
+        rows.sortedWith(
+                compareByDescending<Pair<FaceEntity, FloatArray>> { it.first.quality ?: 0f }
+                    .thenBy { it.first.id }
+            )
+            .distinctBy { it.first.mediaId }
+            .take(count)
+            .map { it.second }
+
+    /**
+     * Farthest-point sampling: start from the best-quality face, then repeatedly add the face least
+     * similar to every chosen one. Eight of these cover a large person's appearance modes, which is
+     * what makes the cheap prefilter trustworthy and keeps the exact shortlist small.
+     */
+    private fun diverseRepresentatives(
+        rows: List<Pair<FaceEntity, FloatArray>>,
+        count: Int,
+    ): List<FloatArray> {
+        if (rows.size <= count) return rows.map { it.second }
+        val chosen = ArrayList<Int>(count)
+        var first = 0
+        for (i in rows.indices) {
+            if ((rows[i].first.quality ?: 0f) > (rows[first].first.quality ?: 0f)) first = i
+        }
+        chosen += first
+        val maxSimilarity = FloatArray(rows.size) { -2f }
+        fun absorb(index: Int) {
+            val vector = rows[index].second
+            for (i in rows.indices) {
+                val score = dotRaw(vector, rows[i].second)
+                if (score > maxSimilarity[i]) maxSimilarity[i] = score
+            }
+        }
+        absorb(first)
+        while (chosen.size < count) {
+            var pick = -1
+            var lowest = 2f
+            for (i in rows.indices) {
+                if (i in chosen) continue
+                if (maxSimilarity[i] < lowest) {
+                    lowest = maxSimilarity[i]
+                    pick = i
+                }
+            }
+            if (pick < 0) break
+            chosen += pick
+            absorb(pick)
+        }
+        return chosen.map { rows[it].second }
+    }
 
     fun attach(
         rows: List<FaceEntity>,
@@ -91,17 +158,9 @@ internal object PeopleStrongAttachments {
                     val vectors = faces.mapNotNull { face -> vector(face)?.let { face to it } }
                     if (vectors.size != faces.size || vectors.isEmpty()) return@mapNotNull null
                     val reps =
-                        faces
-                            .withIndex()
-                            .sortedWith(
-                                compareByDescending<IndexedValue<FaceEntity>> {
-                                        it.value.quality ?: 0f
-                                    }
-                                    .thenBy { it.value.id }
-                            )
-                            .distinctBy { it.value.mediaId }
-                            .take(8)
-                            .map { vectors[it.index].second }
+                        if (config.diverseRepresentatives)
+                            diverseRepresentatives(vectors, config.representatives)
+                        else topRepresentatives(vectors, config.representatives)
                     Host(
                         cluster,
                         faces.firstNotNullOfOrNull { it.personId },

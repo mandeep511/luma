@@ -117,6 +117,37 @@ class PeopleStrongAttachmentsTest {
         assertTrue(result.rows.first { it.id == 10L }.ambiguous)
     }
 
+    @Test
+    fun diverseRepresentativesCoverARareModeThePrefilterWouldMiss() {
+        val host =
+            (
+                (1L..8L).map { id -> face(id, id, 1f, 0f) } +
+                    (9L..10L).map { id -> face(id, id, 0f, 1f).copy(quality = .5f) }
+            ).map {
+                it.copy(
+                    personId = 1L,
+                    clusterId = 10L,
+                    assignment = FaceAssignment.Suggested.ordinal,
+                )
+            }
+        val candidate = ambiguous(20, 20, 0f, 1f)
+        val fast =
+            PeopleStrongAttachments.Config(
+                prefilter = .55f,
+                shortlist = 8,
+                diverseRepresentatives = true,
+            )
+        assertEquals(1, PeopleStrongAttachments.attach(host + candidate, emptyList(), fast).attached)
+        // The old top-quality representatives see only mode A, so the prefilter drops the host.
+        val topOnly =
+            PeopleStrongAttachments.Config(
+                prefilter = .55f,
+                shortlist = 8,
+                diverseRepresentatives = false,
+            )
+        assertEquals(0, PeopleStrongAttachments.attach(host + candidate, emptyList(), topOnly).attached)
+    }
+
     private fun anchorConfig() =
         PeopleStrongAttachments.Config(
             anchorEdge = .85f,
