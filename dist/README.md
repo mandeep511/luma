@@ -1,15 +1,19 @@
 # Current installed Gallery artifact
 
-Pixel 9 runs the v18 People build in the normal Gallery debug package. SHA-256
-`17335253aaf9c948a2604785d3aedf9fa178ba1889b06a5ef883f5ef47a0626c`, 212,651,314 bytes, installed
-26 November 2026 at 17:09:49 IST and hash-verified. It keeps the owner's launcher artwork, schema
-12, and the consolidated UI work, and adds the generation-level People changes below.
+Pixel 9 runs the v20-source build in the normal Gallery debug package. SHA-256
+`866d0de72c088b2c0b7a7ba132c09f024e04ff8191f2f0034410761fcc189618`, 216,480,786 bytes, installed
+26 November 2026 at 22:05:54 IST and hash-verified. It keeps the owner's launcher artwork, schema
+12, the Explore Spaces sheet, and the generation-level People changes below.
 
-The audited catalog grew from 12,346 to **17,141 faces** after indexing resumed, which is why the
-v15 generation had gone stale: it was complete on 13,519 faces while 3,711 observations sat
-ambiguous. Capacity is now 20,000 comparable faces and generation `people.regroup.batch.v18`.
+Its catalog is **17,290 faces** with the v19 marker complete but the person-level pass missing:
+the 18:38 device kill landed between publication and the pass, and the marker had already been
+written. The source now writes the marker and count **after** the pass (generation v20), so that
+window can no longer record a half-finished generation as done. v20 is unit-tested (People 114,
+0 failures) and built, but its device run needs Gallery in the foreground for the full plan and
+pass; the owner was using other apps at install time.
 
-Final read-only audit (`pragma integrity_check = ok`, v18 marker complete on **17,141** faces):
+The earlier v18 audit remains below as provenance. It grew the catalog from 12,346 to 17,141 faces,
+raised the capacity to 20,000 and generation v18, and its marker is complete on **17,141** faces:
 
 | Measure | Result |
 |---|---|

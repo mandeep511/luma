@@ -260,7 +260,6 @@ class CatalogPeopleRepository(
                             if (!fullPublish && changedRows.isEmpty()) {
                                 dao.pruneUnreferencedClusters()
                                 dao.pruneEmptyUnnamedPersons()
-                                kv.putKv(KvEntity(countKey, visibleNow.toString()))
                                 return@withWriteTransaction true
                             }
                             val touchedClusters =
@@ -306,8 +305,6 @@ class CatalogPeopleRepository(
                                 else touchedPeople.toList()
                             for (chunk in refreshPeople.chunked(256)) dao.refreshPersons(chunk, now)
                             dao.pruneEmptyUnnamedPersons()
-                            kv.putKv(KvEntity(generationKey, "complete"))
-                            kv.putKv(KvEntity(countKey, dao.regroupFaceCount().toString()))
                             true
                         }
                         if (committed) {
@@ -338,6 +335,16 @@ class CatalogPeopleRepository(
                                     "LumaPeople",
                                     "regroup person-level strong attached=$attachedStrong",
                                 )
+                            // The marker is written last. A kill between publication and the
+                            // person-level pass now leaves the generation incomplete, so the next
+                            // maintenance run replans instead of adopting a half-finished
+                            // generation as done (the 18:38 device kill).
+                            db.withWriteTransaction {
+                                kv.putKv(KvEntity(generationKey, "complete"))
+                                kv.putKv(
+                                    KvEntity(countKey, dao.regroupFaceCount().toString())
+                                )
+                            }
                             return@withLock true
                         }
                     }

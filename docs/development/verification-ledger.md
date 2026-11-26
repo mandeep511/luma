@@ -43,6 +43,25 @@ the old 12,000 bound, so the policy refused to publish.
   (three new anchor-band cases and the capacity test). The phone disconnected before the v19 device
   run, so v18 remains the installed artifact.
 
+**22:05 device run and the marker ordering.** On the next window the v19 plan ran on 17,290 faces
+and stopped at the comparison cap again (`review=3,868`, `strong=0`, `strongCapped=true`), but the
+process was killed at 18:38 before the person-level pass logged an attachment. The generation
+marker had already been written inside the publication transaction, so the catalog claimed v19
+complete with the pass never done. The marker and count are now written **after** the pass
+(`people.regroup.batch.v20`): a kill in that window leaves the generation incomplete, and the next
+maintenance run replans instead of adopting it. People tests remain **114, 0 failures**;
+`core:data:compileDebugKotlin` and `:app:assembleDebug` are green. The v20 device run is pending:
+Gallery must stay in the foreground for the full plan and pass, and the owner was using other apps
+at install time.
+
+**26 November - Explore spaces are reversible.** Removing People from Explore could not be undone:
+`chooseSpace` opened a setup kind's task without adding the space, so People/Wardrobe/Collections
+returned unchanged from setup. The add sheet is now a **Spaces** sheet with one switch per space
+(On Explore / Off), a setup kind is added before its task opens, and Edit keeps pin and move only.
+`feature:search` tests **102, 0 failures**, including `aRemovedSpaceCanBeChosenAgain`; `core:data`
+Explore tests **5, 0 failures**, including removal keeps the kind addable. Installed in the 22:05:54
+build above.
+
 ## 25 November 2026 - consolidated schema-12 main build
 
 The owner ended parallel work and asked for everything on `main`. The integrated tree builds and
@@ -1023,7 +1042,9 @@ Conclusion: this run cannot attribute the tail to the app's own frame work. Two 
 - **Viewer hole tests made honest.** `ViewerReturnTargetTest` relied on incidental draw passes that the faster motion no longer produced; the tests now force the frame they assert about (`drawFrame()`), and `onPageDrawn` keys the hole by media id, not by pager "current" state. 9/9 green.
 - **Dock left untouched** per the owner: another agent has updated it and it now feels right.
 
-Suites at their last green runs: `:feature:viewer` **307**, `:feature:all` **106**, `:feature:folders` **103**, `:feature:search` **100**; `LumaPageArrivalTest` **1/1**. The parallel snackbar-deck work landed in `LumaOverlays.kt` at 17:25 (after the 17:06 install); its `LumaSnackbarStackTest.theFrontCardsActionStillResolves` currently fails, so the full `:core:designsystem` suite is **not** green on the current tree. That work is not in the installed build and was left to its owner. The device disconnected before a warm arrival capture could be repeated; the owner's hand verdict on Folders/Explore arrival and on All staying static is the remaining signal.
+Suites at their last runs: `:core:designsystem` **143** (including the parallel snackbar deck), `:feature:viewer` **307**, `:feature:all` **106**, `:feature:folders` **103**, `:feature:search` **100** - **759 tests, 0 failures**. The deck landed after the 17:06 install, so the phone does not have it yet.
+
+**Snackbar deck triage (26 November).** `LumaSnackbarStackTest.theFrontCardsActionStillResolves` failed because the new deck animates its height and card offset in; the test tapped Undo mid-entrance and the injected touch missed the moving card. Invoking the same node's semantics action, or waiting for the entrance to settle then tapping, both produce `ActionPerformed` and remove the card. One-line test fix: `rule.waitForIdle()` before the tap. No product change; the deck's action path is sound. A stale Kotlin incremental cache in `:core:designsystem` also had to be dropped once before the suite would compile; the module then ran clean.
 
 **26 November 2026 - the All grid's missing accessibility nodes were a full-size rail node.** The clean device dump (`acc-all3.xml`) showed a blank, description-less semantics node at `[0,425][954,2151]` - exactly the grid area - and the exported media tiles were only the rows **above and below** it (title + 6 dock-covered tiles out of ~15 visible). Source: `LumaDateScrubber`'s full-width drawing `Layout` had `contentDescription = bubbleText()`, which is empty at rest. Fix (D40): the drawing layer carries no semantics; the 48dp rail strip remains the only accessible date control and the bubble keeps its own click. New guard `AllScreenTest.noWideSilentSemanticsNodeCoversThePhotoGrid` fails on the old code with `Rect.fromLTRB(0.0, 252.0, 1081.0, 2191.0)` and passes with the fix. `:feature:all` **105 tests / 0 failures**, `:core:designsystem` **137 / 0**, debug APK rebuilt 15:26. Not installed and not re-dumped: the owner paused device testing, so the on-device tree is still unconfirmed after the fix.
 
