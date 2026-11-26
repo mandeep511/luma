@@ -185,6 +185,17 @@ below .35 (2 owner-confirmed children + profiles/blur/Holi/white-turban modes + 
 faces); the four groups have zero below .35. One invisible empty unnamed shell (2450) remains,
 held by the protective CANNOT_LINK rows from the reviewed moves.
 
+**The clean rebuild after the correction.** With Gallery in the foreground, one full generation ran
+end-to-end in **142 s** (plan 86 s, reconciliation ~11 s, person pass 42 s). It preserved the
+correction exactly: **2502 = 4, 2511 = 5, 2486 = 3, 2461 = 1**, each with zero faces below .35;
+person 599 = 2,745 faces with **29** below .35. Totals: **411 people / 407 visible, 17,326 faces,
+3,623 ambiguous, 66 Not-a-face, one empty unnamed shell (2450)**; 1852 3/3, 2022 4/4. The three
+accepted edge faces were re-checked against every other person: their best outside 599 is .354,
+.348 and .338 with **zero** supporting photos, so there is no identity to move them to; they remain
+accepted inside 599 below the extraction floor. The one-face person 2461 is the reviewed lookalike
+singleton; the 2450 shell has no faces and no UI, and the prune keeps constraint-referenced persons
+by contract.
+
 **Post-v25 full screen.** Person 599 holds 2,749 faces; **33** are below .35 to its centroid -
 profiles, blur, Holi/white-turban modes of the same man, the two owner-confirmed children, and a
 few one/two-photo edge faces below the three-photo extraction floor (a checkered-turban singleton,
