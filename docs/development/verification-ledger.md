@@ -109,6 +109,14 @@ contact sheet: every one is either a second face on a group photo that already c
 (the same-photo guard) or single-support evidence below the reviewed .85 anchor. No wrong identity
 appeared.
 
+**Person-neighbour overlap.** The closest automatic pair was opened at full album size. 2340
+(5 photos) and 2369 (12) are the same demographic but clearly **two different women** — correct to
+keep separate. 1852/2022 remains the deliberate split. 2395/2411 is a one-photo, constraint-backed
+fragment, not a group. 2384 (18 photos) and 2413 (12), centroid .78 / max .73 with no shared photo,
+look plausibly like one man (same beard, glasses and beanie style) at two settings, but not
+conclusively; the generation's duplicate reconciliation (7 merges that pass) did not merge them.
+They stay separate rather than risk a wrong 30-face merge; a manual Merge remains available.
+
 People tests are **115, 0 failures**, including the new due-gate test.
 
 ## 25 November 2026 - consolidated schema-12 main build
