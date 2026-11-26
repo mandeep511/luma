@@ -1,5 +1,6 @@
 package app.luma.core.data.people
 
+import androidx.room3.withReadTransaction
 import androidx.room3.withWriteTransaction
 import app.luma.core.common.Dispatcher
 import app.luma.core.common.LumaDispatcher
@@ -138,7 +139,11 @@ class CatalogPeopleRepository(
                 regrouping.value = true
                 try {
                     repeat(3) {
-                        val snapshot = db.withWriteTransaction {
+                        // A read transaction: the three tables must agree, but nothing here
+                        // writes, and the catalog has exactly one writer. Taking it for a
+                        // snapshot stalled every concurrent delivery and Room's own invalidation
+                        // refresh behind the plan.
+                        val snapshot = db.withReadTransaction {
                             Triple(
                                 dao.regroupFaces(),
                                 dao.regroupConstraints(),
@@ -315,6 +320,23 @@ class CatalogPeopleRepository(
                                 android.util.Log.i(
                                     "LumaPeople",
                                     "duplicate reconciliation merged=$merged",
+                                )
+                            // The cluster plan is bounded, so finish the generation with the
+                            // person-level exact pass. Without it a capped plan leaves strong
+                            // evidence (a .95 match supported by many photos) in Review until
+                            // someone fires the debug action. A pass freezes its hosts, so an
+                            // attachment that adds a supporting photo can unlock another face;
+                            // repeat until no face moves (bounded).
+                            var attachedStrong = 0
+                            for (round in 1..3) {
+                                val added = attachStrongLocked()
+                                attachedStrong += added
+                                if (added == 0) break
+                            }
+                            if (attachedStrong > 0)
+                                android.util.Log.i(
+                                    "LumaPeople",
+                                    "regroup person-level strong attached=$attachedStrong",
                                 )
                             return@withLock true
                         }
@@ -955,9 +977,15 @@ class CatalogPeopleRepository(
             }
             refreshClusters(touchedClusters, touched, now)
             if (touched.isNotEmpty()) dao.refreshPersons(touched.toList(), now)
-            reconcileDuplicatePeople(now)
             Unit
         }
+        // The duplicate scan is catalog-wide: every person, their constraints, faces and visible
+        // faces, then a merge plan. Inside the delivery's write transaction it held the single
+        // writer past Room's acquire timeout, and Room's own invalidation refresh then crashed the
+        // process with "Timed out attempting to acquire a writer connection". The scan is already
+        // throttled and already runs after the rebuild transaction commits; here it runs right
+        // after this delivery commits, still under the ingest mutex so no delivery interleaves.
+        reconcileDuplicatePeople(now)
     }
 
     /**
@@ -1104,66 +1132,77 @@ class CatalogPeopleRepository(
         withContext(io) {
             ingestMutex.withLock {
                 if (!granted()) return@withLock 0
-                val faces = dao.regroupFaces()
-                val constraints = dao.regroupConstraints()
-                val personCluster =
-                    faces
-                        .filter {
-                            it.personId != null &&
-                                it.clusterId != null &&
-                                !it.ambiguous &&
-                                it.assignment in 1..3
-                        }
-                        .groupBy { it.personId!! }
-                        .mapValues { (_, rows) ->
-                            rows.groupBy { it.clusterId }.maxByOrNull { it.value.size }?.key
-                        }
-                if (personCluster.isEmpty()) return@withLock 0
-                val synthetic =
-                    faces.map { face ->
-                        if (
-                            face.personId != null &&
-                                face.clusterId != null &&
-                                !face.ambiguous &&
-                                face.assignment in 1..3 &&
-                                face.sizePx >= 40
-                        )
-                            face.copy(clusterId = face.personId)
-                        else face
-                    }
-                val result =
-                    PeopleStrongAttachments.attach(
-                        synthetic,
-                        constraints,
-                        PeopleStrongAttachments.Config(
-                            prefilter = 0f,
-                            shortlist = 1000,
-                            maxComparisons = 100_000_000,
-                        ),
-                    )
-                val before = faces.associateBy { it.id }
-                val changed =
-                    result.rows.mapNotNull { row ->
-                        val old = before[row.id] ?: return@mapNotNull null
-                        if (!old.ambiguous || row.ambiguous || row.personId == null) return@mapNotNull null
-                        val cluster = personCluster[row.personId] ?: return@mapNotNull null
-                        row.copy(clusterId = cluster)
-                    }
-                val now = clock.now()
-                db.withWriteTransaction {
-                    if (changed.isNotEmpty()) {
-                        dao.upsertFaces(changed)
-                        val touchedPersons = changed.mapNotNull { it.personId }.toMutableSet()
-                        val touchedClusters = changed.mapNotNull { it.clusterId }.toSet()
-                        refreshClusters(touchedClusters, touchedPersons, now)
-                        for (chunk in touchedPersons.chunked(256)) dao.refreshPersons(chunk, now)
-                    }
-                    dao.pruneUnreferencedClusters()
-                    dao.pruneEmptyUnnamedPersons()
-                }
-                changed.size
+                attachStrongLocked()
             }
         }
+
+    /**
+     * The person-level pass, already inside the ingest lock. Every full generation ends with it so
+     * a capped cluster plan cannot leave overwhelming evidence sitting in Review.
+     */
+    private suspend fun attachStrongLocked(): Int {
+        val faces = dao.regroupFaces()
+        val constraints = dao.regroupConstraints()
+        val personCluster =
+            faces
+                .filter {
+                    it.personId != null &&
+                        it.clusterId != null &&
+                        !it.ambiguous &&
+                        it.assignment in 1..3
+                }
+                .groupBy { it.personId!! }
+                .mapValues { (_, rows) ->
+                    rows.groupBy { it.clusterId }.maxByOrNull { it.value.size }?.key
+                }
+        if (personCluster.isEmpty()) return 0
+        val synthetic =
+            faces.map { face ->
+                if (
+                    face.personId != null &&
+                        !face.ambiguous &&
+                        face.assignment in 1..3 &&
+                        face.sizePx >= 40
+                )
+                    face.copy(clusterId = face.personId)
+                else face
+            }
+        val result =
+            PeopleStrongAttachments.attach(
+                synthetic,
+                constraints,
+                PeopleStrongAttachments.Config(
+                    prefilter = 0f,
+                    shortlist = 1000,
+                    maxComparisons = 100_000_000,
+                    anchorEdge = .85f,
+                    anchorSupportEdge = .55f,
+                    anchorSupportPhotos = 2,
+                    anchorMargin = .15f,
+                ),
+            )
+        val before = faces.associateBy { it.id }
+        val changed =
+            result.rows.mapNotNull { row ->
+                val old = before[row.id] ?: return@mapNotNull null
+                if (!old.ambiguous || row.ambiguous || row.personId == null) return@mapNotNull null
+                val cluster = personCluster[row.personId] ?: return@mapNotNull null
+                row.copy(clusterId = cluster)
+            }
+        val now = clock.now()
+        db.withWriteTransaction {
+            if (changed.isNotEmpty()) {
+                dao.upsertFaces(changed)
+                val touchedPersons = changed.mapNotNull { it.personId }.toMutableSet()
+                val touchedClusters = changed.mapNotNull { it.clusterId }.toSet()
+                refreshClusters(touchedClusters, touchedPersons, now)
+                for (chunk in touchedPersons.chunked(256)) dao.refreshPersons(chunk, now)
+            }
+            dao.pruneUnreferencedClusters()
+            dao.pruneEmptyUnnamedPersons()
+        }
+        return changed.size
+    }
 
     private var lastDuplicateReconcile = 0L
 

@@ -25,6 +25,16 @@ internal object PeopleStrongAttachments {
         val shortlist: Int = 6,
         val minFacePx: Int = 40,
         val maxComparisons: Long = 4_000_000,
+        /**
+         * The person-level pass can see a whole identity, not one cluster. A near-identical
+         * anchor (.85+) whose only other photos sit at .55-.62 is still the same person: a
+         * different outfit or trip can pull the rest of a large identity below the .62
+         * support edge. This band stays off (1.1) for the cluster pass.
+         */
+        val anchorEdge: Float = 1.1f,
+        val anchorSupportEdge: Float = .55f,
+        val anchorSupportPhotos: Int = 2,
+        val anchorMargin: Float = .15f,
     )
 
     data class Result(
@@ -164,6 +174,7 @@ internal object PeopleStrongAttachments {
             var bestHost: Host? = null
             var bestScore = -1f
             var bestPhotos = 0
+            var bestSoftPhotos = 0
             var second = -1f
             for ((_, host) in shortlist) {
                 if (comparisons >= config.maxComparisons) {
@@ -172,6 +183,7 @@ internal object PeopleStrongAttachments {
                 }
                 var score = -1f
                 val photos = HashSet<Long>()
+                val softPhotos = HashSet<Long>()
                 var conflict = false
                 for (index in host.faces.indices) {
                     val other = host.faces[index]
@@ -182,6 +194,7 @@ internal object PeopleStrongAttachments {
                     }
                     if (cosine > score) score = cosine
                     if (cosine >= config.supportEdge) photos += other.mediaId
+                    if (cosine >= config.anchorSupportEdge) softPhotos += other.mediaId
                 }
                 if (conflict && (photos.size < 6 || score < .80f)) continue
                 if (score > bestScore) {
@@ -189,15 +202,23 @@ internal object PeopleStrongAttachments {
                     bestScore = score
                     bestHost = host
                     bestPhotos = photos.size
+                    bestSoftPhotos = softPhotos.size
                 } else if (score > second) {
                     second = score
                 }
             }
             if (capped) break
             val host = bestHost ?: continue
-            if (bestScore < config.edge) continue
-            if (bestPhotos < config.supportPhotos) continue
-            if (bestScore - second < config.margin) continue
+            val strong =
+                bestScore >= config.edge &&
+                    bestPhotos >= config.supportPhotos &&
+                    bestScore - second >= config.margin
+            val anchored =
+                config.anchorEdge <= 1f &&
+                    bestScore >= config.anchorEdge &&
+                    bestSoftPhotos >= config.anchorSupportPhotos &&
+                    bestScore - second >= config.anchorMargin
+            if (!strong && !anchored) continue
             if ((face.mediaId to host.cluster) in attachedMediaHost) continue
             attachedMediaHost += face.mediaId to host.cluster
             decisions[face.id] = host.cluster to host.owner

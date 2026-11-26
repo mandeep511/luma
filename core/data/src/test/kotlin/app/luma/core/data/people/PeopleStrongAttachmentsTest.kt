@@ -78,6 +78,67 @@ class PeopleStrongAttachmentsTest {
         assertEquals(1, result.rows.count { it.personId == 1L && it.id in 10L..11L })
     }
 
+    /**
+     * The person-level pass: a near-identical anchor may have only one photo at the strict .62
+     * support edge while the rest of the identity sits at .55-.62. That is a real miss (a trip or
+     * outfit changes the remainder of a large identity), so the opt-in anchor band attaches it.
+     */
+    @Test
+    fun aVeryStrongAnchorWithTwoSoftSupportingPhotosAttaches() {
+        val rows = softHostFaces() + ambiguous(10, 4, 1f, 0f)
+        val result = PeopleStrongAttachments.attach(rows, emptyList(), anchorConfig())
+        assertEquals(1, result.attached)
+        val row = result.rows.first { it.id == 10L }
+        assertEquals(1L, row.personId)
+        assertFalse(row.ambiguous)
+    }
+
+    @Test
+    fun theAnchorBandStaysOffForTheClusterPass() {
+        val rows = softHostFaces() + ambiguous(10, 4, 1f, 0f)
+        val result = PeopleStrongAttachments.attach(rows, emptyList())
+        assertEquals(0, result.attached)
+        assertTrue(result.rows.first { it.id == 10L }.ambiguous)
+    }
+
+    @Test
+    fun aCloseSecondIdentityBlocksTheAnchorBand() {
+        val rival =
+            (5L..7L).map { id ->
+                face(id, id, .80f, .60f).copy(
+                    personId = 2L,
+                    clusterId = 11L,
+                    assignment = FaceAssignment.Suggested.ordinal,
+                )
+            }
+        val rows = softHostFaces() + rival + ambiguous(10, 4, 1f, 0f)
+        val result = PeopleStrongAttachments.attach(rows, emptyList(), anchorConfig())
+        assertEquals(0, result.attached)
+        assertTrue(result.rows.first { it.id == 10L }.ambiguous)
+    }
+
+    private fun anchorConfig() =
+        PeopleStrongAttachments.Config(
+            anchorEdge = .85f,
+            anchorSupportEdge = .55f,
+            anchorSupportPhotos = 2,
+            anchorMargin = .15f,
+        )
+
+    /** One photo at ~.90 and two at ~.57, all the same person. */
+    private fun softHostFaces(): List<FaceEntity> =
+        listOf(
+            face(1, 1, .90f, .436f),
+            face(2, 2, .58f, .815f),
+            face(3, 3, .56f, .829f),
+        ).map {
+            it.copy(
+                personId = 1L,
+                clusterId = 10L,
+                assignment = FaceAssignment.Suggested.ordinal,
+            )
+        }
+
     private fun hostFaces(): List<FaceEntity> =
         (1L..3L).map { id ->
             face(id, id, 1f, 0f).copy(

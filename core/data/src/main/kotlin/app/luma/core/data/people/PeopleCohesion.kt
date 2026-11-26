@@ -66,7 +66,7 @@ internal object PeopleCohesion {
         /** Distinct photos that make a component a displayed person. */
         val promotionPhotos: Int = 3,
         /** Above this many comparable faces the pass stands down (bounded maintenance work). */
-        val maxFaces: Int = 12_000,
+        val maxFaces: Int = 20_000,
     )
 
     data class Result(

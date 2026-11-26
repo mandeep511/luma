@@ -1,35 +1,56 @@
 # Current installed Gallery artifact
 
-Pixel 9 runs the consolidated schema-12 main build in the normal Gallery debug package. SHA-256
-`7a230da2f82cecb75d0f2e27da0b4b0df3199e85e648447a1c288e5e9e838ce9`, 211,199,386 bytes, installed
-at 20:23:03 IST and hash-verified. It includes the owner's launcher artwork, the v15 People
-generation, the strong-cluster and person-level attachment passes, the symmetric Split fix,
-the Not-a-face cleanup, and the other integrated UI/performance/schema work.
+Pixel 9 runs the v18 People build in the normal Gallery debug package. SHA-256
+`17335253aaf9c948a2604785d3aedf9fa178ba1889b06a5ef883f5ef47a0626c`, 212,651,314 bytes, installed
+26 November 2026 at 17:09:49 IST and hash-verified. It keeps the owner's launcher artwork, schema
+12, and the consolidated UI work, and adds the generation-level People changes below.
 
-Final read-only audit (`pragma integrity_check = ok`, v15 marker complete on **12,219** faces):
+The audited catalog grew from 12,346 to **17,141 faces** after indexing resumed, which is why the
+v15 generation had gone stale: it was complete on 13,519 faces while 3,711 observations sat
+ambiguous. Capacity is now 20,000 comparable faces and generation `people.regroup.batch.v18`.
+
+Final read-only audit (`pragma integrity_check = ok`, v18 marker complete on **17,141** faces):
 
 | Measure | Result |
 |---|---|
-| People | 280 total / 277 visible |
-| Faces | 12,346 |
-| Ambiguous | 2,520 |
+| People | 391 total / 388 visible |
+| Faces | 17,141 |
+| Ambiguous | 3,474 (2,235 current-vector, visible) |
 | Not-a-face | 30 |
 | Empty unnamed | 0 |
 | Anchored cluster ids | 0 |
 | Orphan clusters | 0 |
-| Unowned two-photo clusters | 123, all visually opened |
-| 1852 / 2022 | 3 / 3 faces each, cannot-link both ways |
+| Unowned two-photo clusters | 173, best match to any person **.454** |
+| 1852 / 2022 | 4 / 4 and 3 / 3 faces, cannot-link both ways |
 
-The person-level pass attached 159 faces and the reviewed fallback attached the last free strong
-faces. Every one of the 131 unowned two-photo clusters was then opened as a pair sheet. Eight were
-not people and were marked Not-a-face: Buddha statues, two Modi screen/poster pairs, a beauty-parlour
-poster, line-art portraits, Forrest Gump movie stills, two TV anchors, and a framed portrait
-painting. The remaining 123 pairs are real-face unknown people; their best match to any person is
-.408. Three strong ambiguous faces remain (`184879`, `182016`, `180305`); each is a real but different
-person inside a group/collage photo, so they stay ambiguous rather than being forced into the host.
-599 has 2,366 faces / 2,285 photos; 620 587 / 546; 1709 758 / 724; 600 1,100 / 1,090; 602 695 / 675.
+Every full generation now ends with the person-level exact pass, so a capped cluster plan cannot
+leave overwhelming evidence in Review. The v18 run's plan stopped at its 8M comparison cap
+(`review=3,798`, `strong=138`, `strongCapped=true`); the in-generation pass then attached **186**
+faces, including nine checked by eye as genuine misses of the correct person:
+`182260` .962, `188789` .948, `188794` .936, `183832` .918, `187534` .910, `182322` .899,
+`182491` .894, `193998` .861, `194376` .855.
 
-Gate: designsystem 133, data 484, people 69, search 97 = **783 tests, 0 failures**; assembly green.
+The reviewed "very strong anchor" band is opt-in for the person-level pass only: best >= .85, two
+supporting photos at >= .55, lead >= .15, and the existing same-photo, duplicate and cannot-link
+guards. It exists because a different outfit or trip pulls the rest of a large identity below the
+strict .62 support edge (the red-beanie snow photos of 599, Harleen's mirror selfie).
+
+The 33 remaining strong candidates are all explained: 16 have the person already on that photo
+(duplicate detection or a different person in a group/collage), 10 are second faces on a photo
+whose first face attached in the same pass, and 7 fall below the support/anchor evidence. The
+source now repeats the person-level pass until it stops moving (generation v19) to converge those
+10; v19 is unit-tested (114 people tests, 0 failures) but the phone disconnected before its device
+run, so v18 remains the installed artifact.
+
+Gate for the v18 tree: designsystem, data, people and search tests green (People suite 114 tests,
+0 failures) and `:app:assembleDebug` green.
+
+# Historical consolidated build (superseded)
+
+Pixel 9 ran the consolidated schema-12 main build, SHA-256
+`7a230da2f82cecb75d0f2e27da0b4b0df3199e85e648447a1c288e5e9e838ce9`, 211,199,386 bytes, installed
+25 November 2026 at 20:23:03 IST. It carried v15 on 12,219 faces, 280 people / 277 visible, 13
+Not-a-face, and the symmetric Split fix. Superseded by the v18 build above.
 
 # Historical v15 grouping build (superseded)
 

@@ -19,7 +19,8 @@ class PeopleRebuildPolicyTest {
 
     @Test
     fun anUncompletedGenerationStillObeysTheBatchCapacity() {
-        assertTrue(PeopleRebuildPolicy.shouldRun(false, 0, 12000))
-        assertFalse(PeopleRebuildPolicy.shouldRun(false, 0, 12001))
+        val capacity = PeopleRebuildPolicy.MAX_FACES.toLong()
+        assertTrue(PeopleRebuildPolicy.shouldRun(false, 0, capacity))
+        assertFalse(PeopleRebuildPolicy.shouldRun(false, 0, capacity + 1))
     }
 }
