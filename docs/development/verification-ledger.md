@@ -170,7 +170,20 @@ failures**.
 max-face marker yet) and **1.66 s** with no new faces; duplicate reconciliation: **9.9 s** (was
 5m35s after the plan); full plan: **117 s** in one pass. The light path now records the newest face
 id and scans only newer ambiguous faces, so routine refreshes do not re-examine the 3,600-face
-Review pool. A full plan still covers everything.
+Review pool. A full plan still covers everything. A later full refresh measured **108 s
+end-to-end** (plan 69 s, reconciliation ~7 s, person pass 28 s).
+
+**Edge faces at the extraction floor (27 November).** Three faces in 599 sat below the three-photo
+extraction floor: a checkered-turban singleton, a yellow-shirt pair and a young striped-shirt face.
+The checkered singleton and the cap trio were moved by eye, then the exact vectors showed the
+mistake: the cap trio vs the suit group was .472, and the checkered singleton vs the checkered group
+.205/-.009. MOVE_FACE trusts the reviewer, so it accepted different people. The correction restored
+the cap man to his own three-photo person (2486), the singleton to a one-face person (2461), the
+suit group to 4 (2502) and the checkered group to 5 (2511). The yellow pair and young striped face
+remain accepted edge faces inside 599 below the extraction floor. Final 599: 2,754 faces, **29**
+below .35 (2 owner-confirmed children + profiles/blur/Holi/white-turban modes + those accepted
+faces); the four groups have zero below .35. One invisible empty unnamed shell (2450) remains,
+held by the protective CANNOT_LINK rows from the reviewed moves.
 
 **Post-v25 full screen.** Person 599 holds 2,749 faces; **33** are below .35 to its centroid -
 profiles, blur, Holi/white-turban modes of the same man, the two owner-confirmed children, and a
