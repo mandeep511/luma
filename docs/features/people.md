@@ -231,9 +231,11 @@ for a generation change, a deletion, or a 400+ backlog. The full plan was also c
 - the person-level pass uses farthest-point representatives with a `.55` prefilter and an 8-host
   shortlist instead of comparing every face against every host.
 
-Measured before these changes on 17,326 faces: **4m09s** for one forced refresh, including two
-full plans (241 s + 188 s) because additive faces invalidated the first plan. The routine path now
-targets the attach-only refresh.
+Measured after these changes on 17,326 faces: light refresh **17.6 s** on its first scan and
+**1.66 s** with no new faces; duplicate reconciliation **9.9 s** (was 5m35s); full plan **117 s**
+in one pass (was 145 s, or 241 s + 188 s when retried). The light path records the newest face id
+and scans only ambiguous faces newer than it, so routine refreshes touch the new faces only; a full
+plan re-examines everything.
 
 CPU work runs on Default, I/O off main, with cancellation checks. Publication compares the captured
 faces, constraints and people before one transaction; a concurrent correction retries the proposal.

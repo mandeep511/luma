@@ -94,14 +94,37 @@ class DebugIndexReceiver : BroadcastReceiver() {
                 PeopleMaintenanceScheduler.scheduleNow(context, force)
                 Log.i("LumaPeople", "durable maintenance requested force=$force")
             }
+            "app.luma.debug.LIGHT_REFRESH_PEOPLE" -> {
+                app.onboardingScope.launch(Dispatchers.IO) {
+                    try {
+                        val start = android.os.SystemClock.elapsedRealtime()
+                        val attached =
+                            (app.graph.peopleRepository
+                                    as app.luma.core.data.people.CatalogPeopleRepository)
+                                .lightRefreshNow()
+                        Log.i(
+                            "LumaPeople",
+                            "light refresh attached=$attached " +
+                                "ms=${android.os.SystemClock.elapsedRealtime() - start}",
+                        )
+                    } catch (error: Exception) {
+                        Log.e("LumaPeople", "light refresh failed", error)
+                    }
+                }
+            }
             "app.luma.debug.RECONCILE_PEOPLE" -> {
                 app.onboardingScope.launch(Dispatchers.IO) {
                     try {
+                        val start = android.os.SystemClock.elapsedRealtime()
                         val merged =
                             (app.graph.peopleRepository
                                     as app.luma.core.data.people.CatalogPeopleRepository)
                                 .reconcileDuplicatePeopleNow()
-                        Log.i("LumaPeople", "duplicate reconciliation merged=$merged")
+                        Log.i(
+                            "LumaPeople",
+                            "duplicate reconciliation merged=$merged " +
+                                "ms=${android.os.SystemClock.elapsedRealtime() - start}",
+                        )
                     } catch (error: Exception) {
                         Log.e("LumaPeople", "duplicate reconciliation failed", error)
                     }

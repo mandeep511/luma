@@ -181,12 +181,27 @@ object DuplicatePersonMerger {
             rows.mapValues { (_, group) ->
                 group.mapTo(HashSet()) { it.first.mediaId }.size
             }
+        // These two are per person, not per pair. Recomputing the large host's centroid and
+        // cross-photo cohesion for every small fragment took minutes on a 17k catalog (the
+        // duplicate pass after publication was 5m35s).
+        val centroids = HashMap<Long, FloatArray>()
+        val cohesions = HashMap<Long, Float>()
+        fun centroidOf(id: Long, group: List<Pair<FaceEntity, FaceEmbedding>>): FloatArray =
+            centroids.getOrPut(id) { centroidOfPairs(group) }
+        fun cohesionOf(id: Long, group: List<Pair<FaceEntity, FaceEmbedding>>): Float =
+            cohesions.getOrPut(id) { crossPhotoCohesion(group) }
+        fun dot(a: FloatArray, b: FloatArray): Float {
+            var sum = 0f
+            for (d in a.indices) sum += a[d] * b[d]
+            return sum
+        }
         val out = HashMap<Long, FragmentEvidence>()
         for (small in people) {
             val smallPhotos = photos[small.id] ?: continue
             if (smallPhotos > FRAGMENT_SMALL_PHOTOS) continue
             val smallRows = rows[small.id] ?: continue
             if (smallRows.isEmpty()) continue
+            val smallCentroid = centroidOf(small.id, smallRows)
             val scored = ArrayList<FragmentEvidence>()
             for (large in people) {
                 if (large.id == small.id) continue
@@ -198,14 +213,15 @@ object DuplicatePersonMerger {
                 if (largeRows.isEmpty()) continue
                 if (smallRows.first().second.dimension != largeRows.first().second.dimension)
                     continue
-                if (crossPhotoCohesion(largeRows) < FRAGMENT_MIN_TARGET_COHESION) continue
-                val smallProducers =
-                    smallRows.map { it.first.embeddingProducer }.toSet()
-                val largeProducers =
-                    largeRows.map { it.first.embeddingProducer }.toSet()
+                // The cheap identity check goes first; only a compatible fragment pays for the
+                // host's cohesion (now cached) and the exact photo evidence.
+                if (dot(smallCentroid, centroidOf(large.id, largeRows)) < FRAGMENT_CENTROID_MIN)
+                    continue
+                if (cohesionOf(large.id, largeRows) < FRAGMENT_MIN_TARGET_COHESION) continue
+                val smallProducers = smallRows.map { it.first.embeddingProducer }.toSet()
+                val largeProducers = largeRows.map { it.first.embeddingProducer }.toSet()
                 if (smallProducers.size != 1 || null in smallProducers) continue
                 if (smallProducers != largeProducers) continue
-                if (centroidCosine(smallRows, largeRows) < FRAGMENT_CENTROID_MIN) continue
                 val evidence = fragmentEvidence(large.id, smallRows, largeRows) ?: continue
                 scored += evidence
             }

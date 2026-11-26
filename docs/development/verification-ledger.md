@@ -166,6 +166,26 @@ re-adopted. The remaining measured after-state is pending: the app was killed du
 run while the phone was in use, so no second timing is claimed. People tests are **120, 0
 failures**.
 
+**Measured after the cache and incremental work.** Light refresh: **17.6 s** on its first scan (no
+max-face marker yet) and **1.66 s** with no new faces; duplicate reconciliation: **9.9 s** (was
+5m35s after the plan); full plan: **117 s** in one pass. The light path now records the newest face
+id and scans only newer ambiguous faces, so routine refreshes do not re-examine the 3,600-face
+Review pool. A full plan still covers everything.
+
+**Post-v25 full screen.** Person 599 holds 2,749 faces; **33** are below .35 to its centroid -
+profiles, blur, Holi/white-turban modes of the same man, the two owner-confirmed children, and a
+few one/two-photo edge faces below the three-photo extraction floor (a checkered-turban singleton,
+a yellow-shirt pair, a young striped-shirt face). All ten extracted groups have **zero** faces
+below .35. The 15 confirmed anchors in 599 were rendered: 13 are Mandeep's own modes and 2 are the
+children; f182494 failed to fetch in the sheet but was reviewed when moved.
+
+**1852 / 2022 correction.** The v25 refresh moved face 191063 (2023 WhatsApp) from 1852 to 2022.
+The album check shows it is the younger woman: 1852 is 3/3 (olive-top older woman) and 2022 is
+4/4; the protected three-photo cores did not reabsorb each other. This is a correction, not a
+split failure.
+
+People tests are **120, 0 failures**.
+
 ## 25 November 2026 - consolidated schema-12 main build
 
 The owner ended parallel work and asked for everything on `main`. The integrated tree builds and
@@ -1280,5 +1300,15 @@ Fix: `MlFrameFeedback` (`app/src/main/kotlin/app/luma/app/perf`) is added to `Te
 
 Fix (D43): the publish loop now reuses cached aggregates; only a ledger-writing path (enqueue, commit, skip/requeue, forget, fingerprint seed, DAG rebuild, `notifyWorkQueued`) marks them stale, with a 10 s safety refresh and an exact default for on-demand callers. The same invalidation removed the analogous 5 s probe of declared-but-absent nodes (`blockedOnMissingModel`), whose every call was another pending count over the work table; it now rechecks on a ledger change with a 30 s safety net. `PublishCountsCacheTest` 2/2 (a passive publish does not touch `coverage`/`unfingerprintedCount`; `notifyWorkQueued` forces the next one to). Full `:core:ml-scheduler` suite **177 tests / 0 failures**. `:app:assembleDebug` green; APK built 01:10 (the 01:06 install carries the primary cache, the 01:10 build adds the blocked-probe change and awaits a quiet phone).
 
-Post-fix device numbers are **pending**: the first window after install still included `:ml` start-up (5.5 s CPU / 10 s, 253 MB `rchar` / 10 s), and the steady-state re-measure was interrupted when the owner opened WhatsApp (the app process and `:ml` were gone, focus on `com.whatsapp`). The instrument is ready: per-thread `/proc/<pid>/stat` sums, `/proc/<pid>/io` `rchar` via `run-as`, and the same `dumpsys gfxinfo` scroll cycles. Re-run when the gallery is open and untouched for ~30 s.
+Post-fix device numbers, measured on the 01:12 install with the app process started by the debug `INDEX_STATE` receiver so the owner's foreground app was never disturbed:
+
+| `:ml` while idle, 30 s after start | Before | After |
+|---|---|---|
+| CPU (10 s window) | 4.2 s / 10 s (42% of a core) | **0.0 s** |
+| `rchar` (10 s window) | ~56 MB/s (20.9 GB in ~4 min) | **0.0 MB** |
+| Threads | 8 `DefaultDispatcher` workers busy | 25 total, 0 running, all sleeping |
+
+(One earlier post-install window showed 5.5 s / 253 MB because it included `:ml` start-up; the steady state above is 30 s after launch.) The scroll re-run is still pending: it needs the gallery in the foreground and the owner was actively using other apps (WhatsApp, then LinkedIn) during this session. The pre-fix scroll numbers stand at ~1% janky, P50 9-11 ms, P95 15-16 ms, and this change only removes background work, so the remaining signal is the owner's verdict.
+
+**27 November 2026 - the tap-target and accidental-touch contracts re-run on today's tree.** The dock half of the owner's brief (`the pill feels small, both in size and its tap area ... the tap animation stutters`) is already guarded, so it was re-run rather than reimplemented: `LumaDockContinuityTest` asserts every destination and the Search circle is **at least 56 x 56 dp** at font scale 1 and 2 and inside a 320 dp window, and that no target's bounds move during the pill switch (8 frames sampled); `IndicationCancellationTest` (1), `InteractionTest` (3), `LumaRootScaffoldTest` (3) and `RootPageGestureTest` (9) cover press-wash cancellation, selection, dock clearance and the root back/edge gesture. **20 tests, 0 failures** on the tree that includes today's ML and frame-feedback changes. Geometry tokens: dock height 60 dp, `minTarget` 60 dp, rail item 52 dp (`LumaSpacing.kt`), all above the 48 dp floor.
 

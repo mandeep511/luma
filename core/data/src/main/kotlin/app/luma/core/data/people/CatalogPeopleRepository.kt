@@ -165,17 +165,7 @@ class CatalogPeopleRepository(
                 ) {
                     regrouping.value = true
                     try {
-                        var attached = 0
-                        for (round in 1..2) {
-                            val added = attachStrongLocked()
-                            attached += added
-                            if (added == 0) break
-                        }
-                        db.withWriteTransaction {
-                            kv.putKv(KvEntity(countKey, currentFaces.toString()))
-                            dao.pruneUnreferencedClusters()
-                            dao.pruneEmptyUnnamedPersons()
-                        }
+                        val attached = lightRefreshLocked()
                         android.util.Log.i(
                             "LumaPeople",
                             "light refresh faces=$currentFaces growth=${currentFaces - passedAt} " +
@@ -393,6 +383,12 @@ class CatalogPeopleRepository(
                                 kv.putKv(KvEntity(generationKey, "complete"))
                                 kv.putKv(
                                     KvEntity(countKey, dao.regroupFaceCount().toString())
+                                )
+                                kv.putKv(
+                                    KvEntity(
+                                        "$generationKey.maxFace",
+                                        dao.maxFaceId().toString(),
+                                    )
                                 )
                             }
                             return@withLock true
@@ -1197,7 +1193,7 @@ class CatalogPeopleRepository(
      * The person-level pass, already inside the ingest lock. Every full generation ends with it so
      * a capped cluster plan cannot leave overwhelming evidence sitting in Review.
      */
-    private suspend fun attachStrongLocked(): Int {
+    private suspend fun attachStrongLocked(sinceFaceId: Long = 0L): Int {
         val faces = dao.regroupFaces()
         val constraints = dao.regroupConstraints()
         val personCluster =
@@ -1238,6 +1234,7 @@ class CatalogPeopleRepository(
                     anchorSupportPhotos = 2,
                     anchorMargin = .15f,
                 ),
+                sinceFaceId = sinceFaceId,
             )
         val before = faces.associateBy { it.id }
         val changed =
@@ -1261,6 +1258,42 @@ class CatalogPeopleRepository(
         }
         return changed.size
     }
+
+    /**
+     * Attach-only maintenance for small growth. Assumes the ingest lock. Advances the face-count
+     * marker so a routine refresh is seconds instead of a full clean rebuild.
+     */
+    private suspend fun lightRefreshLocked(): Int {
+        val generationKey = PeopleRebuildPolicy.GENERATION
+        val maxKey = "$generationKey.maxFace"
+        val since = kv.kv(maxKey)?.toLongOrNull() ?: 0L
+        // Capture the boundary before scanning: a face that arrives during the pass is processed
+        // by the next light refresh instead of being marked scanned without being seen.
+        val maxBefore = dao.maxFaceId()
+        var attached = 0
+        for (round in 1..2) {
+            val added = attachStrongLocked(since)
+            attached += added
+            if (added == 0) break
+        }
+        val current = dao.regroupFaceCount()
+        db.withWriteTransaction {
+            kv.putKv(KvEntity("$generationKey.faces", current.toString()))
+            kv.putKv(KvEntity(maxKey, maxBefore.toString()))
+            dao.pruneUnreferencedClusters()
+            dao.pruneEmptyUnnamedPersons()
+        }
+        return attached
+    }
+
+    /** Debug/qualification entry point for the routine light refresh. */
+    suspend fun lightRefreshNow(): Int =
+        withContext(io) {
+            ingestMutex.withLock {
+                if (!granted()) return@withLock 0
+                lightRefreshLocked()
+            }
+        }
 
     private var lastDuplicateReconcile = 0L
 

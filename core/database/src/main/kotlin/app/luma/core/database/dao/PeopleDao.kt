@@ -470,6 +470,10 @@ interface PeopleDao {
     )
     suspend fun regroupComparableCount(): Long
 
+    /** Newest face id: the incremental light refresh scans only ids above the last marker. */
+    @Query("SELECT COALESCE(MAX(id), 0) FROM faces")
+    suspend fun maxFaceId(): Long
+
     // ---- nearby photos (People "Nearby photos", opt-in) ----
 
     /**

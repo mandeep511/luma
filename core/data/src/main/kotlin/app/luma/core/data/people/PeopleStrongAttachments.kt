@@ -124,6 +124,7 @@ internal object PeopleStrongAttachments {
         constraints: List<FaceConstraintEntity>,
         config: Config = Config(),
         checkpoint: () -> Unit = {},
+        sinceFaceId: Long = 0L,
     ): Result {
         val must =
             constraints
@@ -196,6 +197,7 @@ internal object PeopleStrongAttachments {
                 .filter {
                     it.ambiguous &&
                         it.assignment == 0 &&
+                        it.id > sinceFaceId &&
                         it.sizePx >= config.minFacePx &&
                         it.embedding != null &&
                         it.embeddingProducer != null
