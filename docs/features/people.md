@@ -146,9 +146,13 @@ all of the following hold:
 
 Measured on 599's 2,886-face cluster, the rule extracts the cap series at .249 and the suit series
 at .372 while keeping Mandeep's red-beanie trip at .468 and his other modes. It runs after every
-merge pass so the extracted series cannot be folded straight back in; the extracted faces become a
-new automatic cluster and can be named or merged by the usual later passes. Generation
-`people.regroup.batch.v21`.
+merge pass so the extracted series cannot be folded straight back in.
+
+The post-publication duplicate pass must not undo the split either. Its asymmetric fragment rule
+(small <=15 photos into a host >=30) is photo-evidence based and would otherwise adopt the freshly
+extracted cap/suit groups. Fragment adoption now also requires the small fragment's **centroid**
+cosine to the large host to be at least `.38`: the true red-beanie mode (.468) still adopts, the
+foreign .249/.372 series stay out. Generation `people.regroup.batch.v22`.
 
 ### Printed matter and artworkThe detector finds faces on drawings and printed material: cartoons, ad banners, posters, ID cards,
 invitation cards and memorial portraits. Two such faces can form a two-photo Review cluster with no

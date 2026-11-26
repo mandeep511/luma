@@ -39,6 +39,15 @@ object DuplicatePersonMerger {
     private const val FRAGMENT_SMALL_PHOTOS = 15
 
     private const val FRAGMENT_LARGE_PHOTOS = 30
+
+    /**
+     * A fragment's photo evidence is deliberately asymmetric, but it still has to look like the
+     * same person overall. Measured on 599's over-merged cluster (26 November): the true
+     * red-beanie mode sits at .468 from the host centroid, while the absorbed cap and suit
+     * identities sit at .249 and .372. Below this floor the "fragment" is a different identity and
+     * must stay split (the outlier pass just extracted it).
+     */
+    private const val FRAGMENT_CENTROID_MIN = 0.38f
     private const val FRAGMENT_EDGE = 0.50f
     private const val FRAGMENT_NEAREST = 0.55f
     private const val FRAGMENT_SMALL_SUPPORT = 2
@@ -196,6 +205,7 @@ object DuplicatePersonMerger {
                     largeRows.map { it.first.embeddingProducer }.toSet()
                 if (smallProducers.size != 1 || null in smallProducers) continue
                 if (smallProducers != largeProducers) continue
+                if (centroidCosine(smallRows, largeRows) < FRAGMENT_CENTROID_MIN) continue
                 val evidence = fragmentEvidence(large.id, smallRows, largeRows) ?: continue
                 scored += evidence
             }
@@ -208,6 +218,30 @@ object DuplicatePersonMerger {
             if (best.score - second < FRAGMENT_MARGIN) continue
             out[small.id] = best
         }
+        return out
+    }
+
+    private fun centroidCosine(
+        small: List<Pair<FaceEntity, FaceEmbedding>>,
+        large: List<Pair<FaceEntity, FaceEmbedding>>,
+    ): Float {
+        val a = centroidOfPairs(small)
+        val b = centroidOfPairs(large)
+        var dot = 0f
+        for (d in a.indices) dot += a[d] * b[d]
+        return dot
+    }
+
+    private fun centroidOfPairs(rows: List<Pair<FaceEntity, FaceEmbedding>>): FloatArray {
+        val dimension = rows.first().second.dimension
+        val out = FloatArray(dimension)
+        for ((_, embedding) in rows) {
+            for (d in 0 until dimension) out[d] += embedding.component(d)
+        }
+        var norm = 0f
+        for (value in out) norm += value * value
+        norm = kotlin.math.sqrt(norm)
+        if (norm > 0f) for (d in 0 until dimension) out[d] /= norm
         return out
     }
 

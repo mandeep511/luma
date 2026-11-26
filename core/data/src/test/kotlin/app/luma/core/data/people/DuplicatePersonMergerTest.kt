@@ -145,6 +145,25 @@ class DuplicatePersonMergerTest {
     }
 
     @Test
+    fun aFarFragmentCentroidVetoesAdoption() {
+        // 599's absorbed cap/suit identities: a few photos match the host, but the fragment's
+        // centroid is far away. The photo evidence alone would adopt it; the centroid floor keeps
+        // the outlier split intact.
+        val large = (1..30).map { face(it.toLong(), 1, 1f, 0f) }
+        val small =
+            (0 until 15).map { index ->
+                val id = 100L + index
+                if (index < 3) face(id, 2, 1f, 0f)
+                else face(id, 2, -0.2f, 0.98f)
+            }
+        assertTrue(
+            "a foreign fragment must stay split",
+            DuplicatePersonMerger.plan(listOf(person(1), person(2)), large + small, emptyList())
+                .isEmpty(),
+        )
+    }
+
+    @Test
     fun twoSmallLookalikesNeverAdoptEachOther() {
         // Both groups are the same size and only moderately similar: this is where siblings and
         // lookalikes live. The fragment path is asymmetric and must not fire.
