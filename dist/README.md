@@ -1,16 +1,36 @@
 # Current installed Gallery artifact
 
-Pixel 9 runs the v20-source build in the normal Gallery debug package. SHA-256
-`866d0de72c088b2c0b7a7ba132c09f024e04ff8191f2f0034410761fcc189618`, 216,480,786 bytes, installed
-26 November 2026 at 22:05:54 IST and hash-verified. It keeps the owner's launcher artwork, schema
+Pixel 9 runs the durable-maintenance build in the normal Gallery debug package. SHA-256
+`e6d48d9d913e4fc044bf516d4cf085a9a34f03d1dcae50e1ee9a2edf2c820e52`, 216,480,786 bytes, installed
+26 November 2026 at 22:30:43 IST and hash-verified. It keeps the owner's launcher artwork, schema
 12, the Explore Spaces sheet, and the generation-level People changes below.
 
-Its catalog is **17,290 faces** with the v19 marker complete but the person-level pass missing:
-the 18:38 device kill landed between publication and the pass, and the marker had already been
-written. The source now writes the marker and count **after** the pass (generation v20), so that
-window can no longer record a half-finished generation as done. v20 is unit-tested (People 114,
-0 failures) and built, but its device run needs Gallery in the foreground for the full plan and
-pass; the owner was using other apps at install time.
+The v20 generation completed **under the foreground worker while Instagram was in the foreground**:
+the plan published on 17,326 faces, the person-level pass attached **368**, the marker was written
+last, and the notification/service cleared on their own. The catalog is now:
+
+| Measure | Result |
+|---|---|
+| People | 398 total / 395 visible |
+| Faces | 17,326 |
+| Ambiguous | 3,503 (2,260 current-vector) |
+| Not-a-face | 65 |
+| Empty unnamed | 0 |
+| Anchored cluster ids | 0 |
+| Orphan clusters | 0 |
+| Unowned two-photo clusters | 166 (9 printed clusters removed) |
+| 1852 / 2022 | 4 / 4 and 3 / 3, cannot-link both ways |
+
+`PeopleMaintenanceWorker` is a long-running foreground worker (six-hour periodic revisit plus one
+attempt per process start) with a silent "Refreshing people" notification only when work is due.
+The marker is written after the person-level pass, so an interrupted generation is retried.
+
+The 175-pair visual pass at 17,326 faces removed 35 printed/drawn faces on 13 media (cartoons, ad
+banner, merit poster, Aadhaar IDs, invitation cards, memorial portraits, unowned banner heads),
+dropping the pair count to 166. Printed faces that carry a real attendee's person id were kept —
+their identity link is correct. The 28 remaining `>= .68` candidates were opened as a contact
+sheet; every one is a second face on a group photo that already contains the person, or
+single-support evidence below the reviewed .85 anchor.
 
 The earlier v18 audit remains below as provenance. It grew the catalog from 12,346 to 17,141 faces,
 raised the capacity to 20,000 and generation v18, and its marker is complete on **17,141** faces:

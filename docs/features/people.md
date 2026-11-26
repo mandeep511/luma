@@ -122,10 +122,25 @@ photo, and the stronger same-photo corroboration. It has its own 4M budget, free
 respects must/cannot-link, and permits one face per (photo, host). On the live 11,290-face catalog
 the main plan capped while this pass attached **99** faces with `strongCapped=false`.
 
+The pass now belongs to the generation itself (v17+), gained an opt-in `.85` anchor band for
+whole-identity evidence and three converging rounds, and v20 writes the generation marker only
+after it finishes. The device run on 17,326 faces attached **368** in the pass.
+
+### Printed matter and artwork
+
+The detector finds faces on drawings and printed material: cartoons, ad banners, posters, ID cards,
+invitation cards and memorial portraits. Two such faces can form a two-photo Review cluster with no
+person behind it. The visual pass clears a printed face with Not-a-face when it has no identity link
+to the catalog — 35 faces on 13 media in the 26 November audit. A printed face that is the same
+identity as a real attendee already in the catalog (the political banner carrying `p1872`, `p1869`,
+`p1814`, …) is **kept**: the face and the person are the same, and clearing it would delete genuine
+evidence. When a mixed cluster loses its printed half, the real face stays and the pair falls back
+to a singleton. The 175-pair audit at 17,326 faces removed 9 printed clusters, dropped the pair
+count to 166, and left no unexplained pair.
+
 A manual Split is symmetric: moved faces get CANNOT_LINK to the old person, and faces that stayed
 get CANNOT_LINK to the new person. Without the second direction, v15 reabsorbed the older woman from
-the 1852/2022 split into 2022. The fix plus a debug `MOVE_FACE` action is in source and the pending
-worktree APK; the device correction is the remaining step.
+the 1852/2022 split into 2022. The fix is shipped; 1852 is 4/4 and 2022 is 3/3 on device.
 
 ## Nearby photos (off by default)
 

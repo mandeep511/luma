@@ -79,6 +79,35 @@ revisit (battery not low); the due gate stands down without posting anything. De
   WorkManager's `SystemForegroundService`: `isForeground=true types=0x1`, channel `people_refresh`,
   title "Refreshing people", text "Grouping faces. You can keep using your phone.", flags
   `ONGOING_EVENT|FOREGROUND_SERVICE|SILENT`.
+- That run finished while Instagram was the top activity: plan published on 17,326 faces, the
+  person-level pass attached **368**, `durable maintenance completed changed=true`, the marker
+  moved to **17,326** (after the pass), the notification and service cleared, and the periodic row
+  stayed ENQUEUED.
+
+**The 175-pair visual pass (same session).** All 22 pair sheets were opened. 160 pairs are real
+people; the remaining 9 clusters were printed matter and were cleared with Not-a-face, **35 faces**
+in total:
+
+- cartoon family illustration (media 16053/16055, 8 faces);
+- SS Mobile Diwali ad banner models (media 13, 2);
+- college merit-list poster (media 13061, 6);
+- Aadhaar ID cards (media 11270/16416, 2);
+- birthday-invitation-card performers (media 14719/15794, 7);
+- memorial/framed printed portraits of two different men (media 10893/14123, 2);
+- political-banner unowned printed heads (media 7763/7764, 7);
+- one hexagon ID portrait (media 13239, 1).
+
+Printed faces that correspond to a real attendee already in the catalog (the banner grid carrying
+p1872/p1869/p1814/...) were deliberately **kept**: the face and the person are the same identity,
+and clearing them would delete genuine evidence. Pair count fell **175 -> 166**; six clusters were
+cleared entirely and three mixed clusters kept only their real face. No new cluster appeared.
+
+Final audit: **398 people / 395 visible, 17,326 faces, 3,503 ambiguous (2,260 current-vector),
+65 Not-a-face, 0 empty unnamed, 0 anchored, 0 orphan, 166 unowned pairs**, 1852 **4/4**, 2022
+**3/3**, marker v20 complete on 17,326. The 28 remaining `>= .68` candidates were opened as a
+contact sheet: every one is either a second face on a group photo that already contains the person
+(the same-photo guard) or single-support evidence below the reviewed .85 anchor. No wrong identity
+appeared.
 
 People tests are **115, 0 failures**, including the new due-gate test.
 
