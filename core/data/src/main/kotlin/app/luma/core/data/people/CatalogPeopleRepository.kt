@@ -116,11 +116,31 @@ class CatalogPeopleRepository(
             .distinctUntilChanged()
 
     /**
+     * Cheap gate for durable scheduling: true only when the same policy would let a rebuild do
+     * real work. A background worker must not promote a foreground notification for a no-op.
+     */
+    suspend fun maintenanceDue(): Boolean =
+        withContext(io) {
+            if (!granted()) return@withContext false
+            val currentFaces = dao.regroupFaceCount()
+            if (currentFaces == 0L) return@withContext false
+            val comparable = dao.regroupComparableCount()
+            if (comparable == 0L) return@withContext false
+            val generationKey = PeopleRebuildPolicy.GENERATION
+            PeopleRebuildPolicy.shouldRun(
+                completed = kv.kv(generationKey) == "complete",
+                previousCount = kv.kv("$generationKey.faces")?.toLongOrNull() ?: 0L,
+                currentCount = currentFaces,
+                comparableCount = comparable,
+            )
+        }
+
+    /**
      * One clean grouping generation from stored vectors. Old automatic identities never seed it.
      * Publication is atomic, and a concurrent correction or media change retries the snapshot. An
      * interrupted computation leaves the old generation for the next maintenance request.
      */
-    suspend fun rebuildAutomaticGroups(): Boolean =
+    suspend fun rebuildAutomaticGroups(force: Boolean = false): Boolean =
         withContext(io) {
             ingestMutex.withLock {
                 val generationKey = PeopleRebuildPolicy.GENERATION
@@ -129,12 +149,13 @@ class CatalogPeopleRepository(
                 val passedAt = kv.kv(countKey)?.toLongOrNull() ?: 0L
                 val currentFaces = dao.regroupFaceCount()
                 val due =
-                    PeopleRebuildPolicy.shouldRun(
-                        completed = kv.kv(generationKey) == "complete",
-                        previousCount = passedAt,
-                        currentCount = currentFaces,
-                        comparableCount = dao.regroupComparableCount(),
-                    )
+                    force ||
+                        PeopleRebuildPolicy.shouldRun(
+                            completed = kv.kv(generationKey) == "complete",
+                            previousCount = passedAt,
+                            currentCount = currentFaces,
+                            comparableCount = dao.regroupComparableCount(),
+                        )
                 if (!due) return@withLock false
                 regrouping.value = true
                 try {

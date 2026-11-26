@@ -18,10 +18,12 @@ Current measured scope: [22 November investigation](../development/people-vector
 
 ## Feedback and keyboard
 
-Corrections and indexing outcomes use the design system's stacked feedback host. Up to three cards
-are readable at once, each with its own window and its own Undo or close action; a visible Dismiss
-and a horizontal swipe end a single card. A fourth message retires the oldest (the same rule Sonner
-uses), so a burst of actions can never grow an unseen queue or a wall of cards. Control outcomes are
+Corrections and indexing outcomes use the design system's feedback deck. The newest message is one
+readable card; up to two older messages recede behind it as small scaled slivers, so the whole deck
+keeps roughly one card's footprint instead of growing a column. A small "N more" handle fans the
+deck only when asked and folds it back after six seconds. Only the front card runs its window;
+hidden and fanned cards pause, so nothing expires unseen or mid-read. Every card keeps its own Undo,
+visible Dismiss and horizontal swipe, and a fourth message retires the oldest. Control outcomes are
 in-app cards, not system toasts, so they can be dismissed and read together.
 
 Sheets own the IME inset as well as the navigation inset: a name field rides above the keyboard
@@ -156,14 +158,20 @@ photos with current image vectors, and no library-wide precision claim is made.
 
 ## Scheduling, publication and lifecycle
 
-A unique WorkManager startup fallback in app/people owns durable catalog maintenance across Activity
-backgrounding/process restart. It calls the same mutex-serialized repository, checks loaded consent,
-and retries bounded failures without inference, foreground notification or native Pause changes.
+A unique WorkManager path in app/people owns durable catalog maintenance across Activity
+backgrounding/process restart and long idle periods: one attempt per process start plus a six-hour
+periodic revisit (battery not low). Both are long-running foreground workers, so the pass is not
+cancelled at WorkManager's ten-minute limit and the cached-process freezer cannot stall it. A
+low-importance, silent "Refreshing people" notification is posted only when the same policy gate
+says real work is due, and removed on completion. It calls the same mutex-serialized repository,
+checks loaded consent, and retries bounded failures without inference or native Pause changes.
 An application-scoped conflated consumer in MlResultsBridge requests maintenance at startup,
 consent/count changes and face deliveries. Fifty new observations coalesce growth work; decreases
-are eligible for repair. The current exact proposal bound is12k comparable vectors; refinement has
-an8M-comparison limit and O(3n) neighbour storage. A capped/ambiguous result stays reviewable.
-No dense library matrix, original decode, native model load or GPU/NPU lease is used.
+are eligible for repair. The current exact proposal bound is 20k comparable vectors; refinement has
+an 8M-comparison limit and O(3n) neighbour storage. The generation marker and face count are
+written after the person-level pass, so an interrupted run is retried instead of being adopted as
+complete. A capped/ambiguous result stays reviewable. No dense library matrix, original decode,
+native model load or GPU/NPU lease is used.
 
 CPU work runs on Default, I/O off main, with cancellation checks. Publication compares the captured
 faces, constraints and people before one transaction; a concurrent correction retries the proposal.
@@ -270,5 +278,42 @@ contextual bar and the first tap all work before anything is selected. The bar a
 are the same `LumaTopAppBar` with the photo-count subtitle, so opening selection does not move the
 grid.
 
-Every selected photo carries `LumaTileExpandButton` (48dp target, 36dp in dense grids), which opens
-the viewer without leaving selection.
+**Normal photo actions (26 November 2026).** A selection on a person page is not a reduced
+vocabulary. `PhotoActionSession` (shared with All and Search) and the same
+`photo_action_*` copy drive **Share** (with the location receipt), **Move to Locked** (through the
+host's first-use explainer), **Trash** (confirm, then Undo) and **Select all** here. The
+person-specific actions stay beside them: **Split off**, **Not {name}** and, one tap away in the
+selection bar's More sheet, **Move to…**. A nearby-only selection truthfully shows only the normal
+actions. A finished write reloads the visible person pages, so a trashed or Locked photo leaves the
+grid instead of waiting for a reopen.
+
+Every photo in the grid — selected or not — carries `LumaTileExpandButton` (48dp target, 36dp in
+dense grids) while selection is active, which opens the viewer without leaving the selection. On an
+unselected photo the disc is subdued so the ring and check still lead; the open path is available
+everywhere without becoming a second row of chrome over the photos.
+
+**Viewer hand-off (25 November 2026).** `PersonDetail`'s photo grid registers a
+`LazyPhotoGridTarget` with the `LocalPhotoGridTarget` holder for its navigation entry (the People
+root and a standalone `PersonRoute` each provide one). Opening a person's photo now flies from the
+tile to fit and back; the target accounts for the non-photo header rows, so a settle follows the
+same media id through suggestions and the `Who is this?` banner.
+
+**The writer is a shared, short-lived resource (26 November 2026).** The catalog has exactly one
+writer connection, and Room's own invalidation refresh needs it too. Two holds were removed from
+`CatalogPeopleRepository`:
+
+- A delivery's write transaction (`ingestLocked`) used to end with
+  `reconcileDuplicatePeople(now)`, a catalog-wide scan of every person, constraint, face and
+  visible face. On a 21,905-photo library that held the single writer past Room's 10 s acquire
+  timeout; Room's invalidation-refresh coroutine then threw
+  `SQLException: Timed out attempting to acquire a writer connection` and took the process down
+  (three tombstones on 25 November: 21:52, 22:13, 23:51). The scan is throttled to 30 s and already
+  runs after the rebuild transaction commits, so it now runs right after the delivery commits, still
+  under the ingest mutex.
+- The regroup snapshot (`regroupFaces` + `regroupConstraints` + `regroupPersons`) reads three
+  tables in `withReadTransaction` rather than `withWriteTransaction`: the snapshot must agree, but
+  nothing writes, and taking the writer stalled every concurrent delivery and the invalidation
+  refresh behind the planner.
+
+The rule: a write transaction contains only this delivery's rows; catalog-wide scans and snapshots
+are separate, read-only or post-commit.

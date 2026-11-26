@@ -62,6 +62,26 @@ returned unchanged from setup. The add sheet is now a **Spaces** sheet with one 
 Explore tests **5, 0 failures**, including removal keeps the kind addable. Installed in the 22:05:54
 build above.
 
+**22:30 - durable People maintenance.** The v20 generation completed with the marker written after
+the person-level pass: **17,290 faces**, the pass attached **219**, ambiguous fell **3,727 -> 3,508**
+(2,265 current-vector), **397 people / 394 visible**, 30 Not-a-face, 0 empty unnamed, 0 orphan,
+175 unowned two-photo pairs, 1852 **4/4** and 2022 **3/3**. Two independent DB copies then passed
+`pragma integrity_check` (the first copy raced a WAL checkpoint and was discarded).
+
+`PeopleMaintenanceWorker` is now a long-running **foreground** worker: `setForeground` runs before
+the plan, so WorkManager's ten-minute limit and the cached-process freezer no longer cancel the
+second half of a generation. It is scheduled once per process start plus a **six-hour periodic**
+revisit (battery not low); the due gate stands down without posting anything. Device evidence:
+
+- WorkManager rows: periodic `interval_duration=21,600,000` **ENQUEUED**; one-time **SUCCEEDED**.
+- A no-work run logged `durable maintenance skipped: nothing due` and posted no notification.
+- A forced qualification run (`RUN_PEOPLE_MAINTENANCE --ez force true`, debug builds only) promoted
+  WorkManager's `SystemForegroundService`: `isForeground=true types=0x1`, channel `people_refresh`,
+  title "Refreshing people", text "Grouping faces. You can keep using your phone.", flags
+  `ONGOING_EVENT|FOREGROUND_SERVICE|SILENT`.
+
+People tests are **115, 0 failures**, including the new due-gate test.
+
 ## 25 November 2026 - consolidated schema-12 main build
 
 The owner ended parallel work and asked for everything on `main`. The integrated tree builds and

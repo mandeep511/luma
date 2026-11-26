@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import app.luma.app.people.PeopleMaintenanceScheduler
 import app.luma.core.data.ml.Embedding
 import app.luma.core.data.search.FlatVectorIndex
 import app.luma.core.data.search.SearchAttributes
@@ -87,6 +88,11 @@ class DebugIndexReceiver : BroadcastReceiver() {
                         Log.e("LumaPeople", "clean regroup failed", error)
                     }
                 }
+            }
+            "app.luma.debug.RUN_PEOPLE_MAINTENANCE" -> {
+                val force = intent.getBooleanExtra("force", false)
+                PeopleMaintenanceScheduler.scheduleNow(context, force)
+                Log.i("LumaPeople", "durable maintenance requested force=$force")
             }
             "app.luma.debug.RECONCILE_PEOPLE" -> {
                 app.onboardingScope.launch(Dispatchers.IO) {

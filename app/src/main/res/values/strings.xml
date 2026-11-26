@@ -3,4 +3,9 @@
     <string name="app_name" translatable="false">Gallery</string>
     <string name="widget_memories_label">Memory</string>
     <string name="widget_memories_description">One memory from today, on your home screen.</string>
+    <string name="people_refresh_channel">People refresh</string>
+    <string name="people_refresh_channel_description">Grouping faces while Gallery is in the background</string>
+    <string name="people_refresh_title">Refreshing people</string>
+    <string name="people_refresh_text">Grouping faces. You can keep using your phone.</string>
+    <string name="people_refresh_public">Gallery is working in the background</string>
 </resources>
