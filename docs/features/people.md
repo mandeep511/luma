@@ -228,7 +228,14 @@ ignores the max-face marker): **115 faces attached in 39.4 s**, ambiguous 3,623 
 one of the 115 has a cross-photo link >= `.683` (median .834), centroid >= `.461`, and **none shares
 a photo with another face of its new person**. Distribution: 599 +89, 1709 +14, 620 +4, 602 +3,
 1783 +3. Person 599 grew to 2,834 faces and still has **29** below .35, so the new members are
-legitimate modes, not a new tail.
+legitimate modes, not a new tail. A second identical pass attached **0** (converged), and the
+duplicate reconciliation after the attach merged **0**.
+
+Visual check of the ten weakest attachments (lowest centroid, .461-.52): each is a side profile,
+sunset, beanie or turban mode of its person - 599's bearded man or 1709's portrait series - not a
+different identity. Timing note: those two verification runs were executed with the screen off and
+took 47.7 s and 52.5 s; the foreground numbers (5.5 s reconciliation, 39.4 s attach) are the
+comparable ones, since a screen-off app is CPU-limited.
 
 A manual Split is symmetric: moved faces get CANNOT_LINK to the old person, and faces that stayed
 get CANNOT_LINK to the new person. Without the second direction, v15 reabsorbed the older woman from
