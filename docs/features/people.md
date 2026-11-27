@@ -208,6 +208,41 @@ Only 2384/2507 cleared the `.66` nearest gate; 1852/2022 (`.683`) are the owner'
 carry two-way CANNOT_LINKs; the next candidates were `.675`, `.653`, `.634` and `.627` and stay
 separate. The audit is a probe: the merge gate, not the audit, decides.
 
+All remaining pairs were then inspected visually. None is mergeable: the children pairs (1771/1924,
+1921/1771, 1921/1924) are different children or ages; 1785/2340 and 1930/1785 are different women;
+1926 is eight shots of one printed Aadhaar card (cohesion .987), not a second person; and
+1819/2333 - the closest visual lookalike - is only `.588` with **one** supporting photo, and neither
+half has a better home anywhere (best outside .418/.462 with zero support). Lowering the merge gate
+to reach them would also merge the children and the Holi lookalikes.
+
+### Rejected: automatic split of a small two-block person
+
+Five small persons really do contain two people (1748 red-shirt vs blue-shirt men, 2119 young woman
++ older woman, 2333 orange-polo vs light-blue men, 1877 jacket vs blue-shirt men, 2343 probably).
+Three others with the same geometry are legitimate: 1718 is one child photographed from baby to
+toddler, 2292 is one woman under face paint, 2345 is one woman in two outfits. The statistics do not
+separate them:
+
+```text
+true mixes   cross-mean .264 (2119), .305 (1748), .355 (2333) [1877 .421, 2343 .312]
+legitimate   cross-mean .286 (1718), .321 (2345), .346 (2292)
+```
+
+The true 2333 sits *above* the false 2292, so no threshold works; block cohesion and photo counts
+overlap as well. A split rule with `cross <= .33` would have split 2345, 1718 and 2343 while missing
+2333 - three wrong groups to fix one. **The rule is rejected.** These five stay as they are and are
+candidates for the reviewed Split; the data here does not contain the signal that would make the
+choice automatic.
+
+### Same-photo low-similarity pairs are generated grids
+
+Auditing every person for two low-cosine faces in one photo found 268 pairs across 16 people, but
+the top of the list is explained: 67 media named `file_*.png` in `Pictures/` are AI-generated
+multi-panel grids (one 16-panel image is ten detections of the same generated woman, owned by 620;
+other generated images carry 600/602/1709 faces and were split correctly by person). A grid puts the
+same person in many panels, so the pairs are expected and correct. No wrong group came from this
+signal.
+
 ### Review faces that satisfied the attach rules: the centroid prefilter
 
 An offline replay of the person pass on the 27 November snapshot (2,380 ambiguous faces) found
