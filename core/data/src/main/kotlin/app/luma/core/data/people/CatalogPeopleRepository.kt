@@ -387,6 +387,14 @@ class CatalogPeopleRepository(
                         "LumaPeople",
                         "isolated review detached=$detached",
                     )
+                // A person cannot be two faces in one frame: a real group photo at .146-.30 is a
+                // different identity, while a generated grid repeats one character at >= .31.
+                val photoDetached = detachPhotoExclusiveLocked()
+                if (photoDetached > 0)
+                    android.util.Log.i(
+                        "LumaPeople",
+                        "photo-exclusive detached=$photoDetached",
+                    )
                 // The person pass is the last writer, and it attaches faces in bulk. A pair that
                 // was invisible to the post-publication comparison (counts not yet refreshed, or
                 // grown by this pass) would otherwise stay duplicated until the next generation.
@@ -1355,6 +1363,17 @@ class CatalogPeopleRepository(
     internal fun isolatedOutlier(centroidMean: Float, bestLink: Float): Boolean =
         centroidMean <= ISOLATED_CENTROID_MAX && bestLink < ISOLATED_BEST_MAX
 
+    /**
+     * Same-photo exclusivity. Variables that would be lost by loosening this: a generated
+     * multi-panel grid repeats one character at >= .31 (one 16-panel image owns ten faces of the
+     * same woman), while real group photos put different identities at .146-.30 in one frame.
+     */
+    internal fun photoExclusiveConflict(cosine: Float): Boolean = cosine < PHOTO_EXCLUSIVE_COS
+
+    /** The pair must be a different identity AND the weaker side must be a clear straggler. */
+    internal fun photoExclusiveVictim(cosine: Float, victimCenter: Float): Boolean =
+        photoExclusiveConflict(cosine) && victimCenter <= PHOTO_EXCLUSIVE_VICTIM_MAX
+
     private suspend fun detachIsolatedReviewLocked(): Int {
         val faces = dao.regroupFaces()
         val constraints = dao.regroupConstraints()
@@ -1442,6 +1461,148 @@ class CatalogPeopleRepository(
                             )
                     }
                 }
+        }
+        if (detached.isEmpty()) return 0
+        val rows =
+            detached.map { (face, _, _) ->
+                face.copy(
+                    personId = null,
+                    clusterId = null,
+                    assignment = FaceAssignment.None.ordinal,
+                    ambiguous = true,
+                )
+            }
+        val touchedPeople = detached.map { it.second }.toMutableSet()
+        val touchedClusters = detached.map { it.third }.toSet()
+        db.withWriteTransaction {
+            dao.upsertFaces(rows)
+            if (added.isNotEmpty()) dao.insertConstraints(added)
+            refreshClusters(touchedClusters, touchedPeople, now)
+            for (chunk in touchedPeople.chunked(256)) dao.refreshPersons(chunk, now)
+            dao.pruneUnreferencedClusters()
+            dao.pruneEmptyUnnamedPersons()
+        }
+        return rows.size
+    }
+
+    /**
+     * One person cannot be two faces in one frame. A real group photo holds a different identity
+     * at a cosine far below one person's own modes (.146-.30 measured on 27 November), while a
+     * generated multi-panel grid - the same character repeated in one PNG - measures .31 or more,
+     * and a reflection or printed portrait of the same person stays above .5. When a person holds
+     * such a pair, the weaker face (lower cosine to the host centroid) returns to Review with a
+     * CANNOT_LINK. The host-on-the-same-photo rule then prevents the plan from putting it back.
+     *
+     * Measured contamination this targets: 602 owns two different women in the same wedding
+     * photos (one appears in 8 photos, another in 7), and 1709/1783/1825/599 hold one or two
+     * stragglers each.
+     */
+    private suspend fun detachPhotoExclusiveLocked(): Int {
+        val faces = dao.regroupFaces()
+        val constraints = dao.regroupConstraints()
+        val must =
+            constraints
+                .filter { it.kind == FaceConstraintEntity.MUST_LINK }
+                .mapTo(HashSet()) { it.faceId }
+        val existingCannot =
+            constraints
+                .filter { it.kind == FaceConstraintEntity.CANNOT_LINK }
+                .mapTo(HashSet()) { it.faceId to it.personId }
+        val now = clock.now()
+        val detached = ArrayList<Triple<FaceEntity, Long, Long>>()
+        val added = ArrayList<FaceConstraintEntity>()
+        val hosts =
+            faces
+                .filter {
+                    it.personId != null &&
+                        it.clusterId != null &&
+                        !it.ambiguous &&
+                        it.assignment in 1..3 &&
+                        it.sizePx >= 40 &&
+                        it.embedding != null
+                }
+                .groupBy { it.personId!! }
+        for ((personId, members) in hosts) {
+            if (members.size < PHOTO_EXCLUSIVE_MIN_FACES) continue
+            val vectors = HashMap<Long, FloatArray>(members.size * 2)
+            for (member in members) {
+                val embedding = member.embedding?.let(FaceEmbedding::ofInt8) ?: continue
+                val vector = FloatArray(embedding.dimension) { embedding.component(it) }
+                var norm = 0.0
+                for (value in vector) norm += value.toDouble() * value
+                if (norm <= 0.0) continue
+                val inverse = (1.0 / kotlin.math.sqrt(norm)).toFloat()
+                for (d in vector.indices) vector[d] *= inverse
+                vectors[member.id] = vector
+            }
+            if (vectors.isEmpty()) continue
+            val centroid = FloatArray(vectors.values.first().size)
+            for (vector in vectors.values) {
+                for (d in vector.indices) centroid[d] += vector[d]
+            }
+            var norm = 0.0
+            for (value in centroid) norm += value.toDouble() * value
+            if (norm <= 0.0) continue
+            val inverse = (1.0 / kotlin.math.sqrt(norm)).toFloat()
+            for (d in centroid.indices) centroid[d] *= inverse
+            val center = HashMap<Long, Float>(members.size)
+            for (member in members) {
+                val vector = vectors[member.id] ?: continue
+                var score = 0f
+                for (d in vector.indices) score += vector[d] * centroid[d]
+                center[member.id] = score
+            }
+            var personDetached = 0
+            for ((_, group) in members.groupBy { it.mediaId }) {
+                if (group.size < 2) continue
+                val alive = group.toMutableList()
+                while (alive.size > 1 && personDetached < PHOTO_EXCLUSIVE_MAX_PER_PERSON) {
+                    var pair: Pair<FaceEntity, FaceEntity>? = null
+                    var minimum = PHOTO_EXCLUSIVE_COS
+                    for (i in alive.indices) {
+                        for (j in i + 1 until alive.size) {
+                            val a = alive[i]
+                            val b = alive[j]
+                            val va = vectors[a.id] ?: continue
+                            val vb = vectors[b.id] ?: continue
+                            var score = 0f
+                            for (d in va.indices) score += va[d] * vb[d]
+                            if (score < minimum) {
+                                minimum = score
+                                pair = a to b
+                            }
+                        }
+                    }
+                    val (a, b) = pair ?: break
+                    // An anchored or must-linked face is the owner's decision; never shed it.
+                    if (
+                        a.assignment >= 2 ||
+                            b.assignment >= 2 ||
+                            a.id in must ||
+                            b.id in must
+                    )
+                        break
+                    val victim = if ((center[a.id] ?: 0f) <= (center[b.id] ?: 0f)) a else b
+                    // A victim that is itself central means the person is a 50/50 mix: picking one
+                    // face would be a coin flip, and a CANNOT_LINK would exile a legitimate face.
+                    // That case needs a split, not this rule.
+                    if (!photoExclusiveVictim(minimum, center[victim.id] ?: 1f)) break
+                    val cluster = victim.clusterId ?: break
+                    detached += Triple(victim, personId, cluster)
+                    if ((victim.id to personId) !in existingCannot) {
+                        added +=
+                            FaceConstraintEntity(
+                                0,
+                                victim.id,
+                                personId,
+                                FaceConstraintEntity.CANNOT_LINK,
+                                now,
+                            )
+                    }
+                    alive.remove(victim)
+                    personDetached++
+                }
+            }
         }
         if (detached.isEmpty()) return 0
         val rows =
@@ -1825,5 +1986,15 @@ class CatalogPeopleRepository(
         const val ISOLATED_BEST_MAX = .45f
         /** Blast-radius bound: a mixed person is the outlier-series pass's job, not this rule's. */
         const val ISOLATED_MAX_PER_HOST = 2
+        /**
+         * Same-photo exclusivity. Real group photos put different identities at .146-.30 in one
+         * frame; a generated multi-panel grid repeats one character at >= .31, and a reflection or
+         * printed portrait of the same person stays above .5.
+         */
+        const val PHOTO_EXCLUSIVE_COS = .30f
+        const val PHOTO_EXCLUSIVE_MIN_FACES = 4
+        const val PHOTO_EXCLUSIVE_MAX_PER_PERSON = 12
+        /** A central victim means a 50/50 mix; that needs a split, not an exiled face. */
+        const val PHOTO_EXCLUSIVE_VICTIM_MAX = .55f
     }
 }

@@ -74,6 +74,28 @@ class PeopleCatalogSurfaceTest {
     }
 
     @Test
+    fun photoExclusiveThresholdSeparatesRealGroupsFromGeneratedGrids() = runBlocking {
+        withRepository { _, people, _ ->
+            // Real group photos measured on 27 November (different women in one frame).
+            assertTrue(people.photoExclusiveConflict(.146f))
+            assertTrue(people.photoExclusiveConflict(.250f))
+            assertTrue(people.photoExclusiveConflict(.298f))
+            // A generated multi-panel grid repeats one character; the lowest measured panel pair
+            // was .31, and p620's portrait packs stay at .40 or above.
+            assertFalse(people.photoExclusiveConflict(.31f))
+            assertFalse(people.photoExclusiveConflict(.40f))
+            assertFalse(people.photoExclusiveConflict(.55f))
+            // A reflection or printed portrait of the same person stays well above .5.
+            assertFalse(people.photoExclusiveConflict(.90f))
+            // The victim must also be a clear straggler; a 50/50 mix needs a split, not an exile.
+            assertTrue(people.photoExclusiveVictim(.146f, .286f))
+            assertTrue(people.photoExclusiveVictim(.298f, .549f))
+            assertFalse(people.photoExclusiveVictim(.250f, .674f))
+            assertFalse(people.photoExclusiveVictim(.310f, .200f))
+        }
+    }
+
+    @Test
     fun isolatedSingletonThresholdsMatchTheCalibratedCatalog() = runBlocking {
         withRepository { _, people, _ ->
             // Checkered singleton inside 599: centroid .279, best link .43 -> Review.

@@ -185,6 +185,29 @@ The rule is bounded: at most **2 faces per person** are ever detached, and a fac
 assignment or MUST_LINK is never touched. A genuinely mixed person is the outlier-series pass's job,
 so this rule cannot mass-shed an identity if its thresholds meet an unfamiliar catalog.
 
+### Photo exclusivity: one person cannot be two faces in one frame
+
+A real group photo puts different identities in one frame at a cosine far below one person's own
+modes. On 27 November, 602 owned **three different women in the same wedding photo** (cosines .174
+and .293 between them), and p1709/1783/1825/599 held one or two stragglers each. The
+`detachPhotoExclusiveLocked` pass (after the isolated-face pass) groups each person's faces by photo
+and, for any pair below **.30**, returns the weaker face (lower cosine to the person centroid) to
+Review with a CANNOT_LINK. The host-on-the-same-photo rule then prevents a later plan from putting
+it back, so the decision is stable.
+
+Calibration:
+- real group photos: different identities at `.146-.30` in one frame;
+- a generated multi-panel grid repeats one character at **`.31` or more** (a 16-panel image is ten
+  detections of the same generated woman, owned by 620), so `.30` protects grids;
+- a reflection or printed portrait of the same person stays above `.5`.
+
+Two guards keep the blast radius small: an anchored or must-linked face is never shed, and the
+victim must be a clear straggler (`centroid <= .55`). The second guard matters - 1817 is a genuine
+9+8 mix where the weaker face sits at `.674`, so picking one would be a coin flip and the
+CANNOT_LINK would exile a legitimate face; that case needs a split, not this rule. Replaying the
+rule on the snapshot sheds **13 faces from 6 people** (602: 7, 1825: 2, and one each in 599, 600,
+1709, 1783), all with centroid `.277-.453`.
+
 ### Empty shell pruning
 
 `pruneEmptyUnnamedPersons` is now a transaction that first deletes the stale constraints pointing
