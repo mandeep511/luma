@@ -107,6 +107,36 @@ class PeopleBatchTest {
     }
 
     @Test
+    fun aSharedPhotoOnlyBlocksASplitWhenAPairCouldBeOnePerson() {
+        val a = listOf(100L to floatArrayOf(1f, 0f))
+        // 80 degrees: cosine .17, a different identity in one frame -> split allowed.
+        assertFalse(
+            PeopleBatch.sharedPhotoBlocksSplit(a, listOf(100L to floatArrayOf(.1736f, .9848f)))
+        )
+        // Generated grids repeat one character at .31 and above.
+        assertFalse(
+            PeopleBatch.sharedPhotoBlocksSplit(a, listOf(100L to floatArrayOf(.2588f, .9659f)))
+        )
+        assertTrue(
+            PeopleBatch.sharedPhotoBlocksSplit(
+                a,
+                listOf(100L to floatArrayOf(.31f, .9508f)),
+            )
+        )
+        // A reflection or a second detection of the same face.
+        assertTrue(
+            PeopleBatch.sharedPhotoBlocksSplit(a, listOf(100L to floatArrayOf(.5f, .866f)))
+        )
+        assertTrue(
+            PeopleBatch.sharedPhotoBlocksSplit(a, listOf(100L to floatArrayOf(.9397f, .342f)))
+        )
+        // Different photos never block on this rule.
+        assertFalse(
+            PeopleBatch.sharedPhotoBlocksSplit(a, listOf(101L to floatArrayOf(.9397f, .342f)))
+        )
+    }
+
+    @Test
     fun protectsASmallIdentitySplitBetweenTwoGroups() {
         val faces = ArrayList<FaceEntity>()
         var id = 1L

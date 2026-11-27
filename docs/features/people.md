@@ -257,6 +257,19 @@ overlap as well. A split rule with `cross <= .33` would have split 2345, 1718 an
 candidates for the reviewed Split; the data here does not contain the signal that would make the
 choice automatic.
 
+### Allowed: a divergent split when the halves share a photo
+
+The divergent splitter used to refuse any halves that share a photo, because that is what a collage
+or a reflection looks like. But one person cannot be two faces in one frame: two faces in one photo
+at a low cosine are different people. The splitter now allows the split when **every** cross-half
+pair in a shared photo is below `.30` (`sharedPhotoBlocksSplit`). Generated grids repeat one
+character at `.31` or more, so they still block, as do reflections and duplicates.
+
+This is what the small-person rejection above cannot do: 1817's 9+8 blocks measure cross `.315`
+(inside the `.33` gate) with five shared photos, and it is a genuine two-man mix; 1965 (cross .362)
+and 1887 (.353) stay above the cross gate and are untouched. The guard is unit-tested against `.17`
+(allow), `.26` (allow), `.31` (block) and `.94` (block).
+
 ### Same-photo low-similarity pairs are generated grids
 
 Auditing every person for two low-cosine faces in one photo found 268 pairs across 16 people, but

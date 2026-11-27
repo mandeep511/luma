@@ -164,6 +164,14 @@ internal object PeopleBatch {
         val divergentMargin: Float = 0.08f,
         val divergentCrossMax: Float = 0.33f,
         /**
+         * Two halves that share a photo are usually one person in a collage or a reflection, so the
+         * splitter refuses them. But one person cannot be two faces in one frame: when every
+         * cross-half pair in the shared photos is below this cosine, the halves are different
+         * people and the split is allowed. 1817 (9+8, cross .315) and 1965 (7+6) share five and six
+         * photos this way; generated grids repeat one character at .31 or more.
+         */
+        val sharedPhotoConflictCos: Float = 0.30f,
+        /**
          * The two-way split builds an O(n^2) similarity matrix. For a 2,886-face identity that is
          * 28 seconds of work on a phone to prove what the cohesion already says: it is one long
          * identity, not two. Large clusters are the outlier pass's territory.
@@ -582,7 +590,14 @@ internal object PeopleBatch {
                         photosB.size < config.divergentMinPhotos
                 )
                     return@repeat
-                if (photosA.any { it in photosB }) return@repeat
+                if (photosA.any { it in photosB }) {
+                    // A shared photo normally means one person (collage, reflection). Two faces in
+                    // one frame at a low cosine cannot be one person, so allow the split then.
+                    val share = a.map { nodes[it].mediaId to nodes[it].vector }
+                    val other = b.map { nodes[it].mediaId to nodes[it].vector }
+                    if (sharedPhotoBlocksSplit(share, other, config.sharedPhotoConflictCos))
+                        return@repeat
+                }
                 val cohA = cohesion(nodes, a.asList())
                 val cohB = cohesion(nodes, b.asList())
                 if (cohA < config.divergentMinCohesion || cohB < config.divergentMinCohesion)
@@ -1448,6 +1463,26 @@ internal object PeopleBatch {
         if (ra == rb) return false
         if (ra < rb) parent[rb] = ra else parent[ra] = rb
         return true
+    }
+
+    /**
+     * A person cannot be two faces in one frame. When two halves of a proposed split share a photo,
+     * they can still be different people: real group photos put different identities at .146-.30,
+     * while a generated multi-panel grid repeats one character at .31 or more and a reflection or
+     * printed portrait of the same person stays above .5. Returns true when the split is blocked.
+     */
+    internal fun sharedPhotoBlocksSplit(
+        a: List<Pair<Long, FloatArray>>,
+        b: List<Pair<Long, FloatArray>>,
+        conflictCos: Float = 0.30f,
+    ): Boolean {
+        for ((aMedia, aVector) in a) {
+            for ((bMedia, bVector) in b) {
+                if (aMedia != bMedia) continue
+                if (dot(aVector, bVector) >= conflictCos) return true
+            }
+        }
+        return false
     }
 
     private fun dot(a: FloatArray, b: FloatArray): Float {
