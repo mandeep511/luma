@@ -167,10 +167,12 @@ internal object PeopleBatch {
          * Two halves that share a photo are usually one person in a collage or a reflection, so the
          * splitter refuses them. But one person cannot be two faces in one frame: when every
          * cross-half pair in the shared photos is below this cosine, the halves are different
-         * people and the split is allowed. 1817 (9+8, cross .315) and 1965 (7+6) share five and six
-         * photos this way; generated grids repeat one character at .31 or more.
+         * people and the split is allowed. 1817 (9+8, cross .315) shares five photos with its two
+         * men at .288-.408; reflections and duplicate detections stay above .5. Generated grids
+         * repeat one character at .31-.58, but every grid person here has more than the splitter's
+         * 512-face cap, so the cap - not this threshold - keeps grids whole.
          */
-        val sharedPhotoConflictCos: Float = 0.30f,
+        val sharedPhotoConflictCos: Float = 0.45f,
         /**
          * The two-way split builds an O(n^2) similarity matrix. For a 2,886-face identity that is
          * 28 seconds of work on a phone to prove what the cohesion already says: it is one long
@@ -1474,7 +1476,7 @@ internal object PeopleBatch {
     internal fun sharedPhotoBlocksSplit(
         a: List<Pair<Long, FloatArray>>,
         b: List<Pair<Long, FloatArray>>,
-        conflictCos: Float = 0.30f,
+        conflictCos: Float = 0.45f,
     ): Boolean {
         for ((aMedia, aVector) in a) {
             for ((bMedia, bVector) in b) {

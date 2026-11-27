@@ -262,13 +262,15 @@ choice automatic.
 The divergent splitter used to refuse any halves that share a photo, because that is what a collage
 or a reflection looks like. But one person cannot be two faces in one frame: two faces in one photo
 at a low cosine are different people. The splitter now allows the split when **every** cross-half
-pair in a shared photo is below `.30` (`sharedPhotoBlocksSplit`). Generated grids repeat one
-character at `.31` or more, so they still block, as do reflections and duplicates.
+pair in a shared photo is below `.45` (`sharedPhotoBlocksSplit`). Reflections and duplicate
+detections stay above `.5`. Generated grids repeat one character at `.31-.58`, but every grid person
+in this catalog exceeds the splitter's 512-face cap, so the cap - not this threshold - keeps grids
+whole.
 
 This is what the small-person rejection above cannot do: 1817's 9+8 blocks measure cross `.315`
-(inside the `.33` gate) with five shared photos, and it is a genuine two-man mix; 1965 (cross .362)
-and 1887 (.353) stay above the cross gate and are untouched. The guard is unit-tested against `.17`
-(allow), `.26` (allow), `.31` (block) and `.94` (block).
+(inside the `.33` gate), and its five shared photos place the two men at `.288-.408` - a genuine
+two-man mix that the old guard blocked. 1965 (cross .362) and 1887 (.353) stay above the cross gate
+and are untouched. The guard is unit-tested at `.17`/`.26`/`.41` (allow) and `.5`/`.94` (block).
 
 ### Same-photo low-similarity pairs are generated grids
 

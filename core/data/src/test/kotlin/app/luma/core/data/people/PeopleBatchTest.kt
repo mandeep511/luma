@@ -113,15 +113,12 @@ class PeopleBatchTest {
         assertFalse(
             PeopleBatch.sharedPhotoBlocksSplit(a, listOf(100L to floatArrayOf(.1736f, .9848f)))
         )
-        // Generated grids repeat one character at .31 and above.
+        // Generated grids repeat one character at .31-.44; the 512-face cap keeps them whole.
         assertFalse(
             PeopleBatch.sharedPhotoBlocksSplit(a, listOf(100L to floatArrayOf(.2588f, .9659f)))
         )
-        assertTrue(
-            PeopleBatch.sharedPhotoBlocksSplit(
-                a,
-                listOf(100L to floatArrayOf(.31f, .9508f)),
-            )
+        assertFalse(
+            PeopleBatch.sharedPhotoBlocksSplit(a, listOf(100L to floatArrayOf(.408f, .9129f)))
         )
         // A reflection or a second detection of the same face.
         assertTrue(

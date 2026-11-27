@@ -89,6 +89,28 @@ class DebugIndexReceiver : BroadcastReceiver() {
                     }
                 }
             }
+            "app.luma.debug.REBUILD_PEOPLE_NOW" -> {
+                // Direct in-process generation. WorkManager's foreground worker is rejected when
+                // the app is not visibly resumed (ForegroundServiceStartNotAllowedException), which
+                // makes device and emulator qualification brittle; this runs under the app scope.
+                val force = intent.getBooleanExtra("force", true)
+                app.onboardingScope.launch(Dispatchers.IO) {
+                    try {
+                        val start = android.os.SystemClock.elapsedRealtime()
+                        val changed =
+                            (app.graph.peopleRepository
+                                    as app.luma.core.data.people.CatalogPeopleRepository)
+                                .rebuildAutomaticGroups(force)
+                        Log.i(
+                            "LumaPeople",
+                            "direct rebuild changed=$changed force=$force " +
+                                "ms=${android.os.SystemClock.elapsedRealtime() - start}",
+                        )
+                    } catch (error: Exception) {
+                        Log.e("LumaPeople", "direct rebuild failed", error)
+                    }
+                }
+            }
             "app.luma.debug.RUN_PEOPLE_MAINTENANCE" -> {
                 val force = intent.getBooleanExtra("force", false)
                 PeopleMaintenanceScheduler.scheduleNow(context, force)
