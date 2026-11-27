@@ -1266,6 +1266,11 @@ class CatalogPeopleRepository(
                     shortlist = 8,
                     diverseRepresentatives = true,
                     maxComparisons = 100_000_000,
+                    // Eight far-point representatives miss the dense centre of a 2,000-face
+                    // identity; the centroid path recovers Review faces whose exact best link is
+                    // .96 while every representative sits below .30 (129 faces on 27 November).
+                    centerFloor = .45f,
+                    centerShortlist = 8,
                     anchorEdge = .85f,
                     anchorSupportEdge = .55f,
                     anchorSupportPhotos = 2,
@@ -1300,10 +1305,10 @@ class CatalogPeopleRepository(
      * Attach-only maintenance for small growth. Assumes the ingest lock. Advances the face-count
      * marker so a routine refresh is seconds instead of a full clean rebuild.
      */
-    private suspend fun lightRefreshLocked(): Int {
+    private suspend fun lightRefreshLocked(scanAll: Boolean = false): Int {
         val generationKey = PeopleRebuildPolicy.GENERATION
         val maxKey = "$generationKey.maxFace"
-        val since = kv.kv(maxKey)?.toLongOrNull() ?: 0L
+        val since = if (scanAll) 0L else kv.kv(maxKey)?.toLongOrNull() ?: 0L
         // Capture the boundary before scanning: a face that arrives during the pass is processed
         // by the next light refresh instead of being marked scanned without being seen.
         val maxBefore = dao.maxFaceId()
@@ -1492,12 +1497,16 @@ class CatalogPeopleRepository(
             }
         }
 
-    /** Debug/qualification entry point for the routine light refresh. */
-    suspend fun lightRefreshNow(): Int =
+    /**
+     * Debug/qualification entry point for the routine light refresh. [scanAll] ignores the
+     * max-face marker so the attach-only pass can be measured across the whole Review pool
+     * without running a plan.
+     */
+    suspend fun lightRefreshNow(scanAll: Boolean = false): Int =
         withContext(io) {
             ingestMutex.withLock {
                 if (!granted()) return@withLock 0
-                lightRefreshLocked()
+                lightRefreshLocked(scanAll)
             }
         }
 

@@ -98,13 +98,14 @@ class DebugIndexReceiver : BroadcastReceiver() {
                 app.onboardingScope.launch(Dispatchers.IO) {
                     try {
                         val start = android.os.SystemClock.elapsedRealtime()
+                        val scanAll = intent.getBooleanExtra("scanAll", false)
                         val attached =
                             (app.graph.peopleRepository
                                     as app.luma.core.data.people.CatalogPeopleRepository)
-                                .lightRefreshNow()
+                                .lightRefreshNow(scanAll)
                         Log.i(
                             "LumaPeople",
-                            "light refresh attached=$attached " +
+                            "light refresh attached=$attached scanAll=$scanAll " +
                                 "ms=${android.os.SystemClock.elapsedRealtime() - start}",
                         )
                     } catch (error: Exception) {

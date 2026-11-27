@@ -148,6 +148,69 @@ class PeopleStrongAttachmentsTest {
         assertEquals(0, PeopleStrongAttachments.attach(host + candidate, emptyList(), topOnly).attached)
     }
 
+    @Test
+    fun theCentroidPathRecoversADenseModeTheFarPointRepresentativesMiss() {
+        // A large identity whose eight representatives are rare outliers can hide its dense centre
+        // from the representative prefilter. 599 on 27 November: a Review face linked to a host at
+        // .968 while every representative sat below .30, so the shortlist was empty.
+        fun unit(index: Int): ByteArray =
+            ByteArray(10) { if (it == index) 127.toByte() else 0 }
+
+        val denseVector =
+            byteArrayOf((0.2f * 127).toInt().toByte(), (0.9798f * 127).toInt().toByte(), 0, 0, 0, 0, 0, 0, 0, 0)
+        // Eight mutually orthogonal rare modes, all higher quality than the dense centre.
+        val outliers =
+            (0 until 8).map { index ->
+                face(1L + index, 1L + index, 1f, 0f).copy(
+                    quality = 1f,
+                    embedding = unit(index + 2),
+                )
+            }
+        val dense =
+            (20L until 50L).map { id ->
+                face(id, id, 1f, 0f).copy(quality = .5f, embedding = denseVector)
+            }
+        val host =
+            (outliers + dense).map {
+                it.copy(
+                    personId = 1L,
+                    clusterId = 10L,
+                    assignment = FaceAssignment.Suggested.ordinal,
+                )
+            }
+        val candidate =
+            face(100, 50, 1f, 0f).copy(
+                personId = null,
+                clusterId = null,
+                assignment = FaceAssignment.None.ordinal,
+                ambiguous = true,
+                embedding = denseVector,
+            )
+        val repOnly =
+            PeopleStrongAttachments.Config(
+                prefilter = .55f,
+                shortlist = 8,
+                diverseRepresentatives = true,
+            )
+        assertEquals(
+            "far-point representatives alone cannot see the dense centre",
+            0,
+            PeopleStrongAttachments.attach(host + candidate, emptyList(), repOnly).attached,
+        )
+        val withCentroid =
+            PeopleStrongAttachments.Config(
+                prefilter = .55f,
+                shortlist = 8,
+                diverseRepresentatives = true,
+                centerFloor = .45f,
+                centerShortlist = 8,
+            )
+        assertEquals(
+            1,
+            PeopleStrongAttachments.attach(host + candidate, emptyList(), withCentroid).attached,
+        )
+    }
+
     private fun anchorConfig() =
         PeopleStrongAttachments.Config(
             anchorEdge = .85f,

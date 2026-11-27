@@ -208,18 +208,27 @@ Only 2384/2507 cleared the `.66` nearest gate; 1852/2022 (`.683`) are the owner'
 carry two-way CANNOT_LINKs; the next candidates were `.675`, `.653`, `.634` and `.627` and stay
 separate. The audit is a probe: the merge gate, not the audit, decides.
 
-### Open: Review faces that satisfy the attach rules
+### Review faces that satisfied the attach rules: the centroid prefilter
 
-An offline replay of the person pass on the same snapshot (2,380 ambiguous faces with vectors) found
-**129 faces whose best person clears the pass's own `strong`/`anchored` rules** (best link up to
-`.968`, margin > .15, two or more supporting photos). Ruled out as causes: constraints (none on any
-of them), the top-8 prefilter shortlist (the true host ranks in the top 8 for 128/129), host drops
-(599/620 have no missing embeddings, small faces or ambiguous members), media dedupe (6), same-photo
-conflict (5) and visibility (all accessible and unhidden). The pass ran three rounds and reported
-247 attachments. The next device run measures `LIGHT_REFRESH_PEOPLE`, which is exactly
-`attachStrongLocked` and logs its own `attached=` count: if that count covers the gap the earlier
-pass stopped early, and if it is zero the replay is missing a real gate. This is a coverage gap, not
-a wrong merge.
+An offline replay of the person pass on the 27 November snapshot (2,380 ambiguous faces) found
+**129 faces whose best link to a person was up to .968** yet stayed in Review. Every obvious cause
+was ruled out: constraints (none), host drops (599/620 have no missing embeddings or small faces),
+media dedupe (6), same-photo conflict (5) and visibility. A faithful replay of the pass found the
+real gate: the shortlist is built from **eight far-point representatives**, and those representatives
+cover a large identity's rare modes while missing its dense centre. For the 129, the whole shortlist
+was empty - the best representative score was .29-.44 while the exact best link was .67-.97.
+
+Fix: a second, cheap prefilter keyed on the host **centroid** (`centerFloor = .45`, eight extra
+slots, union with the representative shortlist; the exact `.68`/`.85` rules still decide). The
+person pass enables it; the cluster pass leaves it off (`centerFloor = 1.1`). A 403-host scan plus
+exact comparison costs one dot per host per face and at most eight extra exact hosts.
+
+Measured on the device with `LIGHT_REFRESH_PEOPLE --ez scanAll true` (an attach-only pass that
+ignores the max-face marker): **115 faces attached in 39.4 s**, ambiguous 3,623 -> **3,508**. Every
+one of the 115 has a cross-photo link >= `.683` (median .834), centroid >= `.461`, and **none shares
+a photo with another face of its new person**. Distribution: 599 +89, 1709 +14, 620 +4, 602 +3,
+1783 +3. Person 599 grew to 2,834 faces and still has **29** below .35, so the new members are
+legitimate modes, not a new tail.
 
 A manual Split is symmetric: moved faces get CANNOT_LINK to the old person, and faces that stayed
 get CANNOT_LINK to the new person. Without the second direction, v15 reabsorbed the older woman from
@@ -280,11 +289,13 @@ for a generation change, a deletion, or a 400+ backlog. The full plan was also c
 - the divergent two-way split skips clusters above 512 faces (it builds an O(n^2) matrix);
 - a purely additive new face no longer aborts a running plan (`sameSnapshot`);
 - the person-level pass uses farthest-point representatives with a `.55` prefilter and an 8-host
-  shortlist instead of comparing every face against every host.
+  shortlist instead of comparing every face against every host, plus a centroid-keyed second
+  prefilter for the dense centre those representatives miss (see the Review-pool section).
 
 Measured after these changes on 17,326 faces: light refresh **17.6 s** on its first scan and
 **1.66 s** with no new faces; duplicate reconciliation **9.9 s** (was 5m35s); full plan **117 s**
-in one pass (was 145 s, or 241 s + 188 s when retried). The light path records the newest face id
+in one pass (was 145 s, or 241 s + 188 s when retried); a whole-Review attach pass
+(`scanAll`) **39.4 s** for 115 attachments. The light path records the newest face id
 and scans only ambiguous faces newer than it, so routine refreshes touch the new faces only; a full
 plan re-examines everything.
 

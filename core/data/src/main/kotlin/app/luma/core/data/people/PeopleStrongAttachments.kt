@@ -2,6 +2,7 @@ package app.luma.core.data.people
 
 import app.luma.core.database.model.FaceConstraintEntity
 import app.luma.core.database.model.FaceEntity
+import kotlin.math.sqrt
 
 /**
  * A bounded final attachment pass for observations the main refiner left ambiguous.
@@ -23,6 +24,13 @@ internal object PeopleStrongAttachments {
         val margin: Float = .06f,
         val prefilter: Float = .55f,
         val shortlist: Int = 6,
+        /**
+         * Second prefilter path by host centroid. Eight far-point representatives cannot cover a
+         * 2,000-face identity's dense modes: on 27 November the whole shortlist was empty for 129
+         * Review faces whose exact best link was up to .968. Disabled (1.1) unless a caller opts in.
+         */
+        val centerFloor: Float = 1.1f,
+        val centerShortlist: Int = 8,
         val minFacePx: Int = 40,
         val maxComparisons: Long = 4_000_000,
         val representatives: Int = 8,
@@ -57,6 +65,9 @@ internal object PeopleStrongAttachments {
         val faces: List<FaceEntity>,
         val vectors: List<FloatArray>,
         val representatives: List<FloatArray>,
+        /** Normalized mean. The far-point representatives cover rare modes but can miss the
+         * dense centre of a 2,000-face identity; this is the cheap second prefilter key. */
+        val center: FloatArray,
     )
 
     private fun dotRaw(a: FloatArray, b: FloatArray): Float {
@@ -162,12 +173,23 @@ internal object PeopleStrongAttachments {
                         if (config.diverseRepresentatives)
                             diverseRepresentatives(vectors, config.representatives)
                         else topRepresentatives(vectors, config.representatives)
+                    val center = FloatArray(vectors.first().second.size)
+                    for ((_, value) in vectors) {
+                        for (d in center.indices) center[d] += value[d]
+                    }
+                    var centerNorm = 0f
+                    for (value in center) centerNorm += value * value
+                    if (centerNorm > 0f) {
+                        val inverse = 1f / sqrt(centerNorm)
+                        for (d in center.indices) center[d] *= inverse
+                    }
                     Host(
                         cluster,
                         faces.firstNotNullOfOrNull { it.personId },
                         faces,
                         vectors.map { it.second },
                         reps,
+                        center,
                     )
                 }
                 .sortedBy { it.cluster }
@@ -209,6 +231,8 @@ internal object PeopleStrongAttachments {
             // A host that already has a face on this photo is not eligible: the ambiguous face is
             // either a duplicate detection or a different person in a group photo.
             val shortlist = ArrayList<Pair<Float, Host>>(config.shortlist)
+            val byCenter = ArrayList<Pair<Float, Host>>(config.centerShortlist)
+            val centerOn = config.centerFloor <= 1f
             for (host in hosts) {
                 if (comparisons >= config.maxComparisons) {
                     capped = true
@@ -221,16 +245,38 @@ internal object PeopleStrongAttachments {
                     val score = dot(fv, rep)
                     if (score > best) best = score
                 }
-                if (best < config.prefilter) continue
-                shortlist += best to host
-                if (shortlist.size > config.shortlist * 2) {
-                    shortlist.sortWith(compareByDescending<Pair<Float, Host>> { it.first })
-                    while (shortlist.size > config.shortlist) shortlist.removeAt(shortlist.size - 1)
+                if (best >= config.prefilter) {
+                    shortlist += best to host
+                    if (shortlist.size > config.shortlist * 2) {
+                        shortlist.sortWith(compareByDescending<Pair<Float, Host>> { it.first })
+                        while (shortlist.size > config.shortlist)
+                            shortlist.removeAt(shortlist.size - 1)
+                    }
+                }
+                if (centerOn) {
+                    val centerScore = dot(fv, host.center)
+                    if (centerScore >= config.centerFloor) {
+                        byCenter += centerScore to host
+                        if (byCenter.size > config.centerShortlist * 2) {
+                            byCenter.sortWith(compareByDescending<Pair<Float, Host>> { it.first })
+                            while (byCenter.size > config.centerShortlist)
+                                byCenter.removeAt(byCenter.size - 1)
+                        }
+                    }
                 }
             }
             if (capped) break
             shortlist.sortWith(compareByDescending<Pair<Float, Host>> { it.first })
             while (shortlist.size > config.shortlist) shortlist.removeAt(shortlist.size - 1)
+            if (byCenter.isNotEmpty()) {
+                byCenter.sortWith(compareByDescending<Pair<Float, Host>> { it.first })
+                while (byCenter.size > config.centerShortlist)
+                    byCenter.removeAt(byCenter.size - 1)
+                val seen = shortlist.mapTo(HashSet()) { it.second.cluster }
+                for (candidate in byCenter) {
+                    if (candidate.second.cluster !in seen) shortlist += candidate
+                }
+            }
 
             var bestHost: Host? = null
             var bestScore = -1f
