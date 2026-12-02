@@ -185,7 +185,8 @@ class ViewerViewModel(
                 is PersonCorrection.Merge,
                 is PersonCorrection.Split,
                 is PersonCorrection.Tag -> NoticeKind.FaceMoved
-                is PersonCorrection.NotThisPerson -> NoticeKind.FaceRemoved
+                is PersonCorrection.NotThisPerson,
+                is PersonCorrection.DetachFace -> NoticeKind.FaceRemoved
                 is PersonCorrection.Stranger -> NoticeKind.FaceStranger
                 is PersonCorrection.NotAFace -> NoticeKind.NotAFace
             }
