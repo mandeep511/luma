@@ -83,6 +83,12 @@ internal object ViewerDevelop {
         incomingWidthPx: Int,
         incomingHeightPx: Int,
         reducedMotion: Boolean,
+        /**
+         * A deliberately sharper decode of the same image (the HDR detail upgrade at zoom).
+         * Unlike the ladder's tiers, this one fades: the photo is already settled on screen and
+         * the new pixels arrive from a different decode, so a focus pull is smoother than a pop.
+         */
+        qualityUpgrade: Boolean = false,
     ): DevelopSwap =
         when {
             previous == DevelopPrevious.NONE -> DevelopSwap.NONE
@@ -90,7 +96,8 @@ internal object ViewerDevelop {
             !aspectsAgree(previousWidthPx, previousHeightPx, incomingWidthPx, incomingHeightPx) ->
                 DevelopSwap.CUT
             previous == DevelopPrevious.THUMBNAIL -> DevelopSwap.FADE
-            // Same geometry, only sharpness changed: replace in place, no second fade.
+            qualityUpgrade -> DevelopSwap.FADE
+            // Same geometry, only sharpness changed: replace it in place, no second fade.
             else -> DevelopSwap.CUT
         }
 }

@@ -177,6 +177,45 @@ sheet buttons ─▶ DetailsActions (ViewerViewModel) ─▶ repositories ─▶
   the cross or Back closes it. The host wires `ViewerSelection` to the grid's `SelectionState`
   (`:app` adapter), so features still never depend on each other; a photo deleted elsewhere is
   reported through `onItemGone` and pruned from the selection.
+- **HDR display and the reveal (27 November 2026).** The viewer asks the decoded frame two things:
+  does it carry an Ultra HDR gain map, and is its colour space wider than sRGB
+  (`image/ViewerColor.kt`). A gain map on API 34+ with `Display.isHdrSdrRatioAvailable()` selects
+  `ViewerColorMode.Hdr`; a wide-gamut frame alone selects `WideGamut`; everything else leaves the
+  window alone. `chrome/ViewerColorWindow.kt` applies the mode to the Activity window (API 35+
+  writes `colorMode` and `desiredHdrHeadroom` in one `LayoutParams` transaction; API 34 uses
+  `Window.setColorMode`) and restores the previous mode and headroom on pause, dispose and when the
+  pager reaches an SDR photo. A large SDR surface — the Details sheet or the landscape pane —
+  lowers the headroom to 2x while it is up.
+- **The reveal is a lighting ramp, not a filter.** On **every settled HDR page** — the opened
+  photo and each swipe, including HDR→HDR — the gain map's `ratioMax` is armed at `ratioMin` and
+  animated to the file's stored maximum over **1500 ms** with accelerate–decelerate
+  (`image/ViewerGainmap.kt`, `HdrReveal`). The loop writes three floats into the existing native
+  `Gainmap` and calls `invalidateDraw()`; no bitmap, texture or composition is replaced per frame.
+  This is a deliberate step beyond Google Photos, whose reveal is tied to the window's HDR state
+  and therefore skips HDR→HDR swipes. The token is the **media id**, passed in the same
+  composition as the settled page, so no effect frame can show the incoming photo at full
+  rendition before it is armed. A page already at full (a return) is not re-armed; a partial ramp
+  resumes from where it stopped. Reduced motion skips the ramp and shows the full rendition
+  immediately.
+- **Normal zoom is one picture.** Below **1.5×**, and while the display-sized preview still has a
+  pixel per screen pixel (5% headroom), the viewer scales the preview only and never fetches a
+  region tile. That matches the visible Google Photos behaviour: its 1-up keeps the display-sized
+  `BitmapDrawable` until the `SubsamplingScaleImageView` detail layer is engaged. Tiles are a
+  deep-zoom layer, not the normal zoom path.
+- **HDR zoom is one bitmap, never a tile set.** At 1.5× and beyond, the whole photo is re-decoded
+  as a single HDR bitmap at the screen's density, capped at **3840 px** on the long side
+  (`ViewerPhotoNode.startDetail`). The current preview stays underneath; the sharper decode fades
+  in over 200 ms (`ViewerDevelop` quality upgrade). There are no per-tile gain-map crops, so there
+  are no rectangular block boundaries. Beyond the cap the photo scales bilinearly — soft, never
+  pixelated, and still HDR. The 3840 bitmap is ~44 MB at 4:3; that is the memory trade for having
+  exactly one HDR rendering path at zoom.
+- **SDR detail still tiles.** A photo without a gain map keeps the existing region-tile path. Its
+  first tile set fades from 0 to 1 over 160 ms over the preview (`TileLayer.startReveal`), which
+  softens the sharpness change and hides any one-pixel boundary. Reduced motion shows it
+  immediately.
+- **No new chrome.** There is no HDR badge, glow shader, auto-enhance or synthetic highlight
+  reconstruction. The only visible difference is the photo's own headroom and the 1.5 s ramp.
+  Research and the full Google Photos comparison: [google-photos-hdr.md](../research/google-photos-hdr.md).
 
 ## 4. Decisions & why
 | Decision | Why | Rejected |
@@ -205,6 +244,8 @@ sheet buttons ─▶ DetailsActions (ViewerViewModel) ─▶ repositories ─▶
 | Follow the settled page once, never a drag frame | The close flight needs the tile to be laid out; the settle is the only moment the photo is decided. Per-frame work would recompose the covered grid under the finger | Following `currentPage` during the drag, or scrolling on `onBack` |
 | Warm the preview on the tap | The grid already knows the tile's id, revision and URI, so the decode can start before the viewer entry exists and land during the flight. The viewer reuses that decode instead of doing a second one | Warming inside the viewer entry only (one decode later, after `media.item`); decoding tiles early |
 | Only All supplies a return target | The flight needs the tile rect of the grid directly under the viewer; Folder, collection and search grids expose no such handle, and reading All's hidden grid from them would fly to the wrong place | A global "current grid" handle |
+| True HDR from the file's gain map, not a fake enhance | The decode already carries the photographer's HDR intent; applying it is honest and costs no new pixels. The 1.5 s `ratioMax` ramp hides the window-mode change as a lighting change, matching the decompiled Google Photos behaviour. A synthetic glow would be a new claim about the photo | An auto-enhance filter, an ML gain map for SDR photos, a bloom shader, or an HDR badge |
+| HDR detail is one whole-photo decode, not tiles | A tile set gives every tile its own gain-map crop; any channel or frame mismatch then shows at a tile boundary (the block pattern the owner saw). One decode of the whole photo has exactly one gain-map rendering, so no boundary can disagree, and the 3840 px cap still gives real detail | Per-tile gain-map crops (the block boundary), or SDR tiles under an HDR preview (a visible flatten at zoom) |
 
 ## 5. Performance contracts
 - Zoom, drag, `p`, open progress, pane shift and the playhead are read only in `graphicsLayer`, layout or draw lambdas. Composition reads only coarse flags: phase, chrome shown, details open, layout class.
@@ -229,6 +270,11 @@ sheet buttons ─▶ DetailsActions (ViewerViewModel) ─▶ repositories ─▶
 - Details are collected only while engaged (`DetailsHost`), merged and mapped on `Default`, with a distinct output.
 - All decode, database and EXIF work happens in loaders and repositories on IO. Nothing runs on Main except drawing.
 - There is one video decoder in total. Neighbouring pages show posters only.
+- The HDR reveal is draw-only: a `withFrameNanos` loop mutates the existing gain-map metadata and
+  invalidates the photo node, with no recomposition, no bitmap swap and no allocation in the loop.
+  The window mode changes once per colour-state transition, not per frame, and is restored on
+  pause/dispose. HDR detail is one decode on the loader's IO lane; it adds no per-tile work and no
+  gain-map crop to the tile LRU.
 
 ## 6. How to extend
 - **Details row:** add a key to `Keys` and a section to `sectionsFor`, a composable in `DetailsSheet.kt`, copy in `DetailsCopy`, a field on the UI `MediaDetails`, a mapping in `storyDetails`, and a test in `DetailsMapperTest` / `DetailsCopyTest`.
@@ -369,6 +415,7 @@ Viewer tests are in `feature/viewer/src/test` (Robolectric + Roborazzi), with go
 | `app/navigation/ViewerAiSetupNavigationTest` | Settings is pushed over the exact Viewer entry; Back restores that same entry |
 | `zoom/*`, `image/TileMathTest`, `TileLruTest`, `transition/PhotoSnapshotTest`, `video/VideoTimeTest` | Gesture, tile and transition maths |
 | `image/ThumbPlacementTest` | The placeholder is the whole frame, contain-fitted and centred; a disagreeing aspect is letterboxed, never stretched |
+| `image/ViewerColorPolicyTest`, `HdrRevealTest` | The four-state window decision (HDR only with a gain map, API 34+ and an HDR display; wide gamut otherwise) and the 1.5 s accelerate–decelerate ramp, its endpoints and its resumable curve |
 | `pager/ViewerPagerAnchorTest` | Prepend-while-open re-anchors by id, the first observation never adopts, a user settle does, a drag follows nothing, and the share target follows the settled page |
 | `app/navigation/ViewerReturnMemoryTest` | Swipes only record the settled photo; the close asks for it exactly once; two stacked viewers keep their own target; the saved settle survives restore |
 | `transition/ViewerFlightTest` | The grid work a viewer asks for: a hole only with a rect (never for a fade or reduced motion), one follow per settled page, nothing after the close, the same tile in selection context |

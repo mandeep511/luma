@@ -119,6 +119,24 @@ class ViewerDevelopTest {
     }
 
     @Test
+    fun aDetailQualityUpgradeFadesIn() {
+        // The HDR detail decode at zoom is a focused re-render of the same photo, not a ladder
+        // tier: it fades so the sharper pixels arrive as a focus pull rather than a pop.
+        assertEquals(
+            DevelopSwap.FADE,
+            ViewerDevelop.swap(
+                previous = DevelopPrevious.IMAGE,
+                previousWidthPx = 1616,
+                previousHeightPx = 1212,
+                incomingWidthPx = 3232,
+                incomingHeightPx = 2424,
+                reducedMotion = false,
+                qualityUpgrade = true,
+            ),
+        )
+    }
+
+    @Test
     fun degenerateDimensionsCut() {
         assertEquals(
             DevelopSwap.CUT,

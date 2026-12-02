@@ -124,6 +124,7 @@ import app.luma.designsystem.theme.LumaTheme
 import app.luma.feature.viewer.chrome.ViewerActionColumn
 import app.luma.feature.viewer.chrome.ViewerBottomBar
 import app.luma.feature.viewer.chrome.ViewerBottomScrim
+import app.luma.feature.viewer.chrome.ViewerColorWindow
 import app.luma.feature.viewer.chrome.ViewerCornerCaption
 import app.luma.feature.viewer.chrome.ViewerFloatingActions
 import app.luma.feature.viewer.chrome.ViewerSelectionPill
@@ -149,6 +150,9 @@ import app.luma.feature.viewer.details.ViewerDetailsPane
 import app.luma.feature.viewer.details.ViewerDetailsProgress
 import app.luma.feature.viewer.details.ViewerDetailsSource
 import app.luma.feature.viewer.details.catalogDetails
+import app.luma.feature.viewer.image.ViewerColorFacts
+import app.luma.feature.viewer.image.ViewerColorMode
+import app.luma.feature.viewer.image.ViewerColorPolicy
 import app.luma.feature.viewer.image.ViewerImageLoader
 import app.luma.feature.viewer.image.ViewerPhoto
 import app.luma.feature.viewer.pager.ViewerPageGestureHandler
@@ -470,6 +474,38 @@ fun ViewerContent(
     val current: MediaItem? =
         window.items.getOrNull(window.indexOf(currentId))
             ?: ViewerPagerAnchor.replacement(window, pagerState.currentPage)
+
+    // --- colour mode and the HDR reveal -------------------------------------------------------
+    //
+    // Google Photos chooses the window state per displayed photo (`ScreenColorModeMixin`): HDR
+    // when the bitmap has a gain map and the display exposes an HDR/SDR ratio, wide gamut for a
+    // P3 photo, default otherwise. The reveal token is the media id itself, passed to the page
+    // that is current in this composition: no state write and no effect frame can lag behind the
+    // settled page and flash the incoming photo at full rendition before the ramp starts.
+    var colorFacts by remember { mutableStateOf<ViewerColorFacts?>(null) }
+    val hdrDisplay =
+        remember(view) {
+            Build.VERSION.SDK_INT >= 34 && view.display?.isHdrSdrRatioAvailable == true
+        }
+    val colorMode =
+        ViewerColorPolicy.modeFor(
+            // A video is its own HDR path (Media3); the still photo's facts must not leak into it.
+            facts = if (current?.kind == MediaKind.Video) null else colorFacts,
+            hdrDisplay = hdrDisplay,
+            sdk = Build.VERSION.SDK_INT,
+        )
+    // The open flight and the close flight are SDR: the grid, the tile and the canvas around the
+    // photo are SDR surfaces, and flipping the whole window under them would dim the transition.
+    // HDR arrives when the photo has settled, which is also when its reveal would have started in
+    // Google Photos (the reveal is tied to the settled 1-up page, not the open animation).
+    val windowMode = if (motion.phase == ViewerPhase.Open) colorMode else ViewerColorMode.Default
+    ViewerColorWindow(
+        mode = windowMode,
+        // A large SDR sheet or pane beside an HDR photo is the exact mixed scene the platform
+        // blog warns about; constrain the boost while it is up, then hand the headroom back to
+        // the photo.
+        headroom = if (details.isOpen || paneOpen) DETAILS_HEADROOM else 0f,
+    )
 
     // Actions resolve the photo at the moment they run, never the one a sheet was composed with.
     // A swipe behind an open More sheet therefore acts on the photo on screen.
@@ -906,6 +942,15 @@ fun ViewerContent(
                         onPhotoDown = { point -> hint?.onPointerDown(point) },
                         onPhotoUp = { hint?.onPointerUp() },
                         onHintPassComplete = { hint?.onPassComplete() },
+                        revealEpoch =
+                            if (
+                                isCurrent &&
+                                    colorMode == ViewerColorMode.Hdr &&
+                                    motion.phase == ViewerPhase.Open
+                            )
+                                item.id.value
+                            else 0L,
+                        onColorFacts = { colorFacts = it },
                         onDismiss = { vx, vy, zoom ->
                             // Only a committed dismiss runs this: the flight target and its hole
                             // are decided here, exactly as on Back (same rect, same target).
@@ -1529,6 +1574,10 @@ private fun ViewerPage(
     onPhotoDown: (NormPoint?) -> Unit,
     onPhotoUp: () -> Unit,
     onHintPassComplete: () -> Unit,
+    /** 0 = no reveal; the media id asks this page to ramp its gain map. */
+    revealEpoch: Long,
+    /** The active page's gain-map/wide-gamut facts once it has framed pixels. */
+    onColorFacts: (ViewerColorFacts) -> Unit,
     onDismiss: (vx: Float, vy: Float, zoom: ViewerZoomState?) -> Unit,
 ) {
     val reduced = LumaTheme.motion.reduced
@@ -1905,6 +1954,8 @@ private fun ViewerPage(
                     active = isCurrent,
                     modifier = Modifier.matchParentSize(),
                     displayLongPx = displayLongPx,
+                    onColorFacts = onColorFacts,
+                    revealEpoch = revealEpoch,
                 )
             }
             if (!reduced && isCurrent) {
@@ -2071,6 +2122,12 @@ internal fun MoreSheet(
         }
     }
 }
+
+/**
+ * Headroom while a large SDR sheet (Details) covers an HDR photo. Android's guidance for a mixed
+ * SDR/HDR scene is about 2x; a full-screen photo alone gets the system default.
+ */
+private const val DETAILS_HEADROOM = 2f
 
 /**
  * Immersive viewing plus the viewer's own bar appearance.

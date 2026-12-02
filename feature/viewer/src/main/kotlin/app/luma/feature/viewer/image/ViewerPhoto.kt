@@ -1,6 +1,7 @@
 package app.luma.feature.viewer.image
 
 import android.graphics.Bitmap
+import android.os.Build
 import androidx.collection.mutableLongObjectMapOf
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -9,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.MutableRect
 import androidx.compose.ui.geometry.Offset
@@ -79,11 +81,33 @@ fun ViewerPhoto(
      */
     displayLongPx: Int = 0,
     onPreview: (() -> Unit)? = null,
+    /**
+     * The active page's colour facts (gain map / wide gamut) once the first framed image has
+     * landed. Fires again when a page becomes active with pixels already decoded, so the host
+     * never misses the settled photo.
+     */
+    onColorFacts: ((ViewerColorFacts) -> Unit)? = null,
+    /**
+     * Zero = no reveal. A non-zero token asks the page that owns the HDR entry to ramp the gain
+     * map from its minimum to its full value. The host changes it only when the window enters
+     * HDR, so swiping between two HDR photos does not pulse.
+     */
+    revealEpoch: Long = 0L,
 ) {
     val reduced = LumaTheme.motion.reduced
     Spacer(
         modifier.then(
-            ViewerPhotoElement(item, loader, zoom, active, displayLongPx, reduced, onPreview)
+            ViewerPhotoElement(
+                item,
+                loader,
+                zoom,
+                active,
+                displayLongPx,
+                reduced,
+                onPreview,
+                onColorFacts,
+                revealEpoch,
+            )
         )
     )
 }
@@ -96,12 +120,34 @@ private data class ViewerPhotoElement(
     val displayLongPx: Int,
     val reducedMotion: Boolean,
     val onPreview: (() -> Unit)?,
+    val onColorFacts: ((ViewerColorFacts) -> Unit)?,
+    val revealEpoch: Long,
 ) : ModifierNodeElement<ViewerPhotoNode>() {
     override fun create() =
-        ViewerPhotoNode(item, loader, zoom, active, displayLongPx, reducedMotion, onPreview)
+        ViewerPhotoNode(
+            item,
+            loader,
+            zoom,
+            active,
+            displayLongPx,
+            reducedMotion,
+            onPreview,
+            onColorFacts,
+            revealEpoch,
+        )
 
     override fun update(node: ViewerPhotoNode) =
-        node.update(item, loader, zoom, active, displayLongPx, reducedMotion, onPreview)
+        node.update(
+            item,
+            loader,
+            zoom,
+            active,
+            displayLongPx,
+            reducedMotion,
+            onPreview,
+            onColorFacts,
+            revealEpoch,
+        )
 
     override fun InspectorInfo.inspectableProperties() {
         name = "viewerPhoto"
@@ -126,6 +172,15 @@ private object PreviewLane {
     fun end() = activeInFlight.update { it - 1 }
 }
 
+/** Upper bound for the single HDR detail decode (long side, px). */
+private const val DETAIL_CAP_PX = 3840
+
+/** Below this zoom the display-sized preview is the whole image; HDR detail starts here. */
+private const val DETAIL_MIN_SCALE = 1.5f
+
+/** The sharpest HDR preview must be at least this dense relative to the screen. */
+private const val DETAIL_HEADROOM = 1.05f
+
 private class ViewerPhotoNode(
     var item: MediaItem,
     var loader: ViewerImageLoader,
@@ -134,6 +189,8 @@ private class ViewerPhotoNode(
     var displayLongPx: Int,
     var reducedMotion: Boolean,
     var onPreview: (() -> Unit)?,
+    var onColorFacts: ((ViewerColorFacts) -> Unit)?,
+    var revealEpoch: Long,
 ) : Modifier.Node(), DrawModifierNode, LayoutAwareModifierNode {
     override val shouldAutoInvalidate: Boolean
         get() = false
@@ -154,6 +211,31 @@ private class ViewerPhotoNode(
     private var fadeJob: Job? = null
 
     private var previewJob: Job? = null
+
+    /**
+     * The live gain map of the sharpest frame, if the frame has one. Mutated in place: the
+     * hardware canvas reads the `Gainmap` object on every draw, so no bitmap (and no texture)
+     * is replaced during the reveal.
+     */
+    private var gain: HdrGainmapHandle? = null
+
+    /**
+     * HDR detail is a single bitmap, not a tile set. A region-tile HDR layer is where the
+     * rectangular block patterns came from: every tile carried its own crop of the gain map, and
+     * any frame or channel mismatch showed at a tile boundary. One higher-resolution decode of
+     * the whole photo has no boundaries at all.
+     */
+    private var detailJob: Job? = null
+    private var detailSide = 0
+
+    /** Set while the active bitmap has pixels, so becoming active again can report them. */
+    private var lastFacts: ViewerColorFacts? = null
+    private var lastFactsFor: Long = 0
+
+    /** The reveal job and its last fraction. Fraction is plain: read/written on the main thread. */
+    private var revealJob: Job? = null
+    private var revealFraction = 0f
+    private var revealToken = 0L
 
     /** Final (preview) long side of the running or finished plan; 0 = nothing requested. */
     private var plannedSide = 0
@@ -179,6 +261,7 @@ private class ViewerPhotoNode(
     override fun onDetach() {
         // The node scope is cancelled with the node; drop references so pixels can be freed.
         tiles.stop()
+        stopDetail()
         previewJob = null
         plannedSide = 0
         clearPixels()
@@ -192,6 +275,8 @@ private class ViewerPhotoNode(
         displayLongPx: Int,
         reducedMotion: Boolean,
         onPreview: (() -> Unit)?,
+        onColorFacts: ((ViewerColorFacts) -> Unit)?,
+        revealEpoch: Long,
     ) {
         val itemChanged =
             item.id != this.item.id ||
@@ -199,6 +284,7 @@ private class ViewerPhotoNode(
                 item.uri != this.item.uri
         val loaderChanged = loader !== this.loader
         val tilesChanged = zoom !== this.zoom || active != this.active
+        val becameActive = active && !this.active
         this.item = item
         this.loader = loader
         this.zoom = zoom
@@ -206,6 +292,8 @@ private class ViewerPhotoNode(
         this.displayLongPx = displayLongPx
         this.reducedMotion = reducedMotion
         this.onPreview = onPreview
+        this.onColorFacts = onColorFacts
+        this.revealEpoch = revealEpoch
         if (!isAttached) return
         if (itemChanged || loaderChanged) {
             tiles.stop()
@@ -220,7 +308,27 @@ private class ViewerPhotoNode(
         }
         // Reduced motion turned on mid-fade: finish the swap now, never keep animating.
         if (reducedMotion && front != null) cutFront()
+        if (reducedMotion && revealFraction < 1f) {
+            revealJob?.cancel()
+            revealJob = null
+            revealFraction = 1f
+            gain?.full()
+            invalidateDraw()
+        }
         if (tilesChanged) syncTiles()
+        if (becameActive) {
+            // A neighbour often decodes before it is promoted; report its facts now instead of
+            // waiting for another frame that may never come. Its gain map deliberately stays at
+            // the armed minimum: the host's reveal token arrives on the next frame. Fulling it
+            // here made the incoming page flash bright and then dim into the ramp.
+            val facts = lastFacts
+            if (facts != null && lastFactsFor == item.id.value) onColorFacts?.invoke(facts)
+        }
+        // A neighbour's token is always 0. It must not cancel or full a ramp that is still
+        // running while the page slides out — that jump was the swipe flash. A reveal runs to
+        // completion; only detach, an item change or reduced motion ends it, and those full the
+        // map explicitly.
+        if (revealEpoch != 0L && revealEpoch != revealToken) startReveal()
         requestPreview() // becoming active, or a new display size, upgrades the ladder
     }
 
@@ -233,6 +341,11 @@ private class ViewerPhotoNode(
 
     /** Drops every pixel reference. Bitmaps are not recycled: a display list may still use them. */
     private fun clearPixels() {
+        stopReveal(restore = true)
+        stopDetail()
+        gain = null
+        lastFacts = null
+        lastFactsFor = 0
         fadeJob?.cancel()
         fadeJob = null
         front = null
@@ -240,6 +353,62 @@ private class ViewerPhotoNode(
         thumb = null
         thumbShortSide = 0
         previewLong.intValue = 0
+    }
+
+    /**
+     * Starts (or restarts) the 1.5 s gain-map reveal for the page that owns the HDR entry.
+     * Nothing here recomposes: the loop writes the gain-map metadata and invalidates this
+     * draw node, the same contract as the develop fade.
+     */
+    private fun startReveal() {
+        val current = gain ?: return
+        // A page the user has already seen is at its full rendition. A new token (a swipe back)
+        // must not arm it to the minimum and dim it just to ramp again: that is the return-trip
+        // version of the flash.
+        if (revealFraction >= 1f) {
+            revealToken = revealEpoch
+            current.full()
+            return
+        }
+        revealToken = revealEpoch
+        revealJob?.cancel()
+        revealJob = null
+        if (reducedMotion) {
+            revealFraction = 1f
+            current.full()
+            invalidateDraw()
+            return
+        }
+        // Resume from where a quick return left the map instead of dropping to the minimum and
+        // ramping all over again. A fresh page starts at 0 (the file's `ratioMin`).
+        val from = revealFraction.coerceIn(0f, 1f)
+        val remainingMs = (HdrReveal.DURATION_MS * (1f - from)).coerceAtLeast(1f)
+        revealFraction = from
+        current.setFraction(from)
+        invalidateDraw()
+        revealJob = coroutineScope.launch {
+            val start = withFrameNanos { it }
+            while (isAttached) {
+                val now = withFrameNanos { it }
+                val elapsedMs = (now - start) / 1_000_000f
+                val t = (elapsedMs / remainingMs).coerceIn(0f, 1f)
+                val fraction = from + (1f - from) * HdrReveal.eased(t)
+                revealFraction = fraction
+                val map = gain ?: break
+                map.setFraction(fraction)
+                invalidateDraw()
+                if (t >= 1f) break
+            }
+        }
+    }
+
+    /** Cancels a running reveal. [restore] puts the photo back at its file's full rendition. */
+    private fun stopReveal(restore: Boolean) {
+        revealJob?.cancel()
+        revealJob = null
+        revealFraction = 0f
+        revealToken = 0L
+        if (restore) gain?.full()
     }
 
     /** Ends a fade immediately with the new frame kept: the old layer leaves in this frame. */
@@ -260,10 +429,69 @@ private class ViewerPhotoNode(
     private fun syncTiles() {
         val z = zoom
         if (active && z != null) {
-            tiles.start(coroutineScope, z, item, loader, fitW, fitH, previewLong)
+            if (gain != null) {
+                // HDR: one higher-resolution decode of the whole photo. No tile grid, no
+                // per-tile gain-map frame to disagree with the preview.
+                tiles.stop()
+                startDetail(z)
+            } else {
+                stopDetail()
+                tiles.start(
+                    coroutineScope,
+                    z,
+                    item,
+                    loader,
+                    fitW,
+                    fitH,
+                    previewLong,
+                    reducedMotion,
+                )
+            }
         } else {
             tiles.stop()
+            stopDetail()
         }
+    }
+
+    /**
+     * Watches the settled zoom on an HDR page and re-decodes the whole photo at the screen's
+     * resolution (capped at [DETAIL_CAP_PX]). The current preview stays underneath while the
+     * sharper one decodes; [show] fades it in. Only a settled zoom asks for a decode, and only
+     * when the result would be meaningfully denser than what is already on screen.
+     */
+    private fun startDetail(z: ViewerZoomReadout) {
+        detailJob?.cancel()
+        detailJob = coroutineScope.launch {
+            snapshotFlow { Triple(z.isSettled, z.scale, previewLong.intValue) }
+                .collect { (settled, scale, currentPreview) ->
+                    if (!settled || scale < DETAIL_MIN_SCALE) return@collect
+                    val fitLong = max(fitW.intValue, fitH.intValue)
+                    if (fitLong <= 0) return@collect
+                    val sourceLong = max(item.widthPx, item.heightPx)
+                    val displayed = fitLong * scale
+                    val want =
+                        min(
+                            if (sourceLong > 0) sourceLong else DETAIL_CAP_PX,
+                            min(
+                                DETAIL_CAP_PX,
+                                (displayed * DETAIL_HEADROOM)
+                                    .roundToInt()
+                                    .coerceAtLeast(fitLong),
+                            ),
+                        )
+                    if (want <= max(currentPreview, detailSide) * DETAIL_HEADROOM) {
+                        return@collect
+                    }
+                    val bitmap = loader.preview(item, want) ?: return@collect
+                    show(bitmap, fromDetail = true)
+                    detailSide = want
+                }
+        }
+    }
+
+    private fun stopDetail() {
+        detailJob?.cancel()
+        detailJob = null
     }
 
     private fun requestPreview() {
@@ -333,7 +561,7 @@ private class ViewerPhotoNode(
      * fade, or is dropped at once when [ViewerDevelop] says cut. A frame arriving mid-fade finishes
      * that fade first, so the stack never grows past these two.
      */
-    private suspend fun show(bitmap: Bitmap) {
+    private suspend fun show(bitmap: Bitmap, fromDetail: Boolean = false) {
         val first = back == null
         val previous = back ?: thumb
         val fromThumb = back == null && thumb != null
@@ -346,6 +574,40 @@ private class ViewerPhotoNode(
         back = Layer(bitmap.asImageBitmap(), contain = false)
         thumb = null
         previewLong.intValue = max(bitmap.width, bitmap.height)
+
+        // Arm the gain map at its minimum the frame it arrives. While the window is still SDR
+        // this is invisible; when the host enters HDR the map ramps from here instead of
+        // flashing the full boost for one frame.
+        val nextGain: HdrGainmapHandle? =
+            if (Build.VERSION.SDK_INT >= 34) HdrGainmap.of(bitmap) else null
+        val revealRunning = revealJob?.isActive == true
+        if (nextGain == null) {
+            // A sharper frame without a gain map means the HDR rendition ended here (a decode
+            // path that lost it, or a map that cannot boost). Flatten honestly rather than keep
+            // a map that no longer matches the pixels on screen.
+            stopReveal(restore = false)
+            gain = null
+        } else {
+            val previousFraction = revealFraction
+            gain = nextGain
+            nextGain.arm()
+            if (revealRunning) {
+                // A sharper rung landed mid-reveal: keep the same progress on the new map.
+                nextGain.setFraction(previousFraction)
+            } else if (revealToken != 0L && previousFraction >= 1f) {
+                nextGain.full()
+            }
+        }
+        val facts =
+            ViewerColorFacts(
+                mediaId = item.id.value,
+                hasGainMap = nextGain != null,
+                wideGamut = bitmap.colorSpace?.isWideGamut == true,
+            )
+        lastFacts = facts
+        lastFactsFor = item.id.value
+        if (active) onColorFacts?.invoke(facts)
+        if (nextGain != null && revealEpoch != revealToken) startReveal()
 
         val swap =
             ViewerDevelop.swap(
@@ -360,6 +622,7 @@ private class ViewerPhotoNode(
                 incomingWidthPx = bitmap.width,
                 incomingHeightPx = bitmap.height,
                 reducedMotion = reducedMotion,
+                qualityUpgrade = fromDetail,
             )
         if (swap == DevelopSwap.FADE && previous != null) startFade(previous)
         invalidateDraw()
@@ -459,6 +722,14 @@ private class TileLayer(private val invalidate: () -> Unit) {
     private var scope: CoroutineScope? = null
     private var collectJob: Job? = null
     private var regions: RegionSource? = null
+    private var reducedMotion = false
+
+    /**
+     * The detail layer fades in over the preview instead of popping tile by tile. It softens the
+     * sharpness change and hides any one-pixel seam at the first tile boundaries.
+     */
+    private var revealAlpha = 0f
+    private var revealJob: Job? = null
 
     /** Oriented source size once regions are open; -1 = not region-decodable. Snapshot state. */
     private val srcW = mutableIntStateOf(0)
@@ -484,9 +755,11 @@ private class TileLayer(private val invalidate: () -> Unit) {
         fitW: MutableIntState,
         fitH: MutableIntState,
         previewLong: MutableIntState,
+        reducedMotion: Boolean,
     ) {
         stop()
         this.scope = scope
+        this.reducedMotion = reducedMotion
         val itemLong = max(item.widthPx, item.heightPx)
         collectJob = scope.launch {
             snapshotFlow {
@@ -512,6 +785,9 @@ private class TileLayer(private val invalidate: () -> Unit) {
         srcW.intValue = 0
         srcH.intValue = 0
         scope = null
+        revealJob?.cancel()
+        revealJob = null
+        revealAlpha = 0f
     }
 
     /** Runs inside snapshotFlow: reads state, writes only plain fields, returns a signature. */
@@ -630,11 +906,34 @@ private class TileLayer(private val invalidate: () -> Unit) {
     private fun landed(tile: Tile) {
         cache.put(tile.key, tile)
         if (tile.key !in cache) return // evicted immediately (cannot happen: insert is protected)
+        val first = drawList.isEmpty()
         var i = 0
         while (i < drawList.size && drawList[i].sample >= tile.sample) i++
         drawList.add(i, tile) // coarse first, finer on top
+        if (first) startReveal()
         invalidate()
         pruneIfComplete()
+    }
+
+    /** Fades the whole detail layer in over the preview when its first tile lands. */
+    private fun startReveal() {
+        val scope = scope ?: return
+        if (revealAlpha >= 1f) return
+        if (reducedMotion) {
+            revealAlpha = 1f
+            return
+        }
+        revealJob?.cancel()
+        revealJob = scope.launch {
+            val start = withFrameNanos { it }
+            while (true) {
+                val now = withFrameNanos { it }
+                val elapsed = (now - start) / 1_000_000f
+                revealAlpha = (elapsed / TILE_REVEAL_MS).coerceIn(0f, 1f)
+                invalidate()
+                if (revealAlpha >= 1f) break
+            }
+        }
     }
 
     /** Once every wanted tile of the current sample is in, tiles of other samples can go. */
@@ -658,16 +957,20 @@ private class TileLayer(private val invalidate: () -> Unit) {
         currentSample = 0
         if (cache.size > 0) cache.clear()
         drawList.clear()
+        revealJob?.cancel()
+        revealJob = null
+        revealAlpha = 0f
     }
 
     fun draw(scope: DrawScope) {
         val list = drawList
-        if (list.isEmpty()) return
+        if (list.isEmpty() || revealAlpha <= 0f) return
         val w = scope.size.width
         val h = scope.size.height
+        val alpha = revealAlpha
         for (i in 0 until list.size) {
             val t = list[i]
-            scope.drawStretched(t.image, t.left * w, t.top * h, t.right * w, t.bottom * h, 1f)
+            scope.drawStretched(t.image, t.left * w, t.top * h, t.right * w, t.bottom * h, alpha)
         }
     }
 
@@ -675,5 +978,8 @@ private class TileLayer(private val invalidate: () -> Unit) {
         const val UNSETTLED = -1L
         const val RELEASE = -2L
         const val OPEN = -3L
+
+        /** Long enough to hide the detail pop, short enough to feel immediate. */
+        const val TILE_REVEAL_MS = 160f
     }
 }

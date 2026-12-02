@@ -106,10 +106,15 @@ class TileMathTest {
         val fit = 1440f
         // At fit: never.
         assertFalse(TileMath.needsTiles(1f, 2560, 8000, fit))
-        // 1.5x: preview 2560 >= 2160 * 1.2? no (2592) -> tiles.
-        assertTrue(TileMath.needsTiles(1.5f, 2560, 8000, fit * 1.5f))
-        // 1.4x: 2016 * 1.2 = 2419 <= 2560 -> preview is enough.
+        // Below the detail threshold: the preview is the whole image.
         assertFalse(TileMath.needsTiles(1.4f, 2560, 8000, fit * 1.4f))
+        assertFalse(TileMath.needsTiles(1.5f, 2560, 8000, fit * 1.5f))
+        // 1.6x: 2304 * 1.05 = 2419 <= 2560 -> preview still has a pixel per screen pixel.
+        assertFalse(TileMath.needsTiles(1.6f, 2560, 8000, fit * 1.6f))
+        // 2.0x: 2880 * 1.05 = 3024 > 2560 -> tiles.
+        assertTrue(TileMath.needsTiles(2f, 2560, 8000, fit * 2f))
+        // A landscape fit is covered further by the display-sized preview: 2424 / (1080*2) = 1.12.
+        assertFalse(TileMath.needsTiles(2f, 2424, 8000, 1080f * 2f))
         // Preview already full resolution.
         assertFalse(TileMath.needsTiles(4f, 3000, 3000, fit * 4f))
         // Source barely larger than preview: tiles at the chosen sample must beat it.
@@ -178,4 +183,5 @@ class TileMathTest {
         TileMath.orientedToRaw(0.1f, 0.2f, 0.3f, 0.6f, -270, out)
         assertArrayEquals(floatArrayOf(0.2f, 0.7f, 0.6f, 0.9f), out, 1e-6f)
     }
+
 }

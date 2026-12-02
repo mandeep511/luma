@@ -555,7 +555,7 @@ large local files.
 | 3 | Per-item load-failure diagnostics with a user-facing message and a retry | `aokf` classification + `aogg` backoff | S | Low |
 | 4 | Grid density control (Comfortable / Day / Month) that also selects the tier: bigger tiles → screen nail | `photos_allphotos_bottomsheet_gridcontrols_*`, `abdh.s()` | M | Medium |
 | 5 | Deep-zoom tiling with a heap-fraction tile cache (Luma has `TileLru` + `TileMath` already — the missing piece is the heap-based budget and hardware tiles) | `jzo` (10 MB default, resizable, `HARDWARE`), `aogm` flags | M | Medium |
-| 6 | Ultra HDR / gain-map awareness in the viewer (preserve the gain map, do not tone-map it away) | `hasGainmap()`, `photos_mediadetails_details_ultra_hdr` | L | High |
+| 6 | Ultra HDR / gain-map awareness in the viewer — **adopted 27 November 2026**: four-state window mode, 1.5 s gain-map reveal, one HDR detail decode at zoom. Details: [google-photos-hdr.md](../research/google-photos-hdr.md) | `hasGainmap()`, `photos_mediadetails_details_ultra_hdr` | L | Adopted |
 | 7 | Partial/placeholder-quality state that is *explained* ("showing a smaller copy until …") rather than silent | `photos_pager_autobackup_preview_quality_tooltip` | S | Low |
 | 8 | Motion-photo and cinematic toggles surfaced in viewer settings rather than hidden | `..._motion_photos_toggle_title`, `photos_cinematics_ui_*` | M | Low |
 

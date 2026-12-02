@@ -22,11 +22,21 @@ internal object TileMath {
     /** Upper bound for a preview or screen-nail long side. */
     const val PREVIEW_CAP_PX = 2560
 
-    /** The preview must be this much denser than the screen before tiles become unnecessary. */
-    const val PREVIEW_HEADROOM = 1.2f
+    /**
+     * The preview must be at least this dense relative to the screen before tiles become
+     * unnecessary. 1.05 is effectively "one preview pixel per screen pixel": a 2424 px preview
+     * covers a landscape 1080 fit through 2.2x zoom, which is where the old 1.2 headroom
+     * started swapping in tiles while the preview was still oversampled.
+     */
+    const val PREVIEW_HEADROOM = 1.05f
 
-    /** Below this zoom (relative to fit) the preview is always enough. */
-    const val MIN_TILE_SCALE = 1.01f
+    /**
+     * Below this zoom the preview is always the whole image, even for a portrait fit where the
+     * preview is exactly one screen pixel per screen pixel. Normal pinch-zoom stays a single
+     * uniform picture; tiles are a deep-zoom detail layer, as in Google Photos' 1-up before its
+     * `SubsamplingScaleImageView` base layer is engaged.
+     */
+    const val MIN_TILE_SCALE = 1.5f
 
     /** Extra ring decoded around the viewport, as a fraction of one tile. */
     const val MARGIN_TILES = 0.25f

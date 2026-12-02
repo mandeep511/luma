@@ -169,6 +169,9 @@ class PlatformViewerImageLoader(
                         }
                         // Display-only: upload once, no Java heap, no CPU copy on draw.
                         decoder.allocator = ImageDecoder.ALLOCATOR_HARDWARE
+                        // DEFAULT, not LOW_RAM: the low-RAM policy skips gain-map extraction
+                        // (AOSP ImageDecoder.cpp, preferRamOverQuality) and would silently
+                        // flatten every Ultra HDR photo.
                         decoder.memorySizePolicy = ImageDecoder.MEMORY_POLICY_DEFAULT
                     }
                 } catch (e: CancellationException) {
@@ -312,7 +315,7 @@ private class PlatformRegionSource(
                 )
                 if (rect.isEmpty) return@withContext null
                 options.inSampleSize = sampleSize.coerceAtLeast(1)
-                val tile =
+                val decoded =
                     traceSection("Viewer.decodeTile") {
                         try {
                             decoder.decodeRegion(rect, options)
@@ -320,7 +323,7 @@ private class PlatformRegionSource(
                             null // recycled under us, corrupt region, OOM-guard exceptions
                         }
                     } ?: return@withContext null
-                if (degrees == 0) tile else rotate(tile)
+                if (degrees == 0) decoded else rotate(decoded)
             }
         } finally {
             mutex.unlock()
