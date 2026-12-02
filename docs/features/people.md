@@ -202,11 +202,19 @@ Calibration:
 - a reflection or printed portrait of the same person stays above `.5`.
 
 Two guards keep the blast radius small: an anchored or must-linked face is never shed, and the
-victim must be a clear straggler (`centroid <= .55`). The second guard matters - 1817 is a genuine
-9+8 mix where the weaker face sits at `.674`, so picking one would be a coin flip and the
-CANNOT_LINK would exile a legitimate face; that case needs a split, not this rule. Replaying the
-rule on the snapshot sheds **13 faces from 6 people** (602: 7, 1825: 2, and one each in 599, 600,
-1709, 1783), all with centroid `.277-.453`.
+victim must be a clear straggler (`centroid <= .55`). The second guard matters - a 50/50 mix can put
+the weaker face at `.674`, where picking one would be a coin flip and the CANNOT_LINK would exile a
+legitimate face; that case needs a split, not this rule.
+
+**Measured on the phone, 3 December 2026.** A full foreground generation ran in **138 s** (plan
+87.5 s, `changed=true`) and reported `person-level strong attached=345`, `isolated review detached=1`,
+`photo-exclusive detached=8`, and a late duplicate merge of 1. The state then reports **0** remaining
+photo-exclusive candidates and **no real same-photo pair below .30** (171 pairs, lowest `.313`), so
+the rule converged. The same run separated a named person's confirmed anchor from an album that
+measured only `.418` to it: the album was re-created as unnamed person 2529 (991 faces, 4 below .35),
+and the name stayed on its own one-face person - the honest state, where before the name sat on a
+mismatched cluster. 599 is 2,833 faces with **29** below .35, 620 558 with 13, 600 1,568 with 6 and
+1709 943 with 2.
 
 ### Empty shell pruning
 
@@ -267,10 +275,15 @@ detections stay above `.5`. Generated grids repeat one character at `.31-.58`, b
 in this catalog exceeds the splitter's 512-face cap, so the cap - not this threshold - keeps grids
 whole.
 
-This is what the small-person rejection above cannot do: 1817's 9+8 blocks measure cross `.315`
-(inside the `.33` gate), and its five shared photos place the two men at `.288-.408` - a genuine
+This is what the small-person rejection above cannot do: 1817's 9+8 blocks measured cross `.315`
+(inside the `.33` gate), and its five shared photos placed the two men at `.288-.408` - a genuine
 two-man mix that the old guard blocked. 1965 (cross .362) and 1887 (.353) stay above the cross gate
 and are untouched. The guard is unit-tested at `.17`/`.26`/`.41` (allow) and `.5`/`.94` (block).
+
+By 3 December the owner's own curation had already separated 1817's two men (it is a single
+10-face, 10-photo identity with no two-block structure), so the full generation reported
+`separated=0`; the guard remains as the general rule for the next such pair rather than a device
+fix to 1817.
 
 ### Same-photo low-similarity pairs are generated grids
 
