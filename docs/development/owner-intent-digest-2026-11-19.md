@@ -55,7 +55,7 @@ honest Models rows, "Cutouts need a one-time download." + Set up).
 
 **Interpretation.** The owner rejected a *forecast-based* "warm" refusal on a cool phone. Fixed:
 refuse only on measured SEVERE heat or battery under the floor; the copy names the real cause. This
-is now a standing product rule (the taste skill's honesty section).
+is now a standing product rule (the Gallery taste skill's honesty section).
 
 ## 4. Device sanctity — the heads-up incident (a new standing rule)
 

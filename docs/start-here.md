@@ -18,7 +18,7 @@ Exact artifact, device checks and remaining runtime defects are in the verificat
 1. Read [project state](project-state.md) and the [open-work queue](development/open-work.md): what
    changed, what is committed, and what remains unverified — the queue is the single live list of
    what is not done.
-2. Read [AGENTS.md](../AGENTS.md), the [taste skill](../.agents/skills/taste/SKILL.md) (required before
+2. Read [AGENTS.md](../AGENTS.md), the [Gallery taste skill](../.agents/skills/gallery-taste/SKILL.md) (required before
    non-trivial work), the [workflow](development/workflow.md) and the
    [craftsmanship standard](quality-standard.md) before changing anything. The current operating
    model is owner-coordinated: a bigger agent owns People convergence, cutouts and cross-feature GPU
@@ -67,7 +67,7 @@ Settings AI adapter, durable Search setup and the merged GPU-space runtime are i
 user instruction (U35) permits multiple independent feature builders in parallel, each with clear
 file ownership, dependency coordination and isolation for overlapping work. Review frozen batches
 independently and batch broader checks. On this low-memory Windows host, keep one Gradle invocation
-at a time. Use the [taste skill](../.agents/skills/taste/SKILL.md) for native Kotlin/Compose work;
+at a time. Use the [Gallery taste skill](../.agents/skills/gallery-taste/SKILL.md) for native Kotlin/Compose work;
 ignore its inapplicable web directions. Record exact scope, outcome and limitations separately for
 compilation, tests, lint, runtime/visual checks and physical performance.
 

@@ -4,7 +4,7 @@ Status: implemented on `fix/vault-door`; the crash path and the setup were exerc
 emulator, while the physical Pixel 9 detached before the verification run (see §13). This doc is
 the brief, the design contract, and the evidence ledger for the Locked folder. It follows the
 [quality standard](../quality-standard.md) and the project
-[taste skill](../../.agents/skills/taste/SKILL.md).
+[Gallery taste skill](../../.agents/skills/gallery-taste/SKILL.md).
 
 ## Brief (written before code)
 

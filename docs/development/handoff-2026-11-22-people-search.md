@@ -105,8 +105,8 @@ Committed on `main`:
 - **`166dfea` — people and faces in search.** People strip with real covers/counts, per-query
   `Hide people`, a non-destructive region editor (draw/move/resize, no zoom), and a person route.
   `feature/search` 94/0; `:app:compileDebugKotlin` passed. Design notes:
-  `docs/development/holistic-feature-parity.md`; the taste skill gained an eight-question feature
-  parity interview.
+  `docs/development/holistic-feature-parity.md`; the taste skill (`gallery-taste` since v3.0) gained
+  an eight-question feature parity interview.
 - **`2f5e16d` — v7.4 batch.** Centroid ladder .74→.34, absorbed-series separation, small-identity
   protection, unrelated-fusion split, evidenced fragment merge. Device audit: 0 share-based
   duplicate pairs (v6: 4), 15 misplaced, media-1277 collage closed. Residuals: 718/599, 689/690,

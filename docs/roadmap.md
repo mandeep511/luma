@@ -69,7 +69,7 @@ are the original ones. For current state, read [project state](project-state.md)
 4. **PEOPLE-02 face quality.** Re-embed under the RGB producer version and recalibrate the threshold
    on a labelled set, then verify naming/merge/split/revocation.
 5. **VAULT-01 and UI research.** The reserved `feature/locked-folder` and `explore/ui-ux` branches
-   have no commits yet; start from the taste skill's lane and dial.
+   have no commits yet; start from the Gallery taste skill's lane and dial.
 6. **REL-01 packaging and QUAL-01 gates.** Current signed multi-device APK, lint, benchmarks.
 
 ### INT-01 — Protect and reconcile saved integration (shared prerequisite)

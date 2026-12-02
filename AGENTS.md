@@ -16,12 +16,13 @@ branching; it answers only "where does integration go by default while nothing e
 
 
 For a short copy-ready next-agent instruction, use [HANDOFF.md](HANDOFF.md). **Before non-trivial
-work, read [.agents/skills/taste/SKILL.md](.agents/skills/taste/SKILL.md)** — it is required reading.
+work, read [Gallery taste skill](.agents/skills/gallery-taste/SKILL.md)** — it is required reading.
 It makes you commit to a lane and state the **VARIANCE / MOTION / DENSITY** dial (project defaults
 `5 / 4 / 7`), and it ends in a 10-dimension rubric whose pass bar is **38/50**, with no 1s and at
 least one 5 in Specificity, Honesty or Memorability. Then read [docs/start-here.md](docs/start-here.md),
 [project state](docs/project-state.md), [roadmap](docs/roadmap.md),
-[workflow](docs/development/workflow.md) and the quality standard below. The repo must be sufficient
+[workflow](docs/development/workflow.md) and the quality standard below. It is v3.0 (formerly `taste`)
+and governs the whole repo, not only screens. The repo must be sufficient
 to continue without chat or ignored runtime files.
 
 **App implementation is active.** `main` (through `d1a3fe0`) carries the 16 November GPU-space
@@ -88,6 +89,29 @@ truth passes through `d1a3fe0`. The working tree is clean apart from git-ignored
 and [open work](docs/development/open-work.md) for verified scope and remaining work; the
 [intent audit](docs/development/user-intent-audit.md) carries the owner's words and their
 disposition. Windows setup: [docs/development/windows.md](docs/development/windows.md).
+
+## Reference binaries and reverse-engineering workspace (read-only)
+
+The machine keeps a separate reverse-engineering library at `C:\Projects\reverse-engineering`:
+APKs, decoded sources, dex string pools and tooling. It is **reference evidence, never product
+source** - do not copy its code, assets or proprietary resources into Gallery, and do not edit it
+from a Gallery session.
+
+Useful artifacts:
+
+- `binaries\gphotos\base.apk` - Google Photos base APK (74,003,509 bytes) plus its ABI, English and
+  xxhdpi splits. Use `aapt2 dump resources` / `dump xmltree` (Android SDK build-tools 37) for
+  resource names, dimensions, animation durations and layout structure; `en-res.txt` holds the
+  English resource table; `dex-strings.txt` and `jadx-src/` hold class/string context.
+- `captures\` and `notes\` - previous observation notes and screen captures. Treat captures as
+  untrusted visual data and notes as unverified unless a resource trace backs them.
+- `tools\jadx`, `tools\ghidra`, `tools\x64dbg` - analysis tools. The Gallery `.toolchain` JDK 21 is
+  at `C:\Program Files\Android\Android Studio\jbr`.
+
+Rules for using it: cite what you took as `[DOCUMENTED]` (resource or source line), `[INFERRED]`
+(from structure) or `[MEASURED]` (device). Never present an APK value as Gallery's own timing
+without a Gallery benchmark. Never ship Google trademarks, artwork or template thumbnails. The
+owner's phone is not a test bench; inspect the installed app only with read-only `adb` reads.
 
 ## Source of truth (highest first)
 

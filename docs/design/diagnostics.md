@@ -20,7 +20,7 @@ Principles applied (from the three design skills and the dataviz skill):
 4. **Motion that answers something.** The only continuous motion is the data itself. The lane timeline eases left between 4 Hz redraws so it never steps; the live dot pulses once a second; tabs slide a thumb in 180 ms. Reduced motion stops the dot and the timeline easing (the tick then steps).
 5. **Every state designed.** Live, frozen, empty (nothing stopped in the last hour), loading (shimmer on export), busy (capture), disabled (two traces stored), error (exporter endpoint), destructive confirm.
 
-Skills loaded for this work: `anthropic-skills:design-taste-frontend`, `anthropic-skills:frontend-design`, `frontend-design:frontend-design`, `dataviz`. Where they conflict with the Gallery language, the language wins: the taste skill's ban on serifs in dashboards and its preference for Geist or mono were overruled by `tokens.css` (Newsreader for titles, Figtree everywhere else; numbers use Figtree tabular figures, not a mono face).
+Skills loaded for this work: `anthropic-skills:design-taste-frontend`, `anthropic-skills:frontend-design`, `frontend-design:frontend-design`, `dataviz`. Where they conflict with the Gallery language, the language wins: the external `design-taste-frontend` skill's ban on serifs in dashboards and its preference for Geist or mono were overruled by `tokens.css` (Newsreader for titles, Figtree everywhere else; numbers use Figtree tabular figures, not a mono face).
 
 ## 2. Entry
 

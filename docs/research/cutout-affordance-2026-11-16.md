@@ -261,7 +261,7 @@ instant. Only the glow is withheld.
 ### 4.6 Repeat behaviour — once per photo, ever
 
 **The glow fires once per `(mediaId, revision, modelVersion)`, not once per open.** The argument is the
-taste skill's, not an optimisation:
+Gallery taste skill's, not an optimisation:
 
 - **Motion is not wallpaper.** A 1.3 s entrance on every open of 23,000 photos is the anti-pattern the
   skill names. Repetition turns the glow into chrome, and chrome that moves is wallpaper.
@@ -505,7 +505,7 @@ added More-sheet `Lift subject` row as the accessible entry.
 
 **Why not "ship".** The model has no confidence head, and the four statistics are a reject filter.
 The only thing that converts them into a promise is measurement on our own photos. Without it, the
-glow is decoration that lies — the exact failure the taste skill calls "fake capability".
+glow is decoration that lies — the exact failure the Gallery taste skill calls "fake capability".
 
 **Why not "don't".** The structural signals are strong enough to be worth calibrating: background
 grabs touch borders, full-frame masks have a degenerate area, scattered predictions have low component

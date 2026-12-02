@@ -1,10 +1,10 @@
 ---
-name: taste
-description: Choose and defend tasteful, specific, non-generic work across UI, UX, motion, features, code, algorithms, architecture and docs. Use before any non-trivial build, when the user says "make it tasteful", "ultra polished", "not generic", "production depth", "feels AI", "make it feel expensive", "don't ship MVP", "reuse so we don't drift", or when two options look equally fine and nobody has committed.
-version: "2.0"
+name: gallery-taste
+description: The taste contract for Gallery (app.luma.*), this repository's native Android gallery. Choose and defend specific, non-generic work across Compose UI, UX, motion, features, Room schemas, the search and index pipeline, architecture and docs. Use before any non-trivial build in this repo, and when the owner says "make it tasteful", "ultra polished", "not generic", "production depth", "feels AI", "make it feel expensive", "don't ship MVP", "reuse so we don't drift", or when two options look equally fine and nobody has committed. Web-prototype and HTML rules do not transfer; translate intent into Kotlin/Compose.
+version: "3.0"
 ---
 
-# Taste
+# Gallery taste
 
 Taste is not decoration. It is the visible evidence that someone decided.
 
@@ -15,6 +15,22 @@ anything else?"**
 
 This skill is the brief, not the buffing. It runs before the first component, query, migration or
 commit message.
+
+---
+
+## Scope
+
+This is the taste contract for **Gallery** — the native Android gallery in this repository
+(`app.luma.*`, applicationId `app.luma.gallery`). It governs how work here is chosen and defended.
+
+- **In scope:** Kotlin/Compose screens and the `core/designsystem` tokens behind them, motion, Room
+  schemas and migrations, the search/index pipeline, ML surfaces, and `docs/`.
+- **Out of scope:** the HTML prototypes in `design/explorations/`. They are reference evidence, never
+  deliverables. CSS, JavaScript and breakpoint rules do not transfer — what transfers is intent, and
+  the medium is Compose.
+- **Subordinate to the contract:** `docs/spec.md` wins every product-contract conflict. This skill
+  decides *how to choose*; the spec decides *what ships*. Where they disagree, record the decision and
+  amend the spec — don't improvise.
 
 ---
 
@@ -35,6 +51,25 @@ Two dial rules:
 - **The photos are the highest-contrast element on screen.** If a control competes with a thumbnail
   for attention, the control is wrong.
 - **Density is not clutter.** A dense grid is calm when alignment is strict and chrome is thin.
+
+---
+
+## Where Gallery already decided
+
+Do not re-litigate these; build inside them. Each is an owner decision with a home in the repo.
+
+- Two themes ship — light pearl (ivory, dark taupe, restrained bronze, editorial serif titles) and
+  Umber night. `docs/design-tokens.md` owns the values.
+- Motion is the lens language in `docs/design/motion.md`, not a house style of your choosing.
+- Root navigation is All / Folders / Explore plus a separate AI Search circle. Child tasks replace
+  the root chrome; they don't stack another bar on top of it.
+- Continuity is a contract: date, photo, selection and scroll position survive round trips.
+- Gestures never wait for inference. AI results show their source evidence.
+- Nearly every behaviour is a setting. When clarity fights chrome, choose the lighter UI and add the
+  setting — but indicators stay informative and quiet.
+- The benchmark device is a Pixel 9 at 23 000 photos: one-handed, cold, offline, after a kill.
+- Performance is taste: a 16 ms budget, update in place, ≤4 Hz text, nothing on the main thread that
+  isn't drawing.
 
 ---
 
@@ -406,11 +441,29 @@ The test: *"If someone asked why this is like this, do I have an answer that isn
 
 ## References
 
-- `C:\Games\Beep\AfterHours\.agents\skills\taste\SKILL.md` — the narrative-case version this inherits.
+Repo, authoritative and in order:
+- `docs/spec.md` — product, design and engineering contract; wins conflicts.
+- `docs/design-system.md`, `docs/design-tokens.md` — semantic tokens, two type families, both themes.
+- `docs/design/motion.md` — the lens language.
+- `docs/quality-standard.md` — craftsmanship standard and the verification loop.
+- `docs/screen-specs/` — per-screen contracts. `docs/features/` — per-feature how-it-works docs.
+- `docs/development/holistic-feature-parity.md` — the worked parity example.
+- `docs/decisions.md` — rationale for decisions already taken.
+- Evidence discipline: `docs/research/embedding-acceleration/` (state → config → failures).
+
+Priors this inherits. None outrank the contract, none ship with this repo:
 - `design-deeper` — reader interrogation, translation playbook, pattern arsenal, multi-scenario test.
-- `layout` — space as material, squint test, rhythm, card-monotony.
 - `design-taste-frontend` — variance/motion/density dials, state completeness, AI tells.
 - Anthropic, *Improving frontend design through Skills* — distributional convergence, prompt at the
   right altitude, the second local maximum, skills as organisational knowledge.
-- Product contract: `docs/spec.md`, `docs/design-system.md`, `docs/design/motion.md`.
-- Evidence discipline: `docs/research/embedding-acceleration/`.
+- The AfterHours narrative case that Gallery's v1 paraphrased and v2 replaced.
+
+---
+
+## History
+
+- **v3.0** (Nov 2026) — renamed `taste` → `gallery-taste` and scoped to Gallery. Added Scope and
+  "Where Gallery already decided"; made the repo contract and token docs the authority; dropped the
+  inapplicable web-layout rule and the external file path this used to inherit from.
+- **v2.0** — rewritten; dial defaults 5 / 4 / 7; eight-question feature-parity interview added.
+- **v1.x** — first version, paraphrased from the AfterHours narrator case.

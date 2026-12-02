@@ -119,8 +119,8 @@ assignment (U47).
 instructions — never a bare "canceled". Landed as the pack lifecycle: re-arm on freed
 space/network with bounded backoff, honest Models rows (`Needs ~180 MB free · 3.0 GB available`),
 and consuming surfaces that point to the download ("Cutouts need a one-time download." + Set up).
-Same register as the taste skill's honesty rules
-([SKILL.md](../../.agents/skills/taste/SKILL.md)) and [the quality standard](../quality-standard.md).
+Same register as the Gallery taste skill's honesty rules
+([SKILL.md](../../.agents/skills/gallery-taste/SKILL.md)) and [the quality standard](../quality-standard.md).
 
 ### <a id="u40"></a>U40 — Gate honesty: refusals name their real cause
 

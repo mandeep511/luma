@@ -230,7 +230,7 @@ surfaces; recorded in [message-truth-sweep](message-truth-sweep.md#routed-items-
 
 On `main`: the research series at `docs/research/embedding-acceleration/`, the model surveys at
 `docs/research/models/`, the cutout spec, the unlock-ripple reference, and the two skills —
-`.agents/skills/taste` (v2.0) and `.agents/skills/model-discovery`.
+`.agents/skills/gallery-taste` (v3.0) and `.agents/skills/model-discovery`.
 
 Unmerged code lanes worth knowing about: `fix/face-timeshare` (the faces-majority 70/30
 restructure, stood down), `people-grouping-wip` (the delivered grouping upgrade, preserved), and
