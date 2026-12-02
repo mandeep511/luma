@@ -7,6 +7,7 @@ The repository owns assignments; the shared runtime supplies detected faces and 
 Product/design contracts: [spec](../spec.md), [empty states](../design/empty-edge-states.md),
 [adaptive layouts](../design/adaptive-layouts.md), [convergence design](../architecture/people-convergence.md).
 Current measured scope: [22 November investigation](../development/people-vector-refinement-2026-11-22.md).
+Coverage diagnosis and the path past 69 %: [coverage](people-coverage.md).
 
 ## Entry points
 
