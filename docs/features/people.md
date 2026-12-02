@@ -265,6 +265,22 @@ overlap as well. A split rule with `cross <= .33` would have split 2345, 1718 an
 candidates for the reviewed Split; the data here does not contain the signal that would make the
 choice automatic.
 
+Re-checked on the 3 December state (after the full generation): 1748 5 faces as 3+2, cross `.305`;
+2119 11 as 2+9, `.264`; 2333 6 as 4+2, `.355`; 1877 6 as 2+4, `.421`; 2343 4 as 2+2, `.312`. **None
+has a same-photo pair below `.45`** - every face sits on its own photo - so the photo-exclusive rule
+cannot act on them, and none has a minority block with an external home (best below `.68` with
+two-photo support, or `.75`), so a transfer would be a guess. Unchanged and still unsplittable on
+this evidence.
+
+### Inspected: the sub-.35 tails are hard modes, not foreign faces
+
+The remaining faces below `.35` to their person's centroid were rendered against their nearest album
+neighbours: 620 (13), 600 (6), 2529 (4), 1709 (2). Every one is the right person in a hard mode -
+mirror selfies and low light in 600, glasses and wedding-string lighting in 2529, stage lighting in
+1709, beach profiles with hands over the face and kisses in 620. None is a different identity, so
+the counts are the model's pose/lighting limit, not a grouping defect. 599's 29 were reviewed
+earlier (two owner-confirmed children, Holi/white-turban modes and three accepted sub-floor faces).
+
 ### Allowed: a divergent split when the halves share a photo
 
 The divergent splitter used to refuse any halves that share a photo, because that is what a collage
