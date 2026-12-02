@@ -272,6 +272,34 @@ cannot act on them, and none has a minority block with an external home (best be
 two-photo support, or `.75`), so a transfer would be a guess. Unchanged and still unsplittable on
 this evidence.
 
+Four further discriminators were then measured on the five true mixes and the three legitimate
+controls (1718 child age progression, 2292 face paint, 2345 outfits):
+
+```text
+person      day-overlap   third-person Jaccard   clusters   size/quality
+1748 TRUE   0.00          0.00                   1/1        122/78  .89/.90
+2119 TRUE   1.00          0.00                   1/1        116/97  .90/.91
+2333 TRUE   0.00          0.20                   1/1        115/68  .90/.88
+1877 TRUE   1.00          0.92                   1/1         52/51  .90/.90
+2343 TRUE   1.00          0.07                   1/1         52/110 .89/.92
+1718 legit  1.00          0.15                   1/1         91/54  .90/.90
+2292 legit  1.00          0.22                   1/1         58/217 .90/.88
+2345 legit  1.00          0.14                   1/1        134/73  .90/.92
+```
+
+None separates the groups: 1877 is a same-event true mix with Jaccard `.92`, while 1718's legitimate
+age progression sits on disjoint days; clusters are one block everywhere and size/quality overlap.
+The automatic split stays rejected - not for lack of trying, but because every candidate signal
+classifies at least one legitimate mode as two people.
+
+### The remaining sub-threshold overlap pairs, inspected
+
+All 12 pairs on the 3 December state were rendered: 1852/2022 is the owner's protected split;
+2369/2340, 1785/2369, 1930/2369 and 1930/2340 are Holi/fort lookalikes; 1819/2333 is the two similar
+men at `.588` with one supporting photo; 1926/2340 and 1926/2369 are eight shots of a printed Aadhaar
+card against real women; 600/2531 is a woman against a **child** (party hat, traditional dress); the
+rest carry zero or one supporting photo. None reaches the `.66` nearest gate, so none is merged.
+
 ### Inspected: the sub-.35 tails are hard modes, not foreign faces
 
 The remaining faces below `.35` to their person's centroid were rendered against their nearest album
