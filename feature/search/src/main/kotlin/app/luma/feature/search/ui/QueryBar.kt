@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import app.luma.core.common.automation.AutomationTag
 import app.luma.core.model.AiFilter
 import app.luma.core.model.MediaKind
 import app.luma.core.model.SuggestionKind
@@ -73,6 +74,7 @@ internal fun QueryField(
         },
         focusRequester = focusRequester,
         clearContentDescription = stringResource(R.string.search_clear),
+        automationTag = AutomationTag.SEARCH_FIELD,
         trailing =
             if (onImageQuery == null) null
             else {

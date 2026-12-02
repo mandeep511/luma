@@ -92,6 +92,7 @@ dependencies {
     implementation(libs.androidx.tracing)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.core)
+    implementation(libs.kotlinx.serialization.json)
     implementation(libs.metrox.viewmodel)
     implementation(libs.metrox.viewmodel.compose)
 

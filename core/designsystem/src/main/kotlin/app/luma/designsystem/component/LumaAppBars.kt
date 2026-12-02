@@ -31,7 +31,9 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import app.luma.core.common.automation.AutomationTag
 import app.luma.designsystem.foundation.LumaText
+import app.luma.designsystem.foundation.lumaNode
 import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.theme.LumaTheme
 
@@ -139,7 +141,9 @@ fun LumaRootHeader(
             LumaText(
                 title,
                 style = type.display,
-                modifier = Modifier.semantics { heading() },
+                modifier =
+                    Modifier.semantics { heading() }
+                        .lumaNode(id = AutomationTag.HEADER_TITLE, label = title),
                 maxLines = 1,
             )
             if (subtitle != null) {
@@ -183,7 +187,18 @@ fun LumaTopAppBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (onBack != null) {
-                LumaIconButton(navigationIcon, backContentDescription, onClick = onBack)
+                LumaIconButton(
+                    navigationIcon,
+                    backContentDescription,
+                    onClick = onBack,
+                    modifier =
+                        Modifier.lumaNode(
+                            id = AutomationTag.SCREEN_BACK,
+                            label = backContentDescription,
+                            role = "button",
+                            onClick = onBack,
+                        ),
+                )
             } else {
                 Spacer(Modifier.width(12.dp))
             }

@@ -42,9 +42,11 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import app.luma.core.common.automation.AutomationTag
 import app.luma.designsystem.foundation.LumaIcon
 import app.luma.designsystem.foundation.LumaIndication
 import app.luma.designsystem.foundation.LumaText
+import app.luma.designsystem.foundation.lumaNode
 import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.theme.LumaTheme
 
@@ -64,6 +66,10 @@ fun LumaSearchField(
     focusRequester: FocusRequester? = null,
     clearContentDescription: String = "Clear search",
     trailing: (@Composable () -> Unit)? = null,
+    /** Stable agent/UiAutomator id for the editable field; null keeps the field untagged. */
+    automationTag: String? = null,
+    /** Stable id for the optional leading Back control; defaults to the shared child-screen id. */
+    backAutomationTag: String? = AutomationTag.SCREEN_BACK,
 ) {
     val colors = LumaTheme.colors
     val source = remember { MutableInteractionSource() }
@@ -78,7 +84,21 @@ fun LumaSearchField(
     val title = LumaTheme.typography.title
     val searchStyle = remember(title, colors.content) { title.copy(color = colors.content) }
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        if (onBack != null) LumaIconButton(LumaIcons.ArrowBack, "Back", onClick = onBack)
+        if (onBack != null)
+            LumaIconButton(
+                LumaIcons.ArrowBack,
+                "Back",
+                onClick = onBack,
+                modifier =
+                    if (backAutomationTag == null) Modifier
+                    else
+                        Modifier.lumaNode(
+                            id = backAutomationTag,
+                            label = "Back",
+                            role = "button",
+                            onClick = onBack,
+                        ),
+            )
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
@@ -87,6 +107,10 @@ fun LumaSearchField(
                     .then(
                         if (focusRequester != null) Modifier.focusRequester(focusRequester)
                         else Modifier
+                    )
+                    .then(
+                        if (automationTag == null) Modifier
+                        else Modifier.lumaNode(id = automationTag, label = placeholder)
                     )
                     .heightIn(min = LumaTheme.layout.fieldHeight)
                     .drawBehind {

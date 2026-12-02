@@ -23,6 +23,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import app.luma.core.common.automation.AutomationTag
 import app.luma.core.model.MediaAccessLevel
 import app.luma.designsystem.component.LumaButton
 import app.luma.designsystem.component.LumaButtonStyle
@@ -38,6 +39,7 @@ import app.luma.designsystem.component.LumaStatePanel
 import app.luma.designsystem.component.lumaHeaderLight
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.foundation.lumaClickable
+import app.luma.designsystem.foundation.lumaNode
 import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.theme.LumaTheme
 import java.text.NumberFormat
@@ -75,6 +77,13 @@ internal fun AllTitle(
                     contentDescription = stringResource(R.string.all_view_options),
                     onClick = onViewOptions,
                     style = LumaIconButtonStyle.Tonal,
+                    modifier =
+                        Modifier.lumaNode(
+                            id = AutomationTag.ALL_VIEW_OPTIONS,
+                            label = stringResource(R.string.all_view_options),
+                            role = "button",
+                            onClick = onViewOptions,
+                        ),
                 )
             },
         )

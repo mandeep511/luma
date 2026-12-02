@@ -55,6 +55,9 @@ interface AppGraph : ViewModelGraph {
 
     val librarySync: LibrarySync
 
+    /** Timeline reader for the automation `library` command (list ids to open in the viewer). */
+    val timelineRepository: app.luma.core.data.TimelineRepository
+
     val memoriesRepository: app.luma.core.data.api.MemoriesRepository
 
     val thumbnailPipeline: ThumbnailPipeline

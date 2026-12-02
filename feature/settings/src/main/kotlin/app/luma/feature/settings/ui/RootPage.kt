@@ -38,6 +38,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.luma.core.common.automation.AutomationTag
 import app.luma.core.preferences.SettingKeys
 import app.luma.core.preferences.SettingsPage
 import app.luma.core.preferences.SettingsRegistry
@@ -48,6 +49,7 @@ import app.luma.designsystem.component.LumaSwitch
 import app.luma.designsystem.component.lumaScrollIndicator
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.foundation.lumaClickable
+import app.luma.designsystem.foundation.lumaNode
 import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.theme.LumaTheme
 import app.luma.feature.settings.SettingsController
@@ -123,6 +125,7 @@ fun RootPage(c: SettingsController, onLeave: () -> Unit) {
                 onValueChange = { search.query = it },
                 placeholder = "Search settings",
                 onBack = onLeave,
+                automationTag = AutomationTag.SETTINGS_SEARCH,
                 modifier = Modifier.padding(horizontal = 16.dp),
             )
         }
@@ -232,6 +235,13 @@ private fun RoomRow(room: SettingsPage, c: SettingsController) {
     val changed = remember(room.id) { c.pageChanged(room.id) }.collectAsState()
     SettingRow(
         label = room.title,
+        modifier =
+            Modifier.lumaNode(
+                id = AutomationTag.settingsRoom(room.id),
+                label = room.title,
+                role = "button",
+                onClick = { c.open(room.id) },
+            ),
         subtitle = summary,
         changed = changed,
         leadingIcon = roomIcon(room.icon),
