@@ -94,37 +94,71 @@ straightforward drop-in if we accept 261 MB.
 Also worth adding regardless of model: horizontal-flip TTA (average of the two embeddings),
 and set/medoid templates instead of a plain mean centroid, which dilutes under varied pose.
 
+### Measured on our own faces: the model is not the bottleneck
+
+`tools/people/bakeoff_fetch.py` + `bakeoff_eval.py` pull 352 labelled faces (88 people,
+median 64 px), align them with YuNet and the ArcFace template, and score each model by
+verification (AUC, TAR at fixed FAR) and leave-one-out rank-1. Preprocessing is selected by
+data: the best variant is RGB with `(x-127.5)/127.5`, and the wrong ones lose 2-3 points.
+
+| Model | TAR@1e-3 | TAR@1e-3 + flip TTA | 40-56 px | 56-80 px | rank-1 |
+|---|---:|---:|---:|---:|---:|
+| ArcFace R50 w600k (ours) | **0.979** | **0.983** | **0.976** | 0.987 | 1.000 |
+| LVFace-T | 0.930 | 0.939 | 0.911 | 0.987 | 1.000 |
+
+**LVFace-T is worse than what we ship, especially on the small faces that matter.** Rank-1 is
+saturated for both (88 people is an easy gallery), so the FAR tail is the informative column. The
+published TinyFace spread did not reproduce on our crops - a 77 MB ViT-T trained on Glint360K does
+not beat an R50 trained on WebFace600K here. The model swap is **rejected on our own data**;
+CVLFace ViT-KPRPE remains the only untested candidate and its 261 MB cost now needs a reason.
+
+Caveat, stated plainly: this probe set is drawn from faces the system already grouped. It measures
+"can the model tell these people apart", not "can it find a partner for a parked face". The parked
+tail needs labels, and the audit below is the substitute.
+
 ## Levers, ranked by measured or expected gain
 
 | # | Lever | Where | Expected faces | Risk / cost |
 |---|---|---|---:|---|
 | 1 | Reciprocal-kNN + hub suppression for grouping | `PeopleBatch`, `OnlineFaceClusterer` | +1,300-1,800 | medium: needs artwork filter |
 | 2 | Allow 2-photo persons (`MIN_CLUSTER_FACES` 3 -> 2) after a precision gate | `CatalogPeopleRepository` | +337 | low; person grid grows |
-| 3 | Embedding model swap (LVFace-T or CVLFace ViT) | `ModelPacks`, `ArcFaceEmbedder` | +500-1,000 | medium: new model pack, re-embed |
+| ~~3~~ | ~~Embedding model swap (LVFace-T / CVLFace ViT)~~ | - | **rejected on our data** | see bake-off above |
 | 4 | Flip TTA + medoid/set templates | embedder + `PeopleStrongAttachments` | +100-300 | low |
 | 5 | Score normalisation (cohort z-norm) per person | attach/merge scoring | +100-200, fewer false merges | low |
 | 6 | Artwork/printed-matter filter (CLIP/SigLIP zero-shot) | detector stage | removes ~200-500 from the pool | low, improves 1 |
-| 7 | Materialise one-photo identities ("possible people") | product + schema | +1,500 | product decision |
+| 7 | Materialise one-photo identities ("possible people") | product + schema | +1,500 (**the 96 % lever**) | product decision |
 | 8 | Calibrated probability (cos, margin, quality, size) instead of hard gates | attach | better Review ordering | medium |
 
-## The 96 % arithmetic, honestly
+## Coverage depends on the denominator
 
-Non-Not-a-face, non-Stranger faces: 17,225. 96 % of that is 16,536, i.e. 4,612 more than today.
+The 69 % is measured over all 17,324 detected faces, and **1,786 of those are below 40 px** — a
+floor below which the system never assigns a face (`MIN_AUTOMATIC_FACE_PX`). Over the 15,538 faces
+at 40 px or more, assignment is 76.7 %.
 
-- Perfect grouping of everything linkable at `.45`: +2,021 -> **80.9 %**.
-- Add the 1,527 no-partner faces as one-photo identities: -> **89.8 %**.
-- The remaining ~1,000 faces need a model that gives them a partner at all.
+| Scope | Faces assigned | Share |
+|---|---:|---:|
+| All detected faces | 11,924 | 68.8 % |
+| Faces >= 40 px (assignable) | 11,924 | 76.7 % |
+| All faces, one-photo identities materialised | 15,440 | 89.1 % of all |
+| Faces >= 40 px, same | 15,440 | **99.4 %** |
 
-So 96 % is reachable **only** with both a stronger model and one-photo identities counted. It is
-not reachable by tuning thresholds on the current embeddings - the measurement above closes that
-question. Precision at 99.9 % is already better than the 96 % target.
+So "96 %" has two honest answers:
+
+- **96 % of assignable faces is within reach.** Grouping the 2,021 linkable parked faces gives
+  89.7 %; materialising the remaining 1,527 as one-photo identities gives 99.4 %. The blocker is the
+  product rule `MIN_CLUSTER_FACES = 3`, not the algorithm.
+- **96 % of every detected face is unreachable** while the 40 px floor exists. The ceiling is
+  `(17,324 - 1,786 - 66 Not-a-face - 33 Stranger) / 17,324 = 89.1 %`.
+
+The no-partner tail was inspected rather than assumed: 48 faces sampled across its size range show
+mostly **real people who appear exactly once** (wedding guests in group shots), about a tenth
+screenshots, illustrations and a chandelier, and the rest blurred or occluded. That is why no
+clustering policy can place them — and why a face/not-a-face filter is worth more here than a
+better embedder.
 
 ## Plan
 
-1. **Model bake-off on our own faces** (next): pull ~400 aligned crops (assigned faces with known
-   persons, plus the parked near-miss set), embed with ArcFace R50 and LVFace-T/CVLFace, and
-   compare rank-1 against person centroids. This decides levers 3-5 with data instead of
-   benchmarks. Gate: win on our data, not on IJB-C.
+1. ~~Model bake-off on our own faces~~ **done**: LVFace-T loses to the shipped model (see above).
 2. **Reciprocal-kNN grouping** behind a flag, with the artwork filter, validated on the 337
    two-photo clusters and the 116-face turban group. Gate: no group with printed matter, no
    component over ~60 faces in the parked pool.
@@ -135,6 +169,8 @@ question. Precision at 99.9 % is already better than the 96 % target.
 
 ## Rejected on evidence
 
+- **Swapping the embedding model**: LVFace-T measured worse on our own aligned faces
+  (TAR@1e-3 `.939` vs `.983` with flip TTA, and `.911` vs `.976` at 40-56 px).
 - **Lowering the attach gate to `.40-.45`**: imports a Ganesha idol at `.49`.
 - **Cohesion as a correctness signal**: the correct 116-face group has cohesion `.27`; the wrong
   chained group has `.53`.
