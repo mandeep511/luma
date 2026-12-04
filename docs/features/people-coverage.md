@@ -229,6 +229,34 @@ regroup, the post-run coverage audit and the contact sheets could not run. Recon
 `app.luma.debug.REBUILD_PEOPLE_NOW -ez force true`, then re-run `tools/people/coverage_audit.py` on
 the fresh snapshot and sheet the new persons before trusting the 442.
 
+## 4 December live state
+
+The catalog grew again (`439` persons / `436` visible, `19,436` faces, `13,406` assigned, `3,965`
+Review, `66` Not-a-face, `33` Stranger; `17,474` faces carry a vector at 40 px or more). Re-running
+the audits on that snapshot:
+
+```text
+parked faces                      4,007
+could attach to a person          .40 -> 579   .45 -> 457   .50 -> 358
+ceiling with current embeddings   .45 -> 90.3% of vector faces (was 89.7%)
+no partner at .45                 1,636 faces
+reciprocal kNN k=5              45.2% in multi-photo groups, 37.2% in groups <= 60
+overlap audit                    12 pairs, unchanged; no new duplicate above .66
+```
+
+The grouping structure is stable: the same 12 sub-threshold pairs, the five two-person persons
+unchanged (1748 5, 2119 11, 2333 6, 1877 6, 2343 4 faces), the owner's 1852/2022 split intact, and
+2529 now at 1,098 photos and still unnamed. The only growth in the overlap table is 600
+(1,568 -> 1,816) from newly indexed photos.
+
+Re-running the shipped recovery config on this snapshot predicts **113 groups / 465 faces**
+(largest 14, 13, 10, 9), up from 102 / 442 on 3 December. That is the number the device run must
+reproduce.
+
+One device finding worth keeping: the first full rebuild on 19,436 faces logged
+`comparisons=7,999,634 capped=true` - the main plan hit its 8M comparison budget, as it did on the
+smaller catalog. The recovery pass is not the cause; the ladder is at its cap on this library.
+
 ## Coverage depends on the denominator
 
 The 69 % is measured over all 17,324 detected faces, and **1,786 of those are below 40 px** — a
