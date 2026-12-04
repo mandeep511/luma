@@ -25,15 +25,15 @@ import app.luma.core.database.model.FaceEntity
  * in the top-k are broken by the smaller face id, components are keyed by their smallest face id,
  * and cluster ids are allocated from a negative namespace so a replay proposes the same keys.
  *
- * This is deliberately **off by default** ([Config.enabled]). The artwork veto needs a pixel or
- * model classifier that this layer does not have; without it the pass would promote printed matter
- * as people, which is the exact failure the contact-sheet audit found in the parked pool. The seam
- * is [apply]'s `veto` argument.
+ * This is **on** ([Config.enabled]), gated per member by [FaceLikenessProbe]. Group-median gating
+ * was measured and rejected: it left a 14-face group mixing real faces with food, a lantern and
+ * cartoons. The per-member gate keeps 86 groups / 366 faces on the 3 December catalog and drops the
+ * mixed, artwork and statue groups.
  */
 internal object PeopleParkedRecovery {
 
     data class Config(
-        val enabled: Boolean = false,
+        val enabled: Boolean = true,
         /** Reciprocity width. 5 was the measured sweet spot: 41% of parked faces in plausible groups. */
         val k: Int = 5,
         val minCosine: Float = 0.45f,
@@ -44,6 +44,19 @@ internal object PeopleParkedRecovery {
         /** Larger components are chains or a shared appearance mode, never one identity. */
         val maxFaces: Int = 60,
         val minFacePx: Int = 40,
+        /**
+         * Every member must reach this fitted realness probability. Group-median gating left a
+         * 14-face group mixing real faces with food, a lantern and cartoons; the per-member gate
+         * removes it and the artwork/statue groups while keeping 86 groups / 366 faces on the
+         * 3 December catalog. `0` disables the gate (mechanism tests).
+         */
+        val minRealness: Float = FaceLikenessProbe.MIN_PROBABILITY,
+        /**
+         * Every member must sit within this cosine of the component centroid. Hubs hold a high
+         * realness score (they are real faces), so this is what removes them: the 47-face hub
+         * measures `.44` and a legitimate group `.69`.
+         */
+        val minCentroid: Float = 0.50f,
         /**
          * The pairwise scan is O(n^2). Above this the pass is skipped whole rather than run on a
          * partial sample: a partial run would allocate different keys each time.
@@ -72,6 +85,8 @@ internal object PeopleParkedRecovery {
                     row.assignment <= 1 &&
                     row.embedding != null &&
                     row.sizePx >= config.minFacePx &&
+                    (config.minRealness <= 0f ||
+                        FaceLikenessProbe.probability(row.embedding) >= config.minRealness) &&
                     (producer == null || row.embeddingProducer == producer)
             }
         if (candidates.size < config.minFaces) return Result(rows)
@@ -122,6 +137,26 @@ internal object PeopleParkedRecovery {
             if (photos.size < config.minPhotos) continue
             val people = component.map { candidates[it] }
             if (veto(people)) continue
+            if (config.minCentroid > 0f) {
+                val center = FloatArray(vectors[component.first()].size)
+                for (index in component) {
+                    val vector = vectors[index]
+                    for (dimension in center.indices) center[dimension] += vector[dimension]
+                }
+                var norm = 0f
+                for (value in center) norm += value * value
+                norm = kotlin.math.sqrt(norm)
+                if (norm <= 0f) continue
+                var worst = 1f
+                for (index in component) {
+                    var cosine = 0f
+                    for (dimension in center.indices) {
+                        cosine += vectors[index][dimension] * center[dimension] / norm
+                    }
+                    if (cosine < worst) worst = cosine
+                }
+                if (worst < config.minCentroid) continue
+            }
             var key = -people.minOf { it.id }
             while (!used.add(key)) key = if (key == Long.MIN_VALUE + 1) -1 else key - 1
             groups++

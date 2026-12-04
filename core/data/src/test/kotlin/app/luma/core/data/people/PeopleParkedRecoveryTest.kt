@@ -17,7 +17,9 @@ import org.junit.Test
 class PeopleParkedRecoveryTest {
 
     private val producer = "test.arcface"
-    private val on = PeopleParkedRecovery.Config(enabled = true)
+    // minRealness/minCentroid = 0 keeps these mechanism tests on synthetic vectors; both gates have
+    // their own tests.
+    private val on = PeopleParkedRecovery.Config(enabled = true, minRealness = 0f, minCentroid = 0f)
 
     @Test
     fun disabledPassReturnsTheRowsUntouched() {
@@ -117,6 +119,55 @@ class PeopleParkedRecoveryTest {
         val recovered = result.rows.filter { it.clusterId != null }.map { it.clusterId }.distinct()
         assertEquals(1, recovered.size)
         assertNotEquals(existing, recovered.single())
+    }
+
+    @Test
+    fun theProbeAcceptsItsOwnDirectionAndRejectsTheOpposite() {
+        val direction = FaceLikenessProbe.direction()
+        val real = quantize(direction)
+        val notAFace = quantize(FloatArray(direction.size) { -direction[it] })
+        assertTrue(FaceLikenessProbe.probability(real) > 0.9f)
+        assertTrue(FaceLikenessProbe.probability(notAFace) < 0.1f)
+        assertTrue(FaceLikenessProbe.accepts(real))
+        assertTrue(!FaceLikenessProbe.accepts(notAFace))
+        assertEquals(0f, FaceLikenessProbe.probability(null))
+        assertEquals(0f, FaceLikenessProbe.probability(byteArrayOf()))
+    }
+
+    @Test
+    fun thePassDropsFacesTheProbeRejects() {
+        val direction = FaceLikenessProbe.direction()
+        val real = quantize(direction)
+        val notAFace = quantize(FloatArray(direction.size) { -direction[it] })
+        val rows =
+            (0 until 4).map { face(id = 1L + it, media = 10L + it, vector = real) } +
+                (0 until 4).map { face(id = 11L + it, media = 30L + it, vector = notAFace) }
+        val result = PeopleParkedRecovery.apply(rows, producer)
+        assertEquals(1, result.groups)
+        assertEquals(4, result.faces)
+        assertTrue(result.rows.filter { it.id >= 11L }.all { it.clusterId == null })
+    }
+
+    @Test
+    fun theCentroidGuardRejectsAStarOfUnrelatedFaces() {
+        // Hub at 0 degrees, leaves at +-60: each leaf is .5 from the hub but the two leaves are
+        // -0.5 from each other, so the group is a star, not an identity. Its own centroid is the
+        // hub, and a .6 floor rejects it.
+        val rows = ArrayList<FaceEntity>()
+        rows += face(id = 1L, media = 10L, vector = dir(0.0))
+        rows += face(id = 2L, media = 11L, vector = dir(60.0))
+        rows += face(id = 3L, media = 12L, vector = dir(-60.0))
+        val lax = PeopleParkedRecovery.apply(rows, producer, on)
+        assertEquals(1, lax.groups)
+        val strict = PeopleParkedRecovery.apply(rows, producer, on.copy(minCentroid = 0.6f))
+        assertEquals(0, strict.groups)
+    }
+
+    private fun quantize(values: FloatArray): ByteArray {
+        var sum = 0.0
+        for (v in values) sum += v.toDouble() * v
+        val scale = 127.0 / sqrt(sum)
+        return ByteArray(values.size) { (values[it] * scale).toInt().toByte() }
     }
 
     private fun face(

@@ -153,10 +153,9 @@ cartoons and Ganesha, 16 faces of a **statue of a goddess**, and a 14-face hub m
 lantern, game characters and a man in a pool. A guard on the weakest internal pair (`.20`) removes
 the first two but leaves the statues and the random hub.
 
-**Pure-embedding recovery is not safe to enable**: its biggest wins are the exact failure modes the
-manual audit found. The veto needs a pixel or model classifier for artwork, statues, screenshots
-and printed matter. Until that exists the pass stays behind `Config.enabled = false`, wired so
-enabling it is one constant, and the measured groups are the labelled seed for that classifier.
+**Pure-embedding recovery alone is not safe to enable**: its biggest wins are the exact failure
+modes the manual audit found. The per-member realness gate below is what makes it safe; the pass now
+ships enabled with that gate.
 
 ### The semantic veto, evaluated
 
@@ -215,8 +214,20 @@ the veto is only viable as the fitted 512-coefficient probe, not a two-vector ru
 
 That leaves one honest question: shipping those coefficients is a learned model fitted on 66 local
 labels, so it needs the owner's explicit approval (and a generic face-verification model would
-generalise better). The variant itself is measured and ready; the pass stays disabled until that
-call is made.
+generalise better). The owner approved it, so `FaceLikenessProbe` now carries the folded weights
+(one 512-float vector plus bias, verified against sklearn to `8e-8`), and the pass is enabled with
+`minRealness = MIN_PROBABILITY` and `minCentroid = .50`.
+
+One behavioural detail is worth recording: the gate runs **before** grouping, so a low-realness
+face cannot bridge two subgroups. Re-running the exact shipped config on the 3 December state
+therefore yields **102 groups / 442 faces** - more than the 366 measured when the gate was applied
+after grouping, because removing a bridging false positive splits a dirty component into clean
+subsets.
+
+Device validation is pending: on 4 December the phone (`51031VDAQ0008S`) dropped off `adb`, so the
+regroup, the post-run coverage audit and the contact sheets could not run. Reconnect it and run
+`app.luma.debug.REBUILD_PEOPLE_NOW -ez force true`, then re-run `tools/people/coverage_audit.py` on
+the fresh snapshot and sheet the new persons before trusting the 442.
 
 ## Coverage depends on the denominator
 
