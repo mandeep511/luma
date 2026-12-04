@@ -190,6 +190,34 @@ stays off. The missing piece is a face-verification/quality model over the crop 
 labels), not another embedding threshold. `keep00` - 28 mirror selfies of one woman - shows what the
 pass recovers correctly when the group is clean.
 
+### The conservative variant: every member must pass
+
+Requiring **every** member of a group to pass the logistic probe, instead of the group median,
+changes the picture. With the structural guard and `p >= .7` per member:
+
+```text
+every member >= .30: 102 groups / 439 faces
+every member >= .50:  97 groups / 419 faces
+every member >= .70:  86 groups / 366 faces   <- chosen
+every member >= .80:  78 groups / 321 faces
+every member >= .95:  62 groups / 252 faces
+```
+
+At `.7` the bad 14-face mixed group is **excluded**, and the largest survivors render clean:
+28 mirror selfies of one woman, 10 photos of a turbaned man with his partner, 9 shots of one man in
+a white cap, 8 shots of one man in a white shirt. The cost is a **false negative**: a legitimate
+9-face group (an older man with glasses) also falls out.
+
+The simpler two-centroid probe (`cos to people centroid - cos to not-a-face centroid`, AUC `.968`)
+does **not** work for this: on the mixed group the weakest member scores `-.149`, while the
+legitimate old-man group's weakest scores `-.121`. No threshold on that score separates them, so
+the veto is only viable as the fitted 512-coefficient probe, not a two-vector rule.
+
+That leaves one honest question: shipping those coefficients is a learned model fitted on 66 local
+labels, so it needs the owner's explicit approval (and a generic face-verification model would
+generalise better). The variant itself is measured and ready; the pass stays disabled until that
+call is made.
+
 ## Coverage depends on the denominator
 
 The 69 % is measured over all 17,324 detected faces, and **1,786 of those are below 40 px** — a
