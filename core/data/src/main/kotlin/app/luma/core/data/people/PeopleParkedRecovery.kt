@@ -81,7 +81,9 @@ internal object PeopleParkedRecovery {
         val candidates =
             rows.filter { row ->
                 row.personId == null &&
-                    !row.ambiguous &&
+                    // Review faces are included on purpose: they are the pool this pass exists for.
+                    // Their `ambiguous` flag records why the ladder deferred them, not that they
+                    // are ungroupable - the reciprocal graph fails closed on low realness anyway.
                     row.assignment <= 1 &&
                     row.embedding != null &&
                     row.sizePx >= config.minFacePx &&

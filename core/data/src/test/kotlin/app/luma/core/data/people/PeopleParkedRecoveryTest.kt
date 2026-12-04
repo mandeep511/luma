@@ -163,6 +163,19 @@ class PeopleParkedRecoveryTest {
         assertEquals(0, strict.groups)
     }
 
+    @Test
+    fun reviewFacesAreRecoveredToo() {
+        // The ladder marks a deferred face ambiguous; the recovery pass exists to regroup exactly
+        // those, so the flag must not exclude it.
+        val rows =
+            (0 until 4).map {
+                face(id = 1L + it, media = 10L + it, vector = dir(0.0 + it * 5), ambiguous = true)
+            }
+        val result = PeopleParkedRecovery.apply(rows, producer, on)
+        assertEquals(1, result.groups)
+        assertEquals(4, result.faces)
+    }
+
     private fun quantize(values: FloatArray): ByteArray {
         var sum = 0.0
         for (v in values) sum += v.toDouble() * v
@@ -178,6 +191,7 @@ class PeopleParkedRecoveryTest {
         assignment: Int = 1,
         clusterId: Long? = null,
         sizePx: Int = 120,
+        ambiguous: Boolean = false,
     ): FaceEntity =
         FaceEntity(
             id = id,
@@ -194,7 +208,7 @@ class PeopleParkedRecoveryTest {
             personId = person,
             clusterId = clusterId,
             assignment = assignment,
-            ambiguous = false,
+            ambiguous = ambiguous,
             sortKey = media,
             embedding = vector,
             createdAtMillis = 1L,
