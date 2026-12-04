@@ -158,6 +158,38 @@ manual audit found. The veto needs a pixel or model classifier for artwork, stat
 and printed matter. Until that exists the pass stays behind `Config.enabled = false`, wired so
 enabling it is one constant, and the measured groups are the labelled seed for that classifier.
 
+### The semantic veto, evaluated
+
+Three vetoes were built and measured on the same 120 groups.
+
+| Veto | Statue group | Cartoons | Real face | Verdict |
+|---|---:|---:|---:|---|
+| CLIP ViT-B/32, face crop | `+.003` | `+.024` | `-.011` | too thin |
+| CLIP ViT-B/32, whole frame | `+.033` | `+.031` | `-.011` | thin |
+| SigLIP base, whole frame | `+.044` | `+.019` | `+.001` | not separable |
+
+The scores are `max(similarity to an artwork prompt) - max(similarity to a photo prompt)`, so a
+positive value means artwork. A real face at `+.001` next to a Buddha photograph at `+.016` is
+noise, not a threshold. **Zero-shot image models are not a reliable veto at 112-190 px crops** in
+this stack.
+
+The supervised alternative does better because the owner already labelled 66 faces Not-a-face.
+A logistic probe on the stored ArcFace vectors (66 negatives vs 1,200 assigned faces) scores
+**5-fold AUC `.915`**, but 27 of 66 non-faces still score above `.5` - it separates the *easy*
+non-faces, not object false positives. Its group medians are still useful: the statue group
+`.105`, cartoons `.196`, mirror-selfie group `.966`.
+
+Combining it with a structural guard (every member within cosine `.50` of the group centroid)
+drops exactly the four audited-bad groups and keeps **111 groups / 492 faces**. But rendering the
+survivors shows a 12-face group that still mixes real faces with food, a lantern, cartoon
+characters and a pool photo: those false positives *were detected as faces* and their vectors look
+like faces. Per-face pruning at `p < .2` removes only four faces in total and does not clean it.
+
+So the veto removes artwork and statues but not **object false positives**, and the recovery pass
+stays off. The missing piece is a face-verification/quality model over the crop (or owner junk
+labels), not another embedding threshold. `keep00` - 28 mirror selfies of one woman - shows what the
+pass recovers correctly when the group is clean.
+
 ## Coverage depends on the denominator
 
 The 69 % is measured over all 17,324 detected faces, and **1,786 of those are below 40 px** — a
