@@ -94,14 +94,17 @@ internal object PeopleRegrouper {
         // The main plan is bounded at 8M comparisons. A targeted second pass recovers observations
         // that still have overwhelming evidence when the main pass stops at its cap.
         val strong = PeopleStrongAttachments.attach(refined.rows, constraints, checkpoint = checkpoint)
+        // Parked faces only: the reciprocal-kNN recovery never touches an assigned person. It is
+        // disabled by default until the artwork veto has a classifier (see the pass's doc).
+        val recovered = PeopleParkedRecovery.apply(strong.rows, faces.firstOrNull()?.embeddingProducer)
         val owners = LinkedHashMap<Long, Long>()
-        for (row in strong.rows) {
+        for (row in recovered.rows) {
             if (row.assignment >= 2 && row.personId != null && row.clusterId != null) {
                 owners[row.clusterId!!] = row.personId!!
             }
         }
         return Plan(
-            strong.rows,
+            recovered.rows,
             owners,
             "comparable=${batch.comparableFaces} clusters=${batch.clusters} " +
                 "separated=${batch.separated} outliers=${batch.outlierSeries} " +
@@ -111,6 +114,7 @@ internal object PeopleRegrouper {
                 "ms=${batch.elapsedMillis} dismantled=${refined.dismantled} " +
                 "review=${refined.review} reattached=${refined.attached} " +
                 "strong=${strong.attached} strongCapped=${strong.capped} " +
+                    (if (recovered.groups > 0) "parked=${recovered.groups}/${recovered.faces} " else "") +
                     "comparisons=${refined.comparisons} capped=${refined.capped}",
         )
     }

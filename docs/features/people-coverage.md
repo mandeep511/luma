@@ -120,7 +120,7 @@ tail needs labels, and the audit below is the substitute.
 
 | # | Lever | Where | Expected faces | Risk / cost |
 |---|---|---|---:|---|
-| 1 | Reciprocal-kNN + hub suppression for grouping | `PeopleBatch`, `OnlineFaceClusterer` | +1,300-1,800 | medium: needs artwork filter |
+| 1 | Reciprocal-kNN recovery (`PeopleParkedRecovery`, implemented, flag off) | `core/data/people` | +621 faces if enabled | **blocked: top groups are artwork/statues** |
 | 2 | Allow 2-photo persons (`MIN_CLUSTER_FACES` 3 -> 2) after a precision gate | `CatalogPeopleRepository` | +337 | low; person grid grows |
 | ~~3~~ | ~~Embedding model swap (LVFace-T / CVLFace ViT)~~ | - | **rejected on our data** | see bake-off above |
 | 4 | Flip TTA + medoid/set templates | embedder + `PeopleStrongAttachments` | +100-300 | low |
@@ -128,6 +128,35 @@ tail needs labels, and the audit below is the substitute.
 | 6 | Artwork/printed-matter filter (CLIP/SigLIP zero-shot) | detector stage | removes ~200-500 from the pool | low, improves 1 |
 | 7 | Materialise one-photo identities ("possible people") | product + schema | +1,500 (**the 96 % lever**) | product decision |
 | 8 | Calibrated probability (cos, margin, quality, size) instead of hard gates | attach | better Review ordering | medium |
+
+## The recovery pass: implemented, measured, not enabled
+
+`PeopleParkedRecovery` (`core:data/people`) is now the concrete candidate. It clusters only parked
+faces, uses **reciprocal** k-nearest neighbours (`k=5`, cosine `.45`) so a hub can reciprocate only
+its own top-k instead of fusing everything it is near, requires `>= 3` faces on `>= 3` photos (the
+promotion floor), refuses components over 60 faces, and has a `veto` seam for a semantic filter.
+Nine mechanism tests cover the reciprocity guard, the same-photo rule, the cap, the veto, assigned
+persons being untouched and key allocation; the People suite runs 139 tests, 0 failures.
+
+Measured on the 3 December catalog with a mirror of the exact config:
+
+```text
+non-ambiguous faces only            1,302 candidates ->   0 groups
++ Review, no guard                  3,516 candidates -> 126 groups / 703 faces
++ Review, guard .55 (vs persons)    3,364 candidates -> 120 groups / 621 faces
+```
+
+The first line is the important one: **every recoverable identity sits in the Review pool**, so a
+pass restricted to confident faces recovers nothing. Including Review, the largest groups are,
+in order, a 47-face hair/pose hub (several different women plus a bearded man), 36 faces of
+cartoons and Ganesha, 16 faces of a **statue of a goddess**, and a 14-face hub mixing food, a
+lantern, game characters and a man in a pool. A guard on the weakest internal pair (`.20`) removes
+the first two but leaves the statues and the random hub.
+
+**Pure-embedding recovery is not safe to enable**: its biggest wins are the exact failure modes the
+manual audit found. The veto needs a pixel or model classifier for artwork, statues, screenshots
+and printed matter. Until that exists the pass stays behind `Config.enabled = false`, wired so
+enabling it is one constant, and the measured groups are the labelled seed for that classifier.
 
 ## Coverage depends on the denominator
 
@@ -169,6 +198,8 @@ better embedder.
 
 ## Rejected on evidence
 
+- **Enabling the reciprocal-kNN recovery without a semantic veto**: its largest groups are a
+  hair hub, cartoons and a statue; a `.20` internal-pair guard does not fix them.
 - **Swapping the embedding model**: LVFace-T measured worse on our own aligned faces
   (TAR@1e-3 `.939` vs `.983` with flip TTA, and `.911` vs `.976` at 40-56 px).
 - **Lowering the attach gate to `.40-.45`**: imports a Ganesha idol at `.49`.
