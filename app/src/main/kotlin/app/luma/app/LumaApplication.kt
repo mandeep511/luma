@@ -89,6 +89,7 @@ class LumaApplication : Application(), androidx.work.Configuration.Provider {
         DebugHooks.onApplicationCreate(this)
         graph =
             traceSection("Luma.createGraph") { createGraphFactory<AppGraph.Factory>().create(this) }
+        app.luma.app.automation.AutomationRuntime.attachApplication(this, graph)
         // The scheduler distinguishes Still from Background/ScreenOff; without these signals C3
         // bulk is capped at 30 ms and never starts. Wire both, including the initial state.
         val power = getSystemService(PowerManager::class.java)
@@ -133,6 +134,11 @@ class LumaApplication : Application(), androidx.work.Configuration.Provider {
             }
         }
         graph.thisIsMeSync.start()
+        // Library change observation belongs to the process, not to whichever screen happened to be
+        // first composed. Started here, a restored session that lands on the viewer, a folder or
+        // search still notices a new screenshot or a deletion; the All ViewModel's own start() is
+        // idempotent and stays as the path for tests and fixtures.
+        graph.librarySync.start()
         // Evidence delivery belongs to the process, independent of which gallery surface opened.
         // The bridge owns consent checks and visibility-gated runtime polling, and start is
         // idempotent.
@@ -161,7 +167,12 @@ class LumaApplication : Application(), androidx.work.Configuration.Provider {
         AndroidTelemetry.install(
             this,
             graph.metricGroups,
-            TelemetryOptions(debuggable = BuildConfig.DEBUG),
+            TelemetryOptions(
+                debuggable = BuildConfig.DEBUG,
+                // The one per-window frame callback also feeds the ML governor: real frame activity
+                // and real overrun windows, so bulk quanta yield while the user is scrolling.
+                frameListeners = listOf(app.luma.app.perf.MlFrameFeedback(graph.mlGateway::signal)),
+            ),
         )
         ProcessLifecycleOwner.get()
             .lifecycle

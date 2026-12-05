@@ -12,14 +12,17 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import app.luma.app.automation.AutomationIntents
+import app.luma.app.automation.AutomationRuntime
 import app.luma.app.navigation.LumaNavDisplay
 import app.luma.core.ml.service.IndexingForegroundService
 import app.luma.core.ml.work.IndexScheduler
-import app.luma.core.model.IndexPhase
 import app.luma.core.preferences.SettingKeys
 import app.luma.designsystem.theme.LumaTheme
 import app.luma.feature.memories.MemoriesDeepLinks
@@ -41,11 +44,22 @@ class MainActivity : FragmentActivity() {
         notificationDestination.value = intent.getStringExtra(IndexScheduler.EXTRA_DESTINATION)
         memoriesLink.value = MemoriesDeepLinks.parse(intent.dataString)
         val graph = (application as LumaApplication).graph
+        AutomationRuntime.attach(this, graph)
+        val automationRoute =
+            AutomationIntents.route(intent).takeIf { AutomationIntents.isTrusted(this) }
+        val automationMode = AutomationIntents.mode(intent)
         if (savedInstanceState == null && FixtureHooks.enabled) {
             // Benchmarks and manual testing: `adb shell am start ... --ei luma.seedSynthetic
             // 30000`.
             val count = intent.getIntExtra(FixtureHooks.EXTRA_SEED, 0)
-            if (count > 0) lifecycleScope.launch { graph.librarySync.seedSynthetic(count) }
+            lifecycleScope.launch {
+                // Fixtures are session-scoped. A launch that does not ask for a seed removes any
+                // row a previous debug/benchmark run left behind: those rows point at a scheme only
+                // the thumbnail painter understands, so keeping them turns a normal browse session
+                // into phantom photos that every real decoder must reject.
+                if (count > 0) graph.librarySync.seedSynthetic(count)
+                else graph.librarySync.clearSynthetic()
+            }
         }
         setContent {
             // Appearance → Theme was a dead setting: the app always followed the system.
@@ -63,7 +77,15 @@ class MainActivity : FragmentActivity() {
                 LocalMetroViewModelFactory provides graph.metroViewModelFactory
             ) {
                 LumaTheme(darkTheme = dark) {
-                    Box(Modifier.fillMaxSize().background(LumaTheme.colors.canvas)) {
+                    Box(
+                        Modifier.fillMaxSize()
+                            .background(LumaTheme.colors.canvas)
+                            // Expose Compose test tags as Android resource ids for the whole
+                            // window,
+                            // including sheets and dialogs that compose outside NavDisplay. This is
+                            // what makes `dock.folders`, `viewer.back` etc. visible to UiAutomator.
+                            .semantics { testTagsAsResourceId = true }
+                    ) {
                         LumaNavDisplay(
                             fixtures = if (FixtureHooks.enabled) graph.librarySync else null,
                             destination = notificationDestination.value,
@@ -75,6 +97,7 @@ class MainActivity : FragmentActivity() {
                 }
             }
         }
+        if (automationRoute != null) AutomationRuntime.submit(automationRoute, automationMode)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -82,6 +105,13 @@ class MainActivity : FragmentActivity() {
         setIntent(intent)
         notificationDestination.value = intent.getStringExtra(IndexScheduler.EXTRA_DESTINATION)
         memoriesLink.value = MemoriesDeepLinks.parse(intent.dataString)
+        val route = AutomationIntents.route(intent).takeIf { AutomationIntents.isTrusted(this) }
+        if (route != null) AutomationRuntime.submit(route, AutomationIntents.mode(intent))
+    }
+
+    override fun onDestroy() {
+        AutomationRuntime.detach(this)
+        super.onDestroy()
     }
 
     /**
@@ -94,13 +124,12 @@ class MainActivity : FragmentActivity() {
         super.onPause()
         val app = application as LumaApplication
         val understanding = app.graph.settingsStore.observe(SettingKeys.AiUnderstandEnabled).value
-        if (understanding) {
-            // Only hold a foreground service while work is actually moving; a wait (charger,
-            // thermal, battery, the user's own pause) has nothing to keep alive, and the worker
-            // promotes its own notification when it next admits a quantum. An unreported status
-            // (`total == 0`) is not "idle": keep the old safe behaviour and start the keeper.
+        if (understanding && app.graph.settingsStore.observe(SettingKeys.AiKeepGoingAway).value) {
+            // An interaction gate clears as this app leaves. Reserve the foreground host now,
+            // while Android permits it, rather than leaving the resumed drain in a cached UID.
+            // Actual power/model/consent waits and an explicit user pause retain their policy.
             val progress = app.graph.indexingStatus.status.value.progress
-            if (progress.total == 0 || progress.phase == IndexPhase.Running) {
+            if (IndexingForegroundService.shouldStart(progress)) {
                 IndexingForegroundService.start(app)
             }
         }
@@ -110,13 +139,25 @@ class MainActivity : FragmentActivity() {
         super.onResume()
         val app = application as LumaApplication
         IndexingForegroundService.stop(app)
+        // Returning from Camera or Files must reconcile even if permission level is unchanged.
+        // Observer delivery can be missed while this process is cached; requests coalesce.
+        app.graph.librarySync.refreshAccess()
+        app.graph.librarySync.requestSync()
     }
 }
 
-/** Synthetic-library tooling: debug builds and the benchmark build only, never release. */
+/**
+ * Synthetic-library tooling: debug builds, the benchmark build, and the non-minified release
+ * variant - which exists only for baseline-profile generation
+ * (`:app:generateReleaseBaselineProfile`) and is never a shipped artifact. A minified release build
+ * never has this hook.
+ */
 internal object FixtureHooks {
     const val EXTRA_SEED = "luma.seedSynthetic"
 
     val enabled: Boolean
-        get() = BuildConfig.DEBUG || BuildConfig.BUILD_TYPE.startsWith("benchmark")
+        get() =
+            BuildConfig.DEBUG ||
+                BuildConfig.BUILD_TYPE.startsWith("benchmark") ||
+                BuildConfig.BUILD_TYPE.startsWith("nonMinifiedRelease")
 }

@@ -108,7 +108,8 @@ The full, current list is `luma manifest`.
 `AutomationTag` in `core:common` is the contract. Current ids include:
 
 - roots: `dock.all`, `dock.folders`, `dock.explore`, `dock.search`
-- shared chrome: `header.settings`, `header.title`, `screen.back`
+- shared chrome: `header.settings`, `screen.back` (roots have no `header.title` node: the dock's
+  selected tab identifies the page; screen identity also comes from the published route stack)
 - All: `all.viewOptions`, `all_grid`
 - viewer: `viewer.back`, `viewer.title`, `viewer.favourite`, `viewer.share`, `viewer.edit`,
   `viewer.more`, `viewer.next`, `viewer.previous`, `viewer.details`

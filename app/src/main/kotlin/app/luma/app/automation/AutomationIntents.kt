@@ -31,7 +31,12 @@ object AutomationIntents {
             ?: AutomationContract.MODE_RESET
 
     fun isTrusted(activity: Activity): Boolean {
-        val from = runCatching { activity.launchedFromPackage }.getOrNull()
+        // `launchedFromPackage` is API 34. On older platforms the answer is unknown, which the
+        // caller treats as "not attributable" (the same value the guarded call produced before).
+        val from =
+            if (android.os.Build.VERSION.SDK_INT >= 34)
+                runCatching { activity.launchedFromPackage }.getOrNull()
+            else null
         return from == null ||
             from == "com.android.shell" ||
             from == "root" ||

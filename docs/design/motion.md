@@ -6,6 +6,20 @@ Prototypes: `design/explorations/motion/index.html`. Every page has Dark, Reduce
 
 Status: proposal. Token changes are proposed in section 4 and are not applied. `core/designsystem` belongs to another agent. All numbers are starting values to tune on physical devices at 120 Hz; none of them are measurements.
 
+## 3 December 2026: root body switching (approved amendment)
+
+Root navigation has explicit activation events. Launch, restore, child return and reselect paint
+at rest. A dock switch settles only the incoming body from +6dp and .92 alpha over 200ms; the root
+header, local scope control and dock remain stationary. Folders / Collections uses the same body
+arrival on a genuine scope change. Reduced motion uses opacity with zero travel; system animator
+scale zero finishes immediately. These values are tuning inputs, not measured frame-performance
+results. Search retains the directional child-page transition; viewer/story flights keep their
+own animation owner. A root swipe commit does not add an arrival on top of the recognizer.
+
+`PageArrivalRequest` is consumed once and never saved. `LumaRootScaffold` separates stationary
+header and body drawing without changing lazy-list geometry; at rest it draws content once. This
+amends the older blanket scale/no-travel entrance proposal below for root switching only.
+
 ---
 
 ## 1. The idea
@@ -330,11 +344,17 @@ F = frame at 120 Hz (8.33ms). Times run from the triggering event. Progress valu
 | Time | Frame | What happens |
 |---|---|---|
 | down | F0 | A warm wash acknowledges the press (90ms); the photo keeps its exact bounds so the shared-element source never twitches. Preview warm-up currently starts on the committed tap; it must not delay motion. |
-| up | F0 | The decoded grid thumbnail is promoted into the overlay at the tile's exact rect, in this frame. The tile becomes a hole. Viewer canvas opacity follows `p`. |
+| up | F0 | The cached grid thumbnail is promoted into the overlay at the captured tile rect. Flight progress starts immediately, with no timer or decode-readiness wait. The source becomes a hole only after the overlay actually draws replacement pixels; an empty draw or completed motion cannot hide it. Viewer canvas opacity follows `p`. |
 | 0–300ms | F0–F36 | `p` on glide: 0.26 at F6, 0.58 at F12, 0.79 at F18, 0.90 at F24, 0.98 at F36. The crop opens from square to full aspect while the bounds grow; corners go 8 → 0dp. |
-| ~90–180ms | F11–F22 | Screen preview lands (warm path). The soft thumbnail focuses into it over 160ms (opacity). On a cold path the soft image simply stays longer; nothing waits for it. The soft layer keeps the thumbnail's true centre-square crop — its outer bands are not in the bitmap, so they stay canvas and the photo's real edges arrive with the preview rather than as a stretched band. |
+| ~90–180ms | F11–F22 | Screen preview lands (warm-path design target, not a delivery deadline). Sharper pixels develop independently through the quality fade. On a cold path the soft image stays longer; motion never waits. The cached thumbnail preserves the whole frame: its centre crop fills the initial tile, and the same frame opens into the image's fitted aspect without invented edge strips. |
 | p ≥ 0.55 | ~F13 | Chrome (top bar, actions) fades in on `focus`. No travel. |
 | — | — | Tile detail promotion (region decoding for zoom) starts only after rest. |
+
+**One opening owner.** The tapped photo exclusively owns the transform and readiness callbacks
+throughout `Opening`. If a prepended window temporarily leaves the pager's settled index on another
+item, that orphaned page is neither rendered nor decoded until the pager reanchors. Neighbours
+prepare after the flight. A missing thumbnail plus a suspended decode leaves the source tile intact,
+even after motion finishes; only a real image draw transfers that ownership to the overlay.
 
 **Close (back button, back gesture, Esc).** Chrome fades out on `lock` (about 90ms visible). Before the first frame, the grid scrolls *instantly* (it is hidden under the viewer) so that the current photo's tile is on screen, with half a row of margin from the nearest edge. Paging to another photo already does this the moment the page settles, so a dismissal drag reveals the right part of the grid. Then `p` glides from the current snapshot to the tile snapshot. The hole fills in the frame the photo lands. If the photo's tile no longer exists (deleted, filtered), target the surviving neighbour identified by media ID and local offset. If there is no neighbour, lose focus in place (0.92 and fade, `lock`).
 
@@ -396,7 +416,9 @@ away, and the pinch names its stop. See
 ### e. Dock, root tabs, AI Search (`e-dock.html`)
 
 - **Dock pill:** the left and right edges are separate `Animatable`s. The edge leading the direction of travel uses `lock`; the trailing edge uses `focus`. Mid-travel the pill stretches a few dp toward its destination and gathers as it lands. There is no overshoot and the shape is never gooey. Draw it as two caps plus a scaled middle, or one `drawRoundRect` from edge to edge in `drawBehind`. The label colour crossfades in 120ms.
-- **Root tab switch ("rack focus"):** the outgoing screen goes to opacity 0 and scale 0.99 on `lock`. The incoming screen's opacity follows `smoothstep(0.3, 1, p)` on `focus`, with scale 1.015 → 1, so it emerges as the old one leaves. There is no horizontal slide: these are destinations, not pager pages. Scroll positions are per tab and preserved.
+- **One dock, session springs (25 November 2026):** only the root on top composes the floating dock; the outgoing root yields it in the same composition, so a root switch never draws two pills for a frame. The pill springs are hoisted to the host (`LumaDockPillState`), so the re-created dock still travels from the previous destination instead of snapping. A viewer overlay keeps the root under it as the dock owner; a child task owns its chrome and the dock is absent.
+- **Dock press (25 November 2026):** the tab is 60dp with a 48dp sand pill. Pressing deepens *that pill* behind the icon and label at the pill's own height, with the target's width; it never paints a full-target oval over the content. 90ms in, 150ms out, drawn in the indication node's draw phase so the tab does not recompose.
+- **Root tab switch ("rack focus", implemented 25 November 2026):** the content arrives on `focus` as a 6% opacity settle (1 → 0.94 → 1, draw-phase only), with **no travel and no scale**; the dock is the only thing that moves. The old scene is not kept composed (two full roots in a crossfade cost more than the dissolve is worth), so the incoming starts at 94% rather than 0 and the canvas never flashes. The dock's pill springs are hoisted to the host, so it travels between destinations even though the dock itself is owned by the new root. Scroll positions are per tab and preserved. Earlier proposal (scale 0.99 / 1.015) was rejected: it moved the dock and its tap targets.
   - Re-tapping the active tab scrolls to top. If it is more than 2 screens away, cut to 1 screen away, then `glide`.
 - **AI Search circle → search field (container transform, `glide`):**
 
@@ -457,8 +479,8 @@ The library comes into focus. Nothing celebrates.
 Applies to every non-overlay destination: root tabs, child screens, pickers, settings. A dock tap is a back-stack push, so it uses this page push too; the dock pill itself keeps the springs in 8e. The Viewer is the exception (below).
 
 - **Axis.** The logical end is the right in LTR and the left in RTL (`LocalLayoutDirection` only flips the sign; it never flips the semantics). No transition scales a scene, and `sizeTransform` is always `null`. Both are deliberate: animating the AnimatedContent container size, or using the platform default predictive scale-out, shrinks the whole view toward its middle on Back.
-- **Push.** The new destination enters from the logical end at one full width on `glide` (critically damped, about 300ms). The outgoing destination recedes a quarter width toward the start on the same spring and loses focus with an opacity fade over the same spring, so it is invisible exactly when the incoming page has covered it (a shorter fade would expose bare canvas). The arriving page is opaque: this is a page push, not a crossfade.
-- **Back.** The exact reverse. The popped destination leaves toward the logical end at a full width, fully opaque, and the previous destination returns from a quarter width past the start. The previous page is underneath (Navigation 3 lowers the target z-index on pop), which gives the reveal without a hole.
+- **Push.** The new destination enters from the logical end at one full width on `glide` (critically damped, about 300ms). The outgoing destination recedes **18%** toward the start on the same spring and stays **opaque**: two physical pages, one covering the other. There is no fade. A crossfade at this distance washes the seam and lets the canvas show through on the way (the 25 November pass removed it); depth comes from the parallax, not from dissolving the page under the finger.
+- **Back.** The exact reverse. The popped destination leaves toward the logical end at a full width, fully opaque, and the previous destination returns from 18% past the start. The previous page is underneath (Navigation 3 lowers the target z-index on pop), which gives the reveal without a hole.
 - **Predictive back.** The gesture previews the committed Back transform. The swipe edge is ignored on purpose so cancelling and committing move in the same direction, with no snap. There is no scale and no dimming.
 - **Interruption.** Every entering/leaving value is a Compose animation inside `AnimatedContent`, which retargets from its current value and velocity. Back during a push continues from where the screen is; it never restarts or snaps. Only transforms and opacity are animated; no layout property changes.
 - **Overlay scenes.** The Viewer owns its shared-bounds open/close, canvas, chrome and predictive back. The navigation host adds no fade, scale or travel: even the default scene fade would hide the first flight frames and linger after the photo lands.
