@@ -11,6 +11,14 @@
     *** serializer(...);
 }
 
+# The automation door resolves Compose's SemanticsOwner by class name and method name through
+# reflection (agent tooling, `luma ui`, benchmark journeys). R8 renames both in minified builds, so
+# without this the provider reports "no UI window attached" even though the screen is up.
+-keepnames class androidx.compose.ui.platform.AndroidComposeView
+-keepclassmembers class androidx.compose.ui.platform.AndroidComposeView {
+    public *** getSemanticsOwner();
+}
+
 # Strip verbose/debug logging from release.
 -assumenosideeffects class android.util.Log {
     public static int v(...);

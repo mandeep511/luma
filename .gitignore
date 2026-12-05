@@ -64,3 +64,6 @@ ml/.model-cache/
 # Python experiment leftovers
 __pycache__/
 *.pyc
+
+# Local reverse-engineering captures (device screenshots/dumps; never commit third-party imagery)
+/.re/
