@@ -1145,7 +1145,8 @@ private fun android.content.Context.share(uris: List<String>) {
 private val MediaSelectionSaver: Saver<PersistentSet<Long>, LongArray> =
     Saver(save = { it.toLongArray() }, restore = { it.toList().toPersistentSet() })
 
-private const val PREFETCH_ITEMS = 30
+/** One full page of lead time, so a fast scroll reaches page N+1 after it already landed. */
+private const val PREFETCH_ITEMS = 120
 private const val KEY_NAME = "name"
 private const val KEY_REVIEW = "review"
 private const val KEY_EMPTY = "empty"

@@ -238,6 +238,11 @@ removed:
 - **The prefetch instance was keyed on the whole photo list.** Every 120-photo append cancelled and
   rebuilt `ViewportPrefetch`. It now stays alive across appends and reads the latest photos/header
   count through updated state, so a page landing no longer cancels the prefetch batch.
+- **The next page started too late.** The near-end trigger allowed only 30 items (about ten rows)
+  of lead time against a 120-item database page; a fast scroll reached the loaded edge before the
+  next page landed. It now keeps one full page (120 items) of lead time, so page N+1 is usually
+  already present when the finger gets there. The condition is out of range once the new page
+  grows `totalItemsCount`, so it still loads one page at a time.
 
 `:feature:people` 73/0 and `:core:designsystem` 163/0 after the change; `:app:assembleDebug` green.
 
