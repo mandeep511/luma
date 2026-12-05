@@ -114,6 +114,7 @@ internal object PeopleRegrouper {
                 "ms=${batch.elapsedMillis} dismantled=${refined.dismantled} " +
                 "review=${refined.review} reattached=${refined.attached} " +
                 "strong=${strong.attached} strongCapped=${strong.capped} " +
+                    "parkedCands=${recovered.candidates} parkedReal=${recovered.realness} " +
                     (if (recovered.groups > 0) "parked=${recovered.groups}/${recovered.faces} " else "") +
                     "comparisons=${refined.comparisons} capped=${refined.capped}",
         )

@@ -176,6 +176,40 @@ class PeopleParkedRecoveryTest {
         assertEquals(4, result.faces)
     }
 
+    @Test
+    fun facesInPromotableClustersAreNotRecovered() {
+        // The pass may only touch clusters the ladder could not promote. Cluster 100 has three
+        // photos (it becomes a person); cluster 200 has two (sub-threshold, so it is eligible).
+        val promoted =
+            (0 until 3).map {
+                face(id = 1L + it, media = 10L + it, vector = dir(0.0 + it * 5), clusterId = 100L)
+            }
+        val subThreshold =
+            (0 until 3).map {
+                face(
+                    id = 10L + it,
+                    media = 20L + it % 2,
+                    vector = dir(40.0 + it * 5),
+                    clusterId = 200L,
+                )
+            }
+        val result = PeopleParkedRecovery.apply(promoted + subThreshold, producer, on)
+        assertEquals(3, result.candidates)
+    }
+
+    @Test
+    fun recoveredFacesStopBeingAmbiguous() {
+        // The catalog promotes a cluster only when it has MIN_CLUSTER_FACES non-ambiguous photos,
+        // so a recovered Review cluster must clear the flag or it never becomes a person.
+        val rows =
+            (0 until 4).map {
+                face(id = 1L + it, media = 10L + it, vector = dir(0.0 + it * 5), ambiguous = true)
+            }
+        val result = PeopleParkedRecovery.apply(rows, producer, on)
+        assertEquals(1, result.groups)
+        assertTrue(result.rows.none { it.ambiguous })
+    }
+
     private fun quantize(values: FloatArray): ByteArray {
         var sum = 0.0
         for (v in values) sum += v.toDouble() * v

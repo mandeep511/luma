@@ -69,6 +69,9 @@ internal object PeopleParkedRecovery {
         val groups: Int = 0,
         val faces: Int = 0,
         val skippedCandidates: Int = 0,
+        /** Diagnostics: parked rows considered, and how many passed the realness gate. */
+        val candidates: Int = 0,
+        val realness: Int = 0,
     )
 
     fun apply(
@@ -78,7 +81,16 @@ internal object PeopleParkedRecovery {
         veto: (List<FaceEntity>) -> Boolean = { false },
     ): Result {
         if (!config.enabled) return Result(rows)
-        val candidates =
+        // Only faces whose ladder cluster is too small to become a person. The plan's rows are
+        // pre-persistence, so most faces still have `personId == null`; filtering on that alone
+        // swept the whole library into one reciprocal blob that exceeded maxFaces and was
+        // discarded, which is exactly the zero-group device run.
+        val clusterPhotos = HashMap<Long, MutableSet<Long>>()
+        for (row in rows) {
+            val key = row.clusterId ?: continue
+            clusterPhotos.getOrPut(key) { HashSet() }.add(row.mediaId)
+        }
+        val parked =
             rows.filter { row ->
                 row.personId == null &&
                     // Review faces are included on purpose: they are the pool this pass exists for.
@@ -87,13 +99,25 @@ internal object PeopleParkedRecovery {
                     row.assignment <= 1 &&
                     row.embedding != null &&
                     row.sizePx >= config.minFacePx &&
-                    (config.minRealness <= 0f ||
-                        FaceLikenessProbe.probability(row.embedding) >= config.minRealness) &&
+                    (row.clusterId == null ||
+                        (clusterPhotos[row.clusterId]?.size ?: 0) < config.minPhotos) &&
                     (producer == null || row.embeddingProducer == producer)
             }
-        if (candidates.size < config.minFaces) return Result(rows)
+        val candidates =
+            if (config.minRealness <= 0f) parked
+            else parked.filter {
+                FaceLikenessProbe.probability(it.embedding) >= config.minRealness
+            }
+        if (candidates.size < config.minFaces) {
+            return Result(rows, candidates = parked.size, realness = candidates.size)
+        }
         if (candidates.size > config.maxCandidates) {
-            return Result(rows, skippedCandidates = candidates.size)
+            return Result(
+                rows,
+                skippedCandidates = candidates.size,
+                candidates = parked.size,
+                realness = candidates.size,
+            )
         }
 
         val vectors = ArrayList<FloatArray>(candidates.size)
@@ -165,14 +189,28 @@ internal object PeopleParkedRecovery {
             faces += component.size
             for (index in component) assigned[index] = key
         }
-        if (assigned.isEmpty()) return Result(rows)
+        if (assigned.isEmpty()) {
+            return Result(
+                rows,
+                candidates = parked.size,
+                realness = candidates.size,
+            )
+        }
 
         val byFace = HashMap<Long, Long>(assigned.size)
         for ((index, key) in assigned) byFace[candidates[index].id] = key
         return Result(
-            rows = rows.map { row -> byFace[row.id]?.let { row.copy(clusterId = it) } ?: row },
+            rows =
+                rows.map { row ->
+                    // Clearing `ambiguous` is required, not cosmetic: the catalog counts only
+                    // non-ambiguous faces when deciding whether a cluster has enough photos to
+                    // become a person, so a recovered Review cluster otherwise never promotes.
+                    byFace[row.id]?.let { row.copy(clusterId = it, ambiguous = false) } ?: row
+                },
             groups = groups,
             faces = faces,
+            candidates = parked.size,
+            realness = candidates.size,
         )
     }
 
