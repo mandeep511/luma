@@ -4,7 +4,9 @@ The motion language for Gallery. It covers the idea, the physics, the Compose to
 
 Prototypes: `design/explorations/motion/index.html`. Every page has Dark, Reduced motion, Slow 0.25x, Pause and single-frame stepping (press `.`). The spring solver in `motion/lib/lens.js` uses the same parametrisation as Compose (unit mass, stiffness, damping ratio), so a value tuned there can be pasted into Kotlin.
 
-Status: proposal. Token changes are proposed in section 4 and are not applied. `core/designsystem` belongs to another agent. All numbers are starting values to tune on physical devices at 120 Hz; none of them are measurements.
+Status: implemented for the root body switch, root arrival and shared dock (25 November-5 December
+2026). The token changes in section 4 remain proposals unless a shipped component names them. All
+numbers are starting values to tune on physical devices at 120 Hz; none of them are measurements.
 
 ## 3 December 2026: root body switching (approved amendment)
 

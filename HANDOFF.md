@@ -8,19 +8,18 @@ the reference; emulator visual evaluation comes later. Do not use the physical p
 [continuation plan](docs/superpowers/plans/2026-12-04-editor-code-first.md) and
 [editor implementation](docs/features/editor.md).
 
-Candidate is **uncommitted on main**, recorded HEAD `ec3043a4a90da0933ccb09be048008080c393dba`, in
-`C:/Projects/android-stuff/gallery-app/app`. The tree already contained substantial editor and
-cross-feature changes. Preserve them; do not attribute the entire diff to this pass or stage it
-wholesale. No APK was delivered or installed by this editor pass.
+Candidate is **committed on main** in the 5 December wave, from the recorded source base
+`ec3043a4a90da0933ccb09be048008080c393dba`, in `C:/Projects/android-stuff/gallery-app/app`. The
+tree was clean at commit time. No APK was delivered or installed by this editor pass.
 
 Implemented: compact precise video endpoints/edge previews, media-first bounded tool tray,
 scoped trim reset, canceled-drag rollback, explicit photo comparison, pinned landscape controls,
 stable feedback, saved-copy receipts/open actions, terminal-safe cancellation, serialized
 session-bound draft writes/removal, retryable export/storage failures, bounded off-main Look rendering.
 
-**Verification is not yet accepted.** The initial gate reached a video layout receiver compile
-error, which was fixed. An earlier dependency compiler collision with another build does not
-establish a regression baseline. The final editor gate is running:
+**Host gate is green; visual/runtime acceptance is not.** The scoped editor gate passed: 232 tests,
+0 failures, 1 skipped, with lint clean (see [open work](docs/development/open-work.md)). Re-run after
+further changes with:
 
 ```powershell
 . ./tools/android-env.ps1
@@ -31,11 +30,10 @@ Log: `validation/video-study/editor-check-final.log`; XML:
 `feature/editor/build/test-results/testDebugUnitTest`; lint:
 `feature/editor/build/reports/lint-results-debug.*`. Read the final exit and counts, then update
 [the ledger](docs/development/verification-ledger.md). Scoped ktfmt 0.64 and whitespace checks
-passed; independent read-only review findings were fixed and re-reviewed. This is source review,
-not visual/runtime acceptance.
+passed; independent read-only review findings were fixed and re-reviewed. This remains source
+review, not visual/runtime acceptance.
 
-Next: finish that gate, then follow the plan's ordered code-capability and emulator acceptance
-steps. Video remains **stream-copy trim/mute/rotation**, with frame extraction. Pixel crop,
+Next: follow the plan's ordered code-capability and emulator acceptance steps. Video remains **stream-copy trim/mute/rotation**, with frame extraction. Pixel crop,
 filters/adjustments, speed, text/music and multi-clip editing need a real render/encode pipeline.
 These are planned gaps, not delivered features. Layout/motion and speed remain unmeasured.
 
@@ -65,8 +63,8 @@ The input/result queues now retain failed work, reconnect subscriptions and hand
 fingerprint owners and new duplicates. Real-database People tests prove add/remove/visibility
 summary repair without extra grouping scans. The installed-phone check also exposed resident
 search admission being cancelled by its short UI deadline; the follow-up preserves that work.
-The report records final verification, APK identity and device evidence. Preserve the shared
-uncommitted tree and run only one Gradle invocation at a time.
+The report records final verification, APK identity and device evidence. The tree is committed and
+clean; work on main and run only one Gradle invocation at a time.
 
 **Latest phone finding:** two outer limits also matter. The gateway has an eight-second request
 budget and the Search controller previously cancelled the entire stream at 4.5 seconds. A resident
@@ -108,8 +106,8 @@ tests with no failures; app lint has 0 errors, and debug APK assembly passed. Ac
 returned 145 shirt matches, recovered bench from a busy semantic phase, and hidden indexing
 increased searchable photos with a silent persistent notification. Keep-going off/on was checked.
 See [the AI handoff](docs/development/handoff-2026-12-03-ai-search-indexing.md) for exact evidence,
-the delivered APK identity and remaining long-run/relevance qualification. Preserve the shared
-uncommitted tree; the historical performance-check instructions below remain reference material.
+the delivered APK identity and remaining long-run/relevance qualification. The tree is committed and
+clean; the historical performance-check instructions below remain reference material.
 
 Work on main in C:\Projects\android-stuff\gallery-app\app. Run git status and git rev-parse HEAD
 before editing. Preserve other contributors' changes and use one Gradle invocation at a time.

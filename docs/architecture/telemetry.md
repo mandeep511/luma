@@ -1,6 +1,6 @@
 # Gallery telemetry: architecture
 
-Status: proposed design, 9 October 2026. Nothing here has been built or benchmarked. Every nanosecond, byte and percentage below is either a target or arithmetic from stated assumptions, and says which. Android APIs marked *(verify)* must be checked against current reference docs before code depends on them.
+Status: design proposal, 9 October 2026. The shipped subset (collector wiring, installation and frame listeners) is documented in [features/telemetry.md](../features/telemetry.md); unbuilt sections and every unmeasured nanosecond, byte and percentage below remain proposals. Numbers are targets or arithmetic from stated assumptions, and say which. Android APIs marked *(verify)* must be checked against current reference docs before code depends on them.
 
 Read with: `../brief.md` (ambition), `../spec.md` (release gates), `../research/android-performance.md` §7 (benchmark matrix), `ml-runtime.md` §7 (ML observability), §9 (flight recorder, LMK penalty), §15 D3 (this design's mandate).
 

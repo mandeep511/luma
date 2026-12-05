@@ -2,10 +2,10 @@
 
 ## 4 December 2026 — editor code-first candidate
 
-Uncommitted editor changes on main; recorded HEAD `ec3043a4a90da0933ccb09be048008080c393dba`.
-The shared tree includes earlier dirty editor work, so this is a candidate gate, not a claim that
-every diff belongs to this pass. The source was scoped-formatted with ktfmt 0.64; whitespace checks
-passed. A read-only reviewer checked editing, save/cancel, draft and feedback paths; reported
+The editor candidate was committed on 5 December in the shared wave; the recorded source HEAD was
+`ec3043a4a90da0933ccb09be048008080c393dba`. The shared tree at verification time included earlier
+dirty editor work, so this is a candidate gate, not a claim that every diff belongs to this pass.
+The source was scoped-formatted with ktfmt 0.64; whitespace checks passed. A read-only reviewer checked editing, save/cancel, draft and feedback paths; reported
 issues were corrected and their mechanisms re-reviewed.
 
 The first editor compile found `VideoEditorRoot.kt`'s nested `maxHeight` receiver error, fixed by

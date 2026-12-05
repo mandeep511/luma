@@ -489,6 +489,13 @@ full unresolved count.
 
 ## Performance and wiring
 
+**Page journey (4 December 2026).** The person page requests the next face page a full page before
+the end, so the append lands while the last row is still on screen instead of at the edge. Its grid
+feeds the shared `ViewportPrefetch` two rows ahead of travel. The scroll-indicator rework removed the
+"page lands, thumb snaps up" hitch on paged surfaces. Details and the measured emulator evidence are
+in [the scroll indicator note](../development/scroll-indicator-2026-11-22.md#position-and-motion-rework-4-december-2026);
+physical-device smoothness is still unmeasured.
+
 Progress and learning counts remain leaf flows. Finding faces measures detector coverage; learned
 faces are catalog evidence. A stored-vector rebuild is its own state: with a list already loaded it
 is a quiet indeterminate lead above the usable grid; before the first list it is the full state

@@ -15,6 +15,9 @@ historical milestones below. See [current queue](development/open-work.md),
 [queue recovery](development/queue-recovery-2026-12-04.md). Labelled People accuracy, broader search
 relevance and multi-device acceleration qualification remain separate gates.
 
+Root keep-alive and create/collage are implemented on main; their physical acceptance sits in the
+[open-work queue](development/open-work.md) rather than blocking the next code pass.
+
 Previous priority (22 November): v11 face admission is installed. Internal-data inspection found
 object detections inside coherent groups; qualified seeds/weak-candidate support now withdraw the
 two reported contaminated entries from People. Other same-person splits, true weak-face coverage,

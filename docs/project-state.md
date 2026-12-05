@@ -1,11 +1,21 @@
 # Gallery project state
 
-## 4 December 2026 — editor code-first candidate
+## 5 December 2026 - December wave committed
 
-Photo/video editing has an uncommitted interaction/lifecycle candidate: compact precise trim,
+The shared 26 November-4 December wave is committed on `main` in logical groups after the editor,
+search/queue, create/collage, root-keep-alive and surface-performance work was reconciled. The
+working tree is clean. This pass did not re-run Gradle or device checks; the last recorded runs and
+their limits remain in the [verification ledger](development/verification-ledger.md). Physical
+acceptance is still open for root-switch smoothness, create/collage export, editor video
+rendering/trim journeys and the full-library AI drain; [open work](development/open-work.md) is the
+live queue.
+
+## 4 December 2026 - editor code-first candidate
+
+Photo/video editing shipped its interaction/lifecycle candidate in that wave: compact precise trim,
 edge preview/rollback, photo comparison, bounded controls, recovery ordering and saved-copy
-receipts. It is **not visually accepted or packaged**. Final editor tests/lint are running;
-the [handoff](../HANDOFF.md) and
+receipts. It is **committed but not visually accepted or packaged**. The scoped unit/lint gate is
+green (see [open work](development/open-work.md)); the [handoff](../HANDOFF.md) and
 [continuation plan](superpowers/plans/2026-12-04-editor-code-first.md) own next steps.
 The [reference study](research/editor-interactions.md) separates APK evidence, code inference,
 Google's documented features and Gallery's remaining stream-copy limits.

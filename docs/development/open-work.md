@@ -33,6 +33,25 @@ People accuracy and multi-device GPU behavior. The searchable-photo number exclu
 the other AI queues. Keep the pinned backend/vector-space contract; a scheduler batch is not
 parallel multi-image inference. Final test/build/device results belong in the ledger.
 
+## Surface follow-ups - 5 December 2026
+
+The wave is committed; the following are host-verified but not physically accepted.
+
+- **Root keep-alive.** `RootScreens` keeps All/Folders/Explore composed by visibility and
+  `LumaNavDisplay` gives the layer the active index. Host tests cover composition, hidden semantics,
+  layout size, navigation and dock scenes. The 5 December Pixel runs show a reproducible reduction
+  in late frames (2-3 vs 3-4 per switch) but the bar is missed: one ~100-150 ms frame survives.
+  Next is attribution (consented method trace or emulator-only ablation), not more layer work; see
+  [the record](../architecture/root-keep-alive.md).
+- **Create and collage.** The selection sheet, collection write, 2-9 photo collage (framing,
+  draft restore, save receipt) and MediaStore export are on main. Device visual/export checks are
+  pending; the measurement captures under `tools/measure/out/` are debug-build evidence only.
+- **People page performance.** The next face page now has a full page of lead time and the grid uses
+  the shared viewport prefetch; the scroll-indicator hitch fix is in. Confirm append and scrub
+  smoothness on the phone.
+- **Imageloading.** Draw-phase develop, viewport prefetch and the lock-free `peek` fast path are
+  source-tested; frame-level timing still belongs to a benchmark-build Perfetto run.
+
 ## Historical People and indexing queue
 
 Read [HANDOFF](../../HANDOFF.md) and the [measured vector investigation](people-vector-refinement-2026-11-22.md).
@@ -311,5 +330,6 @@ the `memories-testdata-salvage` / `search-hybrid-salvage` provenance branches.
    owner's labelling session as its prerequisite. Smaller lanes stand down until it reports
    ([U47](user-intent-audit.md#u47)).
 3. The W-queue above, in order; the owner UI walks when he has time.
-4. Remaining uncommitted wave edits in the main worktree belong to their owner; integrate them in
-   verified groups, preserving overlaps with the People code.
+4. The 26 November-4 December wave edits are committed as of 5 December. Future shared edits
+   belong to their owner; integrate them in verified groups, preserving overlaps with the People
+   code.

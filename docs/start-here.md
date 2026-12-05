@@ -1,17 +1,21 @@
 # Start here: continue Gallery without chat
 
-**22 November: face-admission People v11 is installed and published.** Read
-[HANDOFF.md](../HANDOFF.md), [open work](development/open-work.md) and the
-[measured investigation](development/people-vector-refinement-2026-11-22.md).
-Work on main in `C:\Projects\android-stuff\gallery-app\app`; embedding-open is stale.
+**5 December: the 26 November-4 December wave is committed on main.** The working tree is clean.
+Read [HANDOFF.md](../HANDOFF.md), [open work](development/open-work.md), [project state](project-state.md)
+and the [root keep-alive record](architecture/root-keep-alive.md). Search/queue recovery, the editor
+candidate, create/collage, memories, people-page performance and root keep-alive are on main.
+Physical acceptance is still open for root-switch smoothness, create/collage export, editor video
+rendering and the full-library AI drain; the queue and ledger own those limits.
 
-The owner rejected v10.1 quality; internal crop inspection found coherent non-face detections.
-Qualified automatic seeds, supported weak candidates and prototype exclusions address that path.
-Both reported mixed-label entries now have0 visible photos/no cover. Other same-person splits and
-real weak-face coverage remain unfinished; test/parity success is not recognition accuracy.
-1,034 scoped tests pass. Startup maintenance has durable WorkManager ownership; background debug
-plan128s is slow. Native scanning stays paused. Preserve separately owned launcher artwork.
-Exact artifact, device checks and remaining runtime defects are in the verification ledger/queue.
+**Previous People state (22 November):** face-admission People v11 is installed and published. Read
+the [measured investigation](development/people-vector-refinement-2026-11-22.md). The owner rejected
+v10.1 quality; internal crop inspection found coherent non-face detections. Qualified automatic
+seeds, supported weak candidates and prototype exclusions address that path. Both reported
+mixed-label entries had 0 visible photos/no cover. Other same-person splits and real weak-face
+coverage remain unfinished; test/parity success is not recognition accuracy. 1,034 scoped tests
+passed at that point. Startup maintenance has durable WorkManager ownership; background debug
+plan 128s is slow. Native scanning stays paused. Preserve separately owned launcher artwork. Exact
+artifacts, device checks and remaining runtime defects are in the verification ledger and queue.
 
 ## First five minutes
 

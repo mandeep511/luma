@@ -372,7 +372,7 @@ density readout does not scale. Direct manipulation is never slowed.
 | **P8-A** | decoded `res/anim/*`, `res/values/integers.xml` | 200/75/270/275/210/150ms values |
 | **P7** | [google-photos-teardown-2026-11-13.md](../../development/google-photos-teardown-2026-11-13.md) | 7.56 viewer ladder, 200ms quality fade, 3% aspect guard |
 | **L1** | [motion.md](../../design/motion.md) | Springs, detent warp, label granularity, reduced motion |
-| **L2** | [all-timeline.md](../all-timeline.md), [gallery-patterns-2026-11-16.md](gallery-patterns-2026-11-16.md) | Prior competitor study; date-as-batch, refusals |
+| **L2** | [all-timeline.md](../all-timeline.md) | Prior competitor study; date-as-batch, refusals |
 | **L3** | `feature/all`, `core/designsystem` | What we already own and what changed in this pass |
 
 ## Follow-through: one selection grammar across the grid (25 November 2026)

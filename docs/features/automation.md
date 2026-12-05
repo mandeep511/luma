@@ -1,7 +1,7 @@
 # Automation (`:app`, `core:common`, `core:designsystem`)
 
-Status: automation v1 is implemented on `main` (uncommitted lane at the time this doc was
-written). Every screen reachable by the Navigation 3 back stack is addressable by a stable route,
+Status: automation v1 is implemented and committed on `main`. Every screen reachable by the
+Navigation 3 back stack is addressable by a stable route,
 every registered control has a stable id and a production callback, and any remaining visible
 Compose control can be found and activated through its own semantics. The `luma` CLI wraps both
 transports.

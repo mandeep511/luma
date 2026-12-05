@@ -22,6 +22,8 @@ Turns `(media id, revision, uri, cell px)` into a cell-sized, centre-cropped squ
 | `ThumbnailDiskCache` | `ThumbnailDiskCache.kt` | File cache with an in-memory LRU index. |
 | `ThumbnailDecoder`, `PlatformThumbnailDecoder`, `BitmapPool` | `ThumbnailDecoder.kt` | loadThumbnail, crop, HARDWARE upload; synthetic painter. |
 | `ThumbnailPainter`, `Modifier.thumbnail(...)` | `compose/Thumbnails.kt` | Cell painter plus `Modifier.Node` binder. |
+| `thumbnailDevelopAlpha` | `compose/ThumbnailDevelop.kt` | 120ms draw-only develop for fresh pixels; reduced motion returns 1. |
+| `ViewportPrefetch` | `ViewportPrefetch.kt` | Bounded two-row lookahead for the Folder, People and Search grids. Nearest first, at most 32 metadata lookups/requests, Main-confined; no storage reads and no bitmap ownership. |
 | `ImageLoadingProviders` | `ImageLoadingProviders.kt` | Metro `@SingleIn` pipeline, budgets from memory class. |
 
 ## 3. How it works
@@ -75,7 +77,11 @@ node detach ─► scope cancelled ─► waiter released ─► queued work rem
 
 - `peek` is synchronous, allocation-free and Main-safe (a memory hash probe only).
 - No decode, I/O or encoding on Main; work runs on IO via the scheduler.
-- Pixels arriving invalidate one cell's draw and never recompose.
+- Pixels arriving invalidate one cell's draw and never recompose. A fresh decode develops from 15%
+  to full alpha over 120ms in the draw phase (`durationScale` 0 returns 1 immediately); the bitmap
+  is drawn throughout, so this is a reveal, not a delay or a decode barrier.
+- `ViewportPrefetch` asks at most two rows ahead of travel, nearest first, and stops at 32 lookups;
+  it hands the request to the same pipeline and never reads storage or owns a bitmap itself.
 - Cancellation releases this waiter only: queued work is dropped, and running work is cancelled through its `CancellationSignal`.
 - `onTrimMemory`: running low drops prefetch and trims to 75%; UI hidden trims to 50%; background clears the cache.
 - Evicted bitmaps are never recycled, because a painter may still be drawing them.
@@ -106,4 +112,7 @@ node detach ─► scope cancelled ─► waiter released ─► queued work rem
 | `LaneSchedulerTest` (10) | Lane order, reserved slot, newest first, coalescing, queued and running cancellation, shared-waiter safety, promotion, bulk pause, dropping. |
 | `ThumbnailPipelineTest` (9, Robolectric) | Memory hits and peek, soft peek with upgrade, single decode under concurrency, typed failures, disk tier after a trim, disk budget and re-index, trim levels. |
 | `ByteLruCacheTest` (6) | LRU order, replacement accounting, trim fraction, oversize values, size buckets, and concurrent puts/gets leaving one consistent index. |
+| `ViewportPrefetchTest` (6) | Two-row bound, nearest-first order, the 32-request cap, missing references, direction changes and cancellation. |
+| `ThumbnailDevelopTest` (6) | Develop curve, reduced motion, elapsed-time clamping and the no-delay contract. |
+| `ThumbnailRepaintTest` (4) | Fresh pixels invalidate one cell's draw without recomposition. |
 | `CacheBudgetsTest` | Tiering by memory class. |

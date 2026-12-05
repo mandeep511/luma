@@ -1,6 +1,9 @@
 # Root keep-alive: switching tabs without rebuilding the page
 
-Status: **proposed, not implemented.** Measured need, scoped approach, acceptance test.
+Status: **implemented and installed 5 December 2026. The layer halves late frames but does not meet
+the acceptance bar; the surviving ~100-150 ms frame is un-attributed.** Measured need, scoped
+approach, acceptance test. The recorded 4 December timings below are the pre-implementation
+baseline, not a claim about the shipped build.
 Owner-facing symptom: "pages feel sluggish when switching; pages should be cached for a while
 instead of being repainted."
 
@@ -94,7 +97,7 @@ composes underneath. Smallest diff (no navigation change), but each root pins a 
 reintroduces exactly the "recorded layer" cost that D44 removed - now once per switch instead of
 once per frame. Viable fallback, not the target.
 
-## Plan for B (one session, one owner of the file)
+## Plan for B (implemented 5 December 2026)
 
 1. **Done (4 Dec):** `RootScreens` in `app/navigation/RootScreens.kt` composes a root on its **first
    visit** and keeps it composed for the session, switching by visibility. Deferring composition is
@@ -102,19 +105,33 @@ once per frame. Viable fallback, not the target.
    never open. The active slot fills the screen; a hidden slot is measured at
    the same constraints (so composition *and* layout stay warm) but reports a zero-size layout,
    places nothing, and clears its semantics - it cannot be drawn, hit or read by a screen reader.
-   `RootScreensTest` (4 tests) pins: every root composed exactly once across switches, hidden roots
+   `RootScreensTest` (7 tests) pins: every root composed exactly once across switches, hidden roots
    still measured at the full width, only the active root present in the merged semantics tree, and
    the active root filling its slot.
-2. **Wiring (next, same owner):** the three root entry bodies (`entry<AllRoute>`, `entry<FoldersRoute>`,
-   `entry<ExploreRoute>` in `LumaNavDisplay.kt`) move into local `@Composable` lambdas passed to
-   `RootScreens(activeIndex = ...)`; the entries themselves render an empty frame so `NavDisplay`
-   keeps owning child routes only. `root` (used by the dock, first-run overlay, `viewerOrigin` and
-   automation `state`) is derived from the active index instead of `backStack.lastOrNull()`.
-3. Keep `selectRoot` as the *root state* (index + per-root scope); `back` on a root exits instead of
-   popping a root entry; child routes keep using the existing back stack above the layer.
-4. Re-point `pendingOpening`/`viewerOrigin` from `backStack[lastIndex - 1]` to the layer's active
-   grid, and keep `firstGrid`/`gridTargets` keyed by root.
-5. Automation `root`/`state` must report the active root from the layer.
+2. **Done (5 Dec):** the three root bodies are local `@Composable` lambdas
+   (`allRootContent`, `foldersRootContent`, `exploreRootContent`) passed to
+   `RootScreens(activeIndex = activeRootOf(backStack))`. `entry<AllRoute>` renders an empty frame, so
+   `NavDisplay` owns child routes only. `root` still drives the dock, first-run overlay,
+   `viewerOrigin` and automation `state`; the active root is derived from the layer.
+3. **Done:** `selectRoot` keeps the root state (index plus per-root scope), pins All at the bottom,
+   reuses a present root by trimming what sits above it, and pushes a new root above the ones already
+   there. Back from a root exits; child routes keep using the back stack above the layer.
+4. **Done:** `pendingOpening`, `viewerOrigin`, `firstGrid` and `gridTargets` are keyed by the active
+   root. `GridViewerReturnTarget` and the existing viewer tests cover the return path.
+5. **Done:** automation `root`/`state` report the active root from the layer.
+
+Host coverage for the layer: `RootScreensTest` (7), `RootLayerNavigationTest` (6) and
+`RootDockSceneTest` (2), alongside the pre-existing `RootEntryCacheTest`, `LumaNavTransitionTest`,
+`RootPageArrivalTest`, dock and viewer return-target tests.
+
+Measured on the Pixel 9 on 5 December (warm dock taps, indexing paused, load 6-7.7): the layer gave
+folders 12.5-14.3 % janky / P95 65-133 ms, explore 13.3-15.4 % / 38-40 ms, All 12.5-13.3 % / 69-73
+ms and a returning Folders 12.5-21.4 % / 73-109 ms (2-3 slow frames). The pre-layer host in the same
+state gave 20-28.6 % / P95 93-129 ms (3-4 slow frames). The layer is a reproducible improvement and
+stays installed, but the bar (<= 1 slow frame, P95 <= 35 ms, janky <= 7 %) is **not met**: one
+~100-150 ms frame survives. The next step is attributing that frame (a consented method trace or an
+emulator-only ablation), not more root-layer work. Full runs, the memory-starved comparison and the
+aborted ablation attempt are in the [verification ledger](../development/verification-ledger.md).
 
 ## Invariants to keep (tests already pin some of them)
 
@@ -125,9 +142,10 @@ once per frame. Viable fallback, not the target.
 - Hidden roots do no work: no paging, no observers firing layout, no semantics, no touches.
 - Reduced motion: switching remains instant with no cross-fade.
 
-## Why this was not done in the measurement session
+## Why it waited for a single-owner pass
 
-`LumaNavDisplay.kt` carries uncommitted work from parallel agents (viewer origin, dock, page cache).
-A navigation-model change there must be a single-owner, verified pass - otherwise a half-applied
-root layer breaks back, deep links, the first-run overlay and the viewer origin at once, in a tree
-that cannot be reverted file-by-file without destroying someone else's work.
+At measurement time `LumaNavDisplay.kt` carried uncommitted work from parallel agents (viewer origin,
+dock, page cache). A navigation-model change there had to be a single-owner, verified pass -
+otherwise a half-applied root layer breaks back, deep links, the first-run overlay and the viewer
+origin at once, in a tree that cannot be reverted file-by-file without destroying someone else's
+work. That pass landed on 5 December 2026; this section is kept as history.
