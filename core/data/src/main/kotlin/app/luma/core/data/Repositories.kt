@@ -86,6 +86,14 @@ interface MediaRepository {
 
     /** Content URIs of accessible items, for share. Unknown or hidden ids are skipped. */
     suspend fun uris(ids: Collection<MediaId>): List<String>
+
+    /**
+     * The catalog id for a content URI, or null before the next pass has ingested it. A file we just
+     * wrote is in MediaStore before the catalog row exists, so “View” polls this briefly.
+     *
+     * Default null keeps simple test doubles source-compatible; only the catalog can answer.
+     */
+    suspend fun findByUri(uri: String): MediaId? = null
 }
 
 interface FolderRepository {

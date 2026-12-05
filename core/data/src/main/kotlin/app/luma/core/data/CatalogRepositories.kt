@@ -163,6 +163,17 @@ class CatalogMediaRepository(
 
     override suspend fun uris(ids: Collection<MediaId>): List<String> =
         ids.map { it.value }.chunked(900).flatMap { dao.urisOf(it) }
+
+    override suspend fun findByUri(uri: String): MediaId? {
+        dao.byUri(uri)?.takeIf { it.visibleToViewer() }?.let { return MediaId(it.id) }
+        // MediaStore hands back the volume it inserted into (`external`), while the catalog stores
+        // the canonical one (`external_primary`). The path after the volume identifies the file in
+        // both, so fall back to it before giving up.
+        val afterAuthority = uri.substringAfter("://media/", missingDelimiterValue = "")
+        val path = afterAuthority.substringAfter('/', "")
+        if (path.isEmpty()) return null
+        return dao.byUriSuffix("/$path")?.takeIf { it.visibleToViewer() }?.let { MediaId(it.id) }
+    }
 }
 
 @Inject

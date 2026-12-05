@@ -80,6 +80,22 @@ interface MediaDao {
 
     @Query("SELECT * FROM media WHERE id = :id") suspend fun byId(id: Long): MediaEntity?
 
+    /**
+     * The row for a content URI, if the catalog has ingested it yet. A file we just wrote exists in
+     * MediaStore before the next catalog pass sees it, so callers poll this briefly instead of
+     * guessing an id.
+     */
+    @Query("SELECT * FROM media WHERE uri = :uri LIMIT 1")
+    suspend fun byUri(uri: String): MediaEntity?
+
+    /**
+     * The row whose URI ends with [suffix] (for example `/images/media/127`). MediaStore reports
+     * the volume it inserted into (`external`) while the catalog stores the canonical volume
+     * (`external_primary`) for the same file, so the full URI is not a reliable key.
+     */
+    @Query("SELECT * FROM media WHERE uri LIKE '%' || :suffix LIMIT 1")
+    suspend fun byUriSuffix(suffix: String): MediaEntity?
+
     /** Photos in [ids] whose EXIF metadata has a recorded location. */
     @Query(
         """
@@ -89,7 +105,9 @@ interface MediaDao {
     )
     suspend fun countWithLocation(ids: List<Long>): Int
 
-    /** Photos in [ids] whose metadata row does not exist yet, so location is unknown, not absent. */
+    /**
+     * Photos in [ids] whose metadata row does not exist yet, so location is unknown, not absent.
+     */
     @Query(
         """
         SELECT COUNT(*) FROM media m WHERE m.id IN (:ids)
@@ -124,6 +142,7 @@ interface MediaDao {
      */
     @Query("UPDATE media SET revision = :revision WHERE id = :id")
     suspend fun setRevision(id: Long, revision: Long)
+
     @Query("UPDATE media SET accessible = 0 WHERE id IN (:ids) AND accessible = 1")
     suspend fun markInaccessible(ids: List<Long>)
 
@@ -142,6 +161,12 @@ interface MediaDao {
     suspend fun deleteOtherWithKey(sourceId: Long, key: String, exceptId: Long): Int
 
     @Query("DELETE FROM media WHERE source_id = :sourceId") suspend fun deleteSource(sourceId: Long)
+
+    /** All owners for a detached/deleted source, including rows already hidden or trashed. */
+    @Query(
+        "SELECT id FROM media WHERE source_id = :sourceId AND id > :afterId ORDER BY id LIMIT :limit"
+    )
+    suspend fun sourceIdsPage(sourceId: Long, afterId: Long, limit: Int): List<Long>
 
     /**
      * Reconcile page. Rows in the *system* trash are skipped: MediaStore no longer reports them,
