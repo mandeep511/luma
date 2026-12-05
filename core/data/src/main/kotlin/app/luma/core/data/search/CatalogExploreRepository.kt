@@ -42,11 +42,12 @@ import kotlinx.coroutines.withContext
  * Explore's task spaces: configuration in `explore_spaces`, live counts and previews from the
  * owning tables. The list is rebuilt only when one of those tables changes (Room invalidation),
  * throttled to ~1 Hz, never per media write burst. Spaces whose data does not exist yet (no OCR
- * text, no people, no consent) are omitted rather than shown empty. Their setup entry stays in
- * Add a space, even when a hidden default row was already seeded.
+ * text, no people, no consent) are omitted rather than shown empty. Their setup entry stays in Add
+ * a space, even when a hidden default row was already seeded.
  *
- * Things is available once `media_objects` holds current-revision labels (the object index has run).
- * Cleanup still needs duplicate detection results the catalog does not hold; it is never available.
+ * Things is available once `media_objects` holds current-revision labels (the object index has
+ * run). Cleanup still needs duplicate detection results the catalog does not hold; it is never
+ * available.
  */
 @Inject
 @SingleIn(AppScope::class)
@@ -84,22 +85,25 @@ class CatalogExploreRepository(
 
     // Both consumers use the same completed query pass. A busy catalog must not cancel a slow
     // first pass forever; new invalidations request one trailing pass while the current one ends.
-    private val snapshots = changes().retainedExploreSnapshots(scope, io) {
-        seedIfNeeded()
-        val a = availability()
-        val configured = dao.spaces()
-        val names = collectionNames(configured)
-        val added = configured.map { it.kind }.toSet()
-        ExploreSnapshot(
-            spaces = configured.mapNotNull { e -> toSpace(e, a, names) },
-            addable = ExploreSpaceKind.entries.filter { k ->
-                // Empty setup-capable spaces remain reachable even when a default row exists.
-                k != ExploreSpaceKind.LiveCollection &&
-                    ((k.name !in added && available(k, a)) ||
-                        (k in DEFAULTS && !available(k, a)))
-            },
-        )
-    }
+    private val snapshots =
+        changes().retainedExploreSnapshots(scope, io) {
+            seedIfNeeded()
+            val a = availability()
+            val configured = dao.spaces()
+            val names = collectionNames(configured)
+            val added = configured.map { it.kind }.toSet()
+            ExploreSnapshot(
+                spaces = configured.mapNotNull { e -> toSpace(e, a, names) },
+                addable =
+                    ExploreSpaceKind.entries.filter { k ->
+                        // Empty setup-capable spaces remain reachable even when a default row
+                        // exists.
+                        k != ExploreSpaceKind.LiveCollection &&
+                            ((k.name !in added && available(k, a)) ||
+                                (k in DEFAULTS && !available(k, a)))
+                    },
+            )
+        }
 
     override fun observeSpaces(): Flow<List<ExploreSpace>> =
         snapshots.map { it.spaces }.distinctUntilChanged()
@@ -384,7 +388,9 @@ class CatalogExploreRepository(
     }
 }
 
-/** One bounded, replaying owner for Explore's two projections; invalidations never starve a pass. */
+/**
+ * One bounded, replaying owner for Explore's two projections; invalidations never starve a pass.
+ */
 internal fun <T> Flow<Unit>.retainedExploreSnapshots(
     scope: CoroutineScope,
     dispatcher: CoroutineDispatcher,

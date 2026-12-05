@@ -1,7 +1,6 @@
 package app.luma.feature.search.explore
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -43,16 +42,16 @@ import app.luma.designsystem.component.LumaImage
 import app.luma.designsystem.component.LumaLinkButton
 import app.luma.designsystem.component.LumaListRow
 import app.luma.designsystem.component.LumaPersonAvatar
-import app.luma.designsystem.component.LumaRootHeader
+import app.luma.designsystem.component.LumaRootBar
 import app.luma.designsystem.component.LumaRootScaffold
 import app.luma.designsystem.component.LumaSettingsAction
 import app.luma.designsystem.component.LumaSpaceCard
 import app.luma.designsystem.component.LumaStateKind
 import app.luma.designsystem.component.LumaStatePanel
+import app.luma.designsystem.component.LumaStatePlacement
 import app.luma.designsystem.component.LumaStatusLead
 import app.luma.designsystem.component.LumaStatusLine
 import app.luma.designsystem.component.LumaSwitchRow
-import app.luma.designsystem.component.LumaStatePlacement
 import app.luma.designsystem.component.RootPaging
 import app.luma.designsystem.component.lumaScrollIndicator
 import app.luma.designsystem.foundation.LumaSurface
@@ -94,8 +93,8 @@ internal fun ExploreContent(
     onReselectHandled: () -> Unit = {},
     /** The host's All / Folders / Explore swipe; null on non-root hosts. */
     paging: RootPaging? = null,
-    /** The Memories space card, supplied by `:app`; follows Explore's normal row geometry. */
-    memoriesCard: (@Composable () -> Unit)? = null,
+    /** The host's page-level Memories entry; Explore never imports the feature module. */
+    memoriesEntry: (@Composable () -> Unit)? = null,
 ) {
     val side = Modifier.padding(horizontal = LumaTheme.spacing.screenMargin)
     val list = rememberLazyListState()
@@ -137,15 +136,13 @@ internal fun ExploreContent(
                     action = {
                         LumaStatusLine(
                             text =
-                                AnnotatedString(
-                                    stringResource(R.string.explore_loading_working)
-                                ),
+                                AnnotatedString(stringResource(R.string.explore_loading_working)),
                             lead = LumaStatusLead.Indeterminate(),
                         )
                     },
                 )
             }
-        } else if (rows.isEmpty() && memoriesCard == null) {
+        } else if (rows.isEmpty() && memoriesEntry == null) {
             Column(Modifier.fillMaxSize()) {
                 ExploreHeader(controller, editing, onOpenSettings)
                 LumaStatePanel(
@@ -180,11 +177,6 @@ internal fun ExploreContent(
             ) {
                 item(key = HEADER_KEY, contentType = ExploreRow.TYPE_HEADER) {
                     ExploreHeader(controller, editing, onOpenSettings)
-                }
-                if (memoriesCard != null) {
-                    item(key = MEMORIES_KEY, contentType = ExploreRow.TYPE_MEMORIES) {
-                        Box(side) { memoriesCard() }
-                    }
                 }
                 items(rows, key = { it.key }, contentType = { rowType(it) }) { row ->
                     when (row) {
@@ -224,6 +216,11 @@ internal fun ExploreContent(
                             }
                     }
                 }
+                if (memoriesEntry != null) {
+                    item(key = MEMORIES_KEY, contentType = ExploreRow.TYPE_MEMORIES) {
+                        memoriesEntry()
+                    }
+                }
                 item(key = ADD_KEY, contentType = ExploreRow.TYPE_ADD) {
                     AddSpaceRow(side, onClick = { controller.addSheetOpen = true })
                 }
@@ -241,8 +238,7 @@ private fun ExploreHeader(
     editing: Boolean,
     onOpenSettings: (() -> Unit)?,
 ) {
-    LumaRootHeader(
-        title = stringResource(R.string.explore_title),
+    LumaRootBar(
         actions = {
             if (!editing) onOpenSettings?.let { LumaSettingsAction(it) }
             LumaLinkButton(

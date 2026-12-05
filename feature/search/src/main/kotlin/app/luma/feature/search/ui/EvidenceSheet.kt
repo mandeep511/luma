@@ -45,9 +45,9 @@ import app.luma.feature.search.R
 import app.luma.feature.search.state.SearchController
 
 /**
- * "Why this matched" (long press on a result): the photo, then every piece of evidence in plain
- * words (spec: AI results show source evidence; strength as words, never a percentage), then the
- * example actions: Open, Find similar, More like this, Less like this.
+ * "Why this matched" (single selection's bar action; long press now selects): the photo, then every
+ * piece of evidence in plain words (spec: AI results show source evidence; strength as words, never
+ * a percentage), then the example actions: Open, Find similar, More like this, Less like this.
  *
  * The sheet keeps the last hit while it animates out, so its content never empties mid-exit.
  */

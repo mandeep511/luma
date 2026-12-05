@@ -1,9 +1,69 @@
 # Search and Explore (`:feature:search`)
 
+## Reliability contract — updated 4 December 2026
+
+Literal results remain available while visual search prepares. Query encoding survives the short
+visual-phase deadline even when the encoder is already resident: runtime admission can still be
+busy. The current query follows completion automatically, including independent colour/garment
+encodes; a gateway admission timeout receives bounded automatic recovery. A newer query sharing
+an older admission wait subsequently encodes its own text. Query caches are keyed by normalized
+text and vector space, and publication/consent are checked again before ranking.
+
+The controller keeps the 4.5-second limit for a silent/stalled stream, but permits explicitly
+reported preparation or runtime-busy recovery to continue within a 65-second hard window.
+Encoder readiness does not clear a query's Preparing reason; only a later result does. This
+prevents the surface from saying no matches while its visual request is still waiting.
+
+The same truth is visible when exact/text hits already exist. The status slot replaces the coverage
+sentence with one quiet line: **Exact matches · still looking for visual matches** while the query
+is alive. If the visual model has not reported ready, the line is **Loading the visual model · exact
+matches shown** and offers **Details**; a cold model is never presented as a failed search. When the
+model becomes ready the current query is retried automatically, once per ready edge, so the user is
+not asked to tap through a model load. A genuinely stopped search says **Visual search is busy ·
+exact matches shown**, **Visual search couldn't finish · exact matches shown**, **Visual search
+needs a download** or **Photo understanding is off**, with **Try again**, **Open Settings** or
+**Details**. The results are never hidden, dimmed or pushed down for this; the note takes the status
+slot that already owns query state. `visualNotice` is the pure decision and `VisualSearchStatus`
+renders it. A plain completed search falls through to the ordinary coverage line, so the note cannot
+become permanent chrome.
+
+When there are no results at all, the same distinction appears in the status slot while the query is
+still alive: **Loading the visual model on this phone** (with a live **· Ns** counter) and
+**Details**, **Visual search is busy · still looking** when the model is resident but admission is
+busy with indexing, or the matching preparing/reconnecting/paused/rebuilding line. A cold load can
+legitimately take tens of seconds on first use; the interactive encode budget is 60 s so the first
+load finishes once instead of being cut off and restarted. The timer is the proof that the wait is
+alive, and Details shows the real index counts. While a search is active, bulk yields before taking
+the embedding engine (100 ms) so it cannot hold the GPU lane while waiting for the engine and block
+the query's lane grant; the yield releases claimed rows at their original rank. Ordinary indexing
+keeps its blocking queue-order contract. The search hint warms the encoder only to **Prepared**
+(query-ready), not Hot, so the optional warm-up cannot sit on the GPU lane ahead of the first
+query. The active search is also exempt from the visible-GPU frame-gap rule while the UI is
+`Animating`: otherwise its own loading sparkle/timer would keep the governor Animating forever and
+starve a ~200 ms encode that can never fit one frame gap. Gestures keep the strict rule. It never claims to be searching the whole library
+while nothing is moving. A recovery re-run is named **Retrying visual search · still looking**, so
+the retry is visible rather than silent. Search is also a C0 request in the ML runtime: it stops the
+current indexing batch at its next item boundary, blocks new claims, and is served after at most one
+in-flight native invoke. A normal batch yields within 2s; a batch still holding the engine (a bulk
+model load or admission wait) is cancelled, and the loop releases every claimed item to `Queued`
+with its original `rank`, so the query never pushes work to the back or makes it repeat.
+`InteractiveWork` carries that fact before Conductor admission. If the query ends before the model
+is ready, the full state panel reads
+**Preparing visual search** with the loading body and a **Details** action, not a premature **Try
+again**. The panel switches to the retry action only when the model is ready or the runtime reported
+a real failure.
+
+Collection scope, conservative plural object labels and whole-token document matching are covered
+by the reliability tests. Input changes are retried and completed duplicate results are republished
+for newly discovered owners, so a new duplicate does not wait indefinitely behind a passed cursor.
+Implementation, tests and current installed-device evidence: [queue recovery](../development/queue-recovery-2026-12-04.md)
+and [verification ledger](../development/verification-ledger.md). These lifecycle guarantees do not
+replace broader retrieval-relevance qualification.
+
 ## 1. What it does
 AI Search ([spec 06](../spec.md), [mock 06](../../design/mocks/06-semantic-search.png)): one focused surface for text and example-image ("find similar") search. Exact, metadata and OCR results come first and semantic results stream in. Scope is editable, long press selects results (with "Why this matched" on the selection bar), filters include "AI-generated", and coverage is honest. When the query is about a person, a quiet people strip sits above the results: real cover media, the user's name, and the catalog's photo count, tapping through to that person's existing People page. A calm, per-query "Hide people" toggle removes face-matched photos while keeping literal and semantic hits, so "what is this person wearing" works; hiding every face result is its own named state, not "no results". Image search can be narrowed to a region with a non-destructive editor (draw, move, resize, clear) that never zooms or rescales the photo. The module also hosts the Explore root ([spec 05](../spec.md), [mock 05](../../design/mocks/05-explore.png)): pinned spaces, Edit for pin and order, and a Spaces sheet that turns each space on or off in one gesture (a setup kind is chosen before its task opens, so a removed People card always has a way back), plus the Documents space with its own calm empty state. Places is not a text query: the catalog has place names, but no grouped browse view, so its card explains that instead of searching for the word "Places".
 
-Explore has two honest non-content states. Before the first catalog answer it says “Opening Explore” with one real indeterminate line, never a header over a blank surface and never fake cards. When the list is genuinely empty it says spaces appear as Gallery indexes photos and offers “Add a space” immediately, so a first run does not look broken. The whole Explore page arrives with the shared `Modifier.lumaPageArrival()` (86% → 100% / 6dp, 220 ms): it is a space you enter, unlike All, which is the anchor.
+Explore has two honest non-content states. Before the first catalog answer it says “Opening Explore” with one real indeterminate line, never a header over a blank surface and never fake cards. When the list is genuinely empty it says spaces appear as Gallery indexes photos and offers “Add a space” immediately, so a first run does not look broken. The dock already names Explore, so the page has no display title: a compact bar carries Settings and Edit, and the spaces start immediately below it. The whole Explore page arrives with the shared `Modifier.lumaPageArrival()` (the final 8% of opacity over 160 ms, opacity only: nothing on the page moves): it is a space you enter, unlike All, which is the anchor.
 
 Explore's spaces and Add a space list share one catalog snapshot in `CatalogExploreRepository`.
 An invalidation arriving during a query requests one trailing refresh instead of cancelling the
@@ -41,7 +101,7 @@ field/chips/sheets ─edit─▶ SearchController ─queries: MutableStateFlow<S
 SearchRepository.search(q) ─Coarse → Refined* → Final (≤4 Hz)─▶ run(): ResultMerge ─▶ hits / phase / running
    observeCoverage ─▶ coverage     suggestions(text) ─flatMapLatest─▶ suggestions
 Final + empty ─▶ Reformulator.candidates ─▶ parallel searches ─▶ reformulations (+ Closest)
-UI: QueryField(text) · ScopeRow(scope, suggestions) · StatusSlot(running | coverage)
+UI: QueryField(text) · ScopeRow(scope, suggestions) · StatusSlot(visual note | running | coverage)
     · SearchBody(mode, surface) ─▶ ResultsGrid(hits) | IdlePanel | NoResultsPanel | NotReadyPanel
        | DocumentsEmptyPanel (Documents, no cards)
     · EvidenceSheet · FiltersSheet · CoverageSheet · PlacesSheet (Explore)
@@ -76,6 +136,23 @@ UI: QueryField(text) · ScopeRow(scope, suggestions) · StatusSlot(running | cov
 - Coverage: the line under the field reads `CoverageLine.of` (Visual only). The sheet reads one `CoverageRow` per space, and each row's count is named by `coverageMeasure`: "photos searchable" (Visual), "Text found in N of M photos" (Text), "Faces found in N of M photos" (People). A row with no reported total shows no count rather than "0 of 0".
 - Motion ([motion.md](../design/motion.md) §e and §g): `SearchContent` draws the circle-to-field container transform (pill plus glass) behind the content, all in draw. `ThinkingSparkle` dims its petals while running and plays the glint once per landed result. `SearchHairline` steps through the phases on `drift`.
 
+Collection-name matches apply the same scope and visibility SQL as the other metadata sources,
+before the bounded member limit. A Favorites, date, person or folder filter cannot admit unrelated
+collection members or let the first unfiltered members crowd out a valid match. Document-label
+fallback requires a whole query token: `uniform` and `paperweight` do not imply `form` or `paper`.
+Cold unindexed-image and region queries also own their first encode on the application scope.
+Their stream waits for the existing preparation and refines once; replacing a query cannot cancel
+the model load. The one prepared image result is keyed by source revision, region and vector space
+and consumed when delivered, so a later edit cannot reuse it.
+
+Object labels retain whole-label matching while normalizing ordinary plurals and sibilant `-es`
+forms such as `benches` and `buses`; `dog` still cannot borrow a `hot dog` detection.
+
+The bounded fuzzy candidate query still requires an exact four-character anchor. An edit inside
+that anchor can prevent a real one-edit match from reaching the ranker. Widening this to short
+substring scans can crowd the bounded candidate set on a large library; a vocabulary-indexed
+candidate source and real-library timing are still needed before claiming general typo tolerance.
+
 ## 4. Decisions & why
 | Decision | Why | Rejected |
 |---|---|---|
@@ -85,6 +162,7 @@ UI: QueryField(text) · ScopeRow(scope, suggestions) · StatusSlot(running | cov
 | Cells take primitives and look hits up by id on click | Refinements change score and evidence; cells still skip | Passing `SearchHit` (every refine would recompose every cell) |
 | Thumbnail key uses rotation 0 | Shares the All grid's cache entries, so a result is often a memory hit | `orientationDegrees`, which caches a second copy |
 | Thinking lives in the coverage slot | 48dp minimum, so the grid does not shift for normal counts; the slot grows only when the coverage sentence must wrap instead of ellipsizing | A separate row or spinner, or a permanently taller slot |
+| A visual delay is named in the same slot, with results still visible | Exact hits are already useful; the user needs to know more visual matches may still arrive, not a banner or a modal over the grid. The slot is the one owner of query state, and the action is right where the claim is | Hiding or dimming results, a full-width warning card, a toast, or a second status row that competes with the coverage line |
 | Ports for People and previews | The module builds and runs before `PeopleRepository` is bound | Depending on an unbound interface |
 | Per-space coverage from one repository stream | Visual/Text/People each read their own `SearchSpaceCoverage` (counts, queue depth, model presence, consent) instead of one aggregate repeated three times | Three ad-hoc counts in the sheet |
 | A skip is never a result | `indexed` counts committed results only; scheduling completeness may include intentional skips | Counting `Skipped` as done (the 10 November bug) |
@@ -140,8 +218,9 @@ Four callbacks are optional and default to null, so the feature builds and expla
 `ExploreScreen(onOpenSearch = { backStack.add(SearchRoute) })` enables the Places sheet's "Search by
 place name" action; `DocumentsScreen(onOpenSettings = { … })` enables its consent/model action and
 the Coverage "Open Settings" action (the `:app` Documents entry passes it); and
-`SearchScreen(onOpenSettings = { … })` enables the same Coverage action on the plain Search surface
-(still unwired in `:app`, so Search shows the fixed copy without the action).
+`SearchScreen(onOpenSettings = { … })` enables the same Coverage action on the plain Search surface;
+`:app` passes it for `SearchRoute`, `SearchQueryRoute` and `FindSimilarRoute`, opening
+`SettingsRoute(highlightKey = "ai.understand_enabled", from = "Search")`.
 `SearchScreen(onOpenPerson = { id -> backStack.add(PersonRoute(id.value)) })` is wired in all three
 `:app` Search entries, so a people-strip avatar opens the existing People page. `SearchViewModel`
 takes `PreviewLookup` (already bound as `SearchPreviewLookup`) for covers and the region stage; a
@@ -174,7 +253,7 @@ null previews port leaves initials in the strip and shows the region editor's un
   so they return in their real places. A new query clears the selection.
 - Search **Explore** still has no multi-select; the card surface is a navigator, not a photo grid.
 - `:app` still has `else -> SearchQueryRoute(space.title)` for unhandled space kinds. Places never reaches it now (`spaceTap` intercepts the card), but the fallback should be deleted so a future kind cannot regress into a literal title query.
-- The Places sheet's "Search by place name" action and the Documents "Open Settings" action are wired in `:app`; `SearchScreen(onOpenSettings)` is still unwired, so the Coverage action appears on Documents but not on plain Search (the copy is fixed either way, see §7).
+- The Places sheet's "Search by place name" action and the Documents "Open Settings" action are wired in `:app`; `SearchScreen(onOpenSettings)` is wired for `SearchRoute`, `SearchQueryRoute` and `FindSimilarRoute`, so the Coverage action is available on plain Search too (see §7). The stale "get things done" note below is historical.
 - The Coverage sheet's three counts measure different things (photos searchable, photos with text, photos with faces). They are not comparable to each other and must never be summed or averaged.
 
 ## 9. Coverage truth (11 November 2026; Faces evidence corrected 18 November 2026)
@@ -249,6 +328,7 @@ pass that skipped work because the model was absent is re-armed by the runtime
 | `explore/ExploreControllerTest` | row pairing, preview resolution, add, move and remove; Places explains instead of opening a literal query; adding Places does not open setup; Documents/Things add and open their own screen instead of Settings |
 | `ui/SearchRecompositionTest` | a coverage tick and a keystroke recompose no screen, grid or cell |
 | `ui/SearchEmptyStateTest` | the shared state material is copy-only (never `Frames`); a NotReady result renders the state panel and no results grid |
+| `ui/SearchVisualStatusTest` | exact results keep their grid while the status slot names the visual phase; busy/missing/working decisions and their actions; no inline note without hits |
 | `ui/SearchScreenshotTest` | idle, scoped results, not ready, no results, model missing, evidence, filters, similar, Explore (plus edit), light and dark |
 
 ## Integration update (9 October 2026)
@@ -326,7 +406,7 @@ Three truth fixes in `:feature:search` (no `:app`, core or database change):
    its field reads "Search documents", result tiles are labelled "Document", and long press enters
    selection (evidence is the single-selection bar action). A typed query, find-similar or
    any extra filter falls back to the ordinary no-result help. "Open Settings" is optional
-   (`onOpenSettings`, unwired); Coverage is always available.
+   (`onOpenSettings`; `:app` passes it on Search and Documents); Coverage is always available.
 
 Small polish in the same change: Filters and Evidence sheets clear focus and hide the keyboard
 (like Coverage already did); Add-a-space and Places sheets scroll. All copy uses semantic tokens
@@ -384,7 +464,8 @@ Tests: `StateLogicTest.peopleConsentOnMissingPackReadsModelMissingNotUnsupported
 `ui/SearchEmptyStateTest` (copy-only material, NotReady panel with no results grid).
 
 Still needs an emulator/device re-check: People consent on + pack absent (row reads "Model not
-downloaded", action present once `:app` passes `onOpenSettings` to `SearchScreen`); "beach" with the
+downloaded", and the action opens Settings because `:app` now passes `onOpenSettings` to
+`SearchScreen`); "beach" with the
 keyboard up (message visible, no ghost cells); Filters on open (Reset and Done visible); Explore →
 Documents with zero results (opens the space, not Settings; Things follows the same rule when it is
 offered); both themes and font scale 2.0. The screenshot goldens for `not_ready`, Documents, Explore
@@ -396,9 +477,10 @@ Out of scope in this change:
   positioned by `:app`; it is not part of `:feature:search`.
 - **People's empty-state frames (F4)** live in `:feature:people`; the shared component is unchanged,
   so that module must switch to `LumaStateMaterial.None` (or an icon well) separately.
-- **`SearchScreen`'s `onOpenSettings`** is added to the feature API but `:app` does not pass it yet,
-  so the Coverage "Open Settings" action appears only on Documents until that wiring lands. The
-  "Model not downloaded" copy is fixed either way; only the action needs the wiring.
+- **`SearchScreen`'s `onOpenSettings`** is wired in `:app` for `SearchRoute`,
+  `SearchQueryRoute` and `FindSimilarRoute`, so the Coverage and inline visual-state actions open
+  Settings with the understanding row highlighted. The "Model not downloaded" copy is fixed even
+  when the host passes null; Coverage remains the fallback action.
 
 ## 13 November 2026 — suggestion identity (audit #1)
 

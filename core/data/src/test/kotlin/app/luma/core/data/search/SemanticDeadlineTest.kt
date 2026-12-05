@@ -3,6 +3,7 @@ package app.luma.core.data.search
 import app.luma.core.data.TestCatalog
 import app.luma.core.data.ml.Embedding
 import app.luma.core.data.ml.MlGateway
+import app.luma.core.data.ml.TextEncoderState
 import app.luma.core.data.ml.UnavailableMlGateway
 import app.luma.core.data.util.Clock
 import app.luma.core.model.SearchQuery
@@ -25,12 +26,15 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class SemanticDeadlineTest {
     @Test
-    fun aHangingTextEmbeddingReturnsTheTransientBusyState() = runBlocking {
+    fun aHangingResidentTextEmbeddingReturnsABoundedPreparingState() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         TestCatalog().use { catalog ->
             try {
                 val gateway =
                     object : MlGateway by UnavailableMlGateway() {
+                        // Residency alone does not prove that inference can acquire the runtime.
+                        override fun textEncoderState() = TextEncoderState.Ready
+
                         override suspend fun embedText(
                             text: String,
                             supersede: String?,
@@ -52,7 +56,7 @@ class SemanticDeadlineTest {
                 val started = System.nanoTime()
                 val (hits, reason) = engine.semanticHits(plan, coarse = false)
                 val elapsedMs = (System.nanoTime() - started) / 1_000_000
-                assertEquals(SearchUnavailable.RuntimeBusy, reason)
+                assertEquals(SearchUnavailable.Preparing, reason)
                 assertTrue("no semantic hits from a timed-out phase", hits.isEmpty())
                 assertTrue("deadline must be bounded, was ${elapsedMs}ms", elapsedMs < 5_000)
             } finally {

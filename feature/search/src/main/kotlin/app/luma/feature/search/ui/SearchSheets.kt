@@ -315,7 +315,11 @@ private fun CoverageCard(
     val copy = coverageCopy(row)
     val openSettings = onOpenSettings
     val settingsAction: (@Composable () -> Unit)? =
-        if (copy == CoverageCopy.ModelMissing && openSettings != null) {
+        if (
+            (copy == CoverageCopy.ModelMissing ||
+                copy == CoverageCopy.ConsentOff ||
+                copy == CoverageCopy.PeopleConsentOff) && openSettings != null
+        ) {
             { LumaLinkButton(stringResource(R.string.search_coverage_open_settings), openSettings) }
         } else null
     LumaIndexingCard(

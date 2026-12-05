@@ -6,8 +6,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import app.luma.core.model.IndexSpace
 import app.luma.core.model.SearchCoverage
 import app.luma.core.model.SearchHit
+import app.luma.core.model.SearchSpaceCoverage
 import app.luma.designsystem.component.LumaStateMaterial
 import app.luma.designsystem.theme.LumaTheme
 import app.luma.feature.search.FakePipeline
@@ -33,6 +36,57 @@ import org.robolectric.annotation.Config
 class SearchEmptyStateTest {
 
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun disabledUnderstandingExplainsTheCauseAndOpensSettings() {
+        val repo =
+            ScriptedRepository(
+                answers = emptyMap(),
+                coverage =
+                    SearchCoverage(
+                        100,
+                        80,
+                        0,
+                        0,
+                        spaces =
+                            listOf(
+                                SearchSpaceCoverage(IndexSpace.Visual, 100, 80, consented = false)
+                            ),
+                    ),
+            )
+        var openedSettings = false
+        rule.setContent {
+            LumaTheme(darkTheme = false, reducedMotion = true) {
+                val scope = rememberCoroutineScope()
+                val controller = remember {
+                    SearchController(
+                            repo,
+                            FakeSearchPeopleDirectory(),
+                            scope,
+                            EmptyCoroutineContext,
+                        )
+                        .apply {
+                            start()
+                            onTextChange("shirt")
+                        }
+                }
+                SearchContent(
+                    controller = controller,
+                    thumbnails = remember { FakePipeline() },
+                    onOpenMedia = { _, _ -> },
+                    onClose = null,
+                    onImageQuery = null,
+                    origin = null,
+                    autoFocus = false,
+                    onOpenSettings = { openedSettings = true },
+                )
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithText("Turn on photo understanding", substring = true).assertExists()
+        rule.onNodeWithText("Open Settings").performClick()
+        rule.runOnIdle { org.junit.Assert.assertTrue(openedSettings) }
+    }
 
     @Test
     fun stateMaterialIsCopyOnly_neverPlaceholderCells() {

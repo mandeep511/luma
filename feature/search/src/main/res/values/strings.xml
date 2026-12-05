@@ -83,6 +83,32 @@
     <string name="search_looking">Looking through %1$s photos</string>
     <string name="search_looking_generic">Looking through your photos</string>
     <string name="search_show_refined">Show refined results</string>
+    <!-- Inline visual-search state while exact/text results are already on screen. -->
+    <string name="search_visual_working">Exact matches · still looking for visual matches</string>
+    <string name="search_visual_loading_model">Loading the visual model · exact matches shown</string>
+    <string name="search_visual_loading_model_waiting">Loading the visual model on this phone</string>
+    <string name="search_visual_loading_model_seconds">Loading the visual model on this phone · %1$ds</string>
+    <string name="search_visual_retrying">Retrying visual search · still looking</string>
+    <string name="search_visual_busy_waiting">Visual search is busy · still looking</string>
+    <string name="search_visual_busy_title">Visual search is busy</string>
+    <string name="search_visual_busy_body">The visual model is sharing the phone with indexing. Exact matches were searched; try again when the encoder is free.</string>
+    <string name="search_visual_rebuilding_waiting">Visual search is rebuilding · still looking</string>
+    <string name="search_visual_failed_waiting">Visual search couldn\'t start</string>
+    <string name="search_visual_error_waiting">Search hit a problem</string>
+    <string name="search_visual_loading_body">Visual search is loading on this phone. Dates, places and text already search everything; visual results will appear here automatically.</string>
+    <string name="search_visual_details">Details</string>
+    <string name="search_visual_preparing">Visual search is warming up · exact matches shown</string>
+    <string name="search_visual_restarting">Visual search is reconnecting · exact matches shown</string>
+    <string name="search_visual_busy">Visual search is busy · exact matches shown</string>
+    <string name="search_visual_throttled">Visual search is paused for the phone · exact matches shown</string>
+    <string name="search_visual_rebuilding">Visual search is rebuilding · exact matches shown</string>
+    <string name="search_visual_timed_out">Visual search took too long · exact matches shown</string>
+    <string name="search_visual_failed">Visual search couldn\'t finish · exact matches shown</string>
+    <string name="search_visual_error">Search hit a problem · results shown are partial</string>
+    <string name="search_visual_model_missing">Visual search needs a download</string>
+    <string name="search_visual_off">Photo understanding is off</string>
+    <string name="search_visual_unsupported">Visual search isn\'t available on this phone</string>
+    <string name="search_visual_reference">That photo can\'t be compared</string>
 
     <!-- Coverage line (first-run.md §9.4, empty-edge-states.md search_not_ready) -->
     <string name="search_coverage">Coverage</string>
@@ -93,6 +119,8 @@
     <string name="search_coverage_done">All %1$s photos searchable</string>
     <string name="search_coverage_queued">Model on this phone · %1$s queued</string>
     <string name="search_coverage_off">Dates, places and file names work now</string>
+    <string name="search_understanding_off_body">Turn on photo understanding in Settings to search for clothes, objects and scenes. Dates, places and file names still work.</string>
+    <string name="search_retry">Try again</string>
     <string name="search_coverage_model_missing">Visual search needs a download. Dates, places and text work now</string>
     <string name="search_coverage_unsupported">Describe-to-find isn\'t available on this phone. Dates, places and text work</string>
     <string name="search_coverage_busy">Visual search is busy. Showing exact matches now</string>

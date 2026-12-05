@@ -6,9 +6,11 @@ import app.luma.core.data.api.PeopleRepository
 import app.luma.core.model.FaceLearning
 import app.luma.core.model.MediaId
 import app.luma.core.model.PersonId
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 
 /** What Search and Explore show for a person: chip labels, Explore's People preview. */
@@ -47,9 +49,12 @@ class PeopleRepositoryDirectory(private val people: PeopleRepository) : SearchPe
     override fun observePeople(): Flow<List<PersonLabel>> =
         people
             .observePeople(includeHidden = false)
+            // The catalog emits on IO, but this projection allocates one label per person. Keep it
+            // off Main: Search/Explore/Review collect it while face indexing updates counts.
             .map { list ->
                 list.map { PersonLabel(it.id, it.name, it.photoCount, it.coverMediaId) }
             }
+            .flowOn(Dispatchers.Default)
             .distinctUntilChanged()
 
     override fun observeFaceLearning(): Flow<FaceLearning> = people.observeFaceLearning()

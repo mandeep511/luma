@@ -12,6 +12,7 @@ import androidx.compose.runtime.snapshotFlow
 import app.luma.core.data.api.SearchRepository
 import app.luma.core.model.AiFilter
 import app.luma.core.model.ImageQuery
+import app.luma.core.model.IndexSpace
 import app.luma.core.model.MediaId
 import app.luma.core.model.MediaKind
 import app.luma.core.model.PersonId
@@ -29,6 +30,9 @@ import app.luma.core.model.TimeRange
 import app.luma.feature.search.data.PersonLabel
 import app.luma.feature.search.data.SearchPeopleDirectory
 import kotlin.coroutines.CoroutineContext
+import kotlinx.collections.immutable.PersistentSet
+import kotlinx.collections.immutable.persistentSetOf
+import kotlinx.collections.immutable.toPersistentSet
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -174,6 +178,10 @@ internal constructor(
     var running: Boolean by mutableStateOf(false)
         private set
 
+    /** True while a model-ready/manual recovery re-runs the current query, so the UI can say so. */
+    var retrying: Boolean by mutableStateOf(false)
+        private set
+
     var partial: Boolean by mutableStateOf(false)
         private set
 
@@ -195,6 +203,53 @@ internal constructor(
     /** A refined order is waiting because the results were touched ("Show refined results"). */
     var refinedPending: Boolean by mutableStateOf(false)
         private set
+
+    /**
+     * The current result selection, by stable media id. Long press enters the mode; a tap toggles
+     * while it is active. The set is independent of the result list so a refinement arriving while
+     * the user is selecting cannot silently drop or add a photo; a new query clears it.
+     */
+    var selection: PersistentSet<Long> by mutableStateOf(persistentSetOf())
+        private set
+
+    val selecting: Boolean
+        get() = selection.isNotEmpty()
+
+    fun isSelected(id: Long): Boolean = id in selection
+
+    fun setSelected(id: Long, selected: Boolean) {
+        selection = if (selected) selection.adding(id) else selection.removing(id)
+    }
+
+    fun toggleSelected(id: Long) = setSelected(id, !isSelected(id))
+
+    /** The whole visible result set, not a hidden scope: what the grid actually shows. */
+    fun selectAllVisible() {
+        selection = hits.mapTo(HashSet()) { it.mediaId.value }.toPersistentSet()
+    }
+
+    fun clearSelection() {
+        if (selection.isNotEmpty()) selection = persistentSetOf()
+    }
+
+    /**
+     * Drops ids that just left the catalog from the delivered snapshot, so a trashed photo does not
+     * linger in the results until the next query. The query itself is untouched; Undo re-runs it.
+     */
+    fun removeHits(ids: Set<Long>) {
+        if (ids.isEmpty()) return
+        fun keep(hit: SearchHit) = hit.mediaId.value !in ids
+        primaryShown = primaryShown.filter(::keep)
+        rawHits = rawHits.filter(::keep)
+        hits = hits.filter(::keep)
+        pendingHits = pendingHits?.filter(::keep)
+        reformulations = reformulations.mapNotNull { result ->
+            val top = result.top.filter(::keep)
+            if (top.isEmpty()) null else result.copy(top = top)
+        }
+        for (id in ids) personQueries.remove(id)
+        selection = persistentSetOf()
+    }
 
     /** Bumped when a new query's first snapshot replaces the previous results (scroll to top). */
     var epoch: Int by mutableIntStateOf(0)
@@ -256,14 +311,9 @@ internal constructor(
         }
     }
 
-    /**
-     * The last query's reason for having no visual results, corrected for transients that have
-     * since resolved. A cold "preparing encoder" is only true while the encoder is still loading;
-     * once it is ready, the stale reason is dropped so the line and the panel cannot sit on a
-     * loading state that ended a minute ago.
-     */
+    /** Residency alone cannot clear a pending query's admission or inference state. */
     val unavailableNow: SearchUnavailable? by derivedStateOf {
-        if (unavailable == SearchUnavailable.Preparing && encoderReady) null else unavailable
+        unavailable
     }
 
     private val queries = MutableStateFlow(SearchQuery())
@@ -276,6 +326,8 @@ internal constructor(
     private val history = ArrayDeque<QueryState>()
     private val localNames = HashMap<PersonId, String>()
     private var directory: List<PersonLabel> = emptyList()
+    /** Normalized names, rebuilt only when the people directory changes (not per keystroke). */
+    private var nameIndex = PeopleInSearch.NameIndex(emptyList())
     private var directoryNames: Map<PersonId, String> = emptyMap()
 
     /** The query whose face choice is current, and the choice per query (state, not settings). */
@@ -332,13 +384,35 @@ internal constructor(
         }
         coroutineScope.launch { repository.observeRecent().collect { recent = it } }
         coroutineScope.launch {
-            repository.observeCoverage().distinctUntilChanged().collect { coverage = it }
+            var previous: SearchCoverage? = null
+            repository.observeCoverage().distinctUntilChanged().collect { next ->
+                val before = previous?.space(IndexSpace.Visual)
+                val after = next.space(IndexSpace.Visual)
+                previous = next
+                coverage = next
+                // Settings lives outside this controller. Reconcile its permission edge on return,
+                // including revocation; ordinary progress must not keep resetting the result grid.
+                val firstVectors =
+                    before != null &&
+                        before.indexed == 0 &&
+                        after.indexed > 0 &&
+                        unavailable == SearchUnavailable.IndexNotStarted
+                if (
+                    before != null &&
+                        (before.consented != after.consented || firstVectors) &&
+                        !shownQuery.isBlank()
+                ) {
+                    retriedFor = null
+                    reruns.value++
+                }
+            }
         }
         coroutineScope.launch {
             people.observePeople().collect { list ->
                 val map = HashMap<PersonId, String>(list.size * 2)
                 for (p in list) p.name?.let { map[p.id] = it }
                 directory = list
+                nameIndex = PeopleInSearch.NameIndex(list)
                 directoryNames = map
                 personNames = map + localNames
                 refreshPeople()
@@ -486,6 +560,18 @@ internal constructor(
         setQuery(result.reformulation.query, remember = true)
     }
 
+    /**
+     * Re-runs the current query in place. Used after Undo restored a trashed photo: the grid
+     * dropped it optimistically, and the repository's own answer is the only truthful way back.
+     */
+    fun refreshCurrent() {
+        // A manual retry is user consent to try the readiness recovery again; otherwise the
+        // one-shot guard from a previous attempt could outlive the model load and strand this query.
+        retriedFor = null
+        retrying = true
+        reruns.value++
+    }
+
     /** Back: restores the query before the last reformulation or find-similar. */
     fun back(): Boolean {
         val previous = history.removeLastOrNull() ?: return false
@@ -614,7 +700,7 @@ internal constructor(
      * Keeps the strip and the face toggle tied to the real directory and the delivered evidence.
      */
     private fun refreshPeople() {
-        val named = PeopleInSearch.matchingPeople(text, directory)
+        val named = nameIndex.matching(text)
         val inResults = PeopleInSearch.peopleInResults(rawHits, directory)
         peopleMatches = PeopleInSearch.combine(named, inResults)
         hasPersonResults = PeopleInSearch.hasPersonEvidence(rawHits)
@@ -693,22 +779,22 @@ internal constructor(
     }
 
     /**
-     * The encoder finished loading: a query answered with "preparing" is retried once, so the user
-     * gets the visual results they asked for without touching anything. Edge-triggered and one-shot
-     * per query, so a flapping encoder can never loop.
+     * Encoder recovery retries a transiently unavailable query once, so the user gets the visual
+     * results they asked for without touching anything. Edge-triggered and one-shot per query, so a
+     * flapping encoder can never loop.
      */
     private suspend fun watchEncoder() {
+        var wasReady = false
         try {
             repository.observeEncoderReady().collect { ready ->
+                val becameReady = ready && !wasReady
+                wasReady = ready
                 encoderReady = ready
                 if (!ready) return@collect
-                val q = shownQuery
-                if (unavailable != SearchUnavailable.Preparing) return@collect
-                if (retriedFor == q) return@collect
-                retriedFor = q
-                doctor.record("ui-encoder-ready retry text=\"${q.text}\"")
-                Log.i("LumaSearch", "encoder ready; retrying q=\"${q.text}\"")
-                reruns.value++
+                // Every rising edge is a fresh model load, not a reason to keep the old one-shot
+                // guard. The guard still prevents a flapping encoder from looping.
+                if (becameReady) retriedFor = null
+                retryRecoveredQuery()
             }
         } catch (c: CancellationException) {
             throw c
@@ -717,7 +803,31 @@ internal constructor(
         }
     }
 
+    private fun retryRecoveredQuery() {
+        val q = shownQuery
+        if (q.isBlank() || retriedFor == q) return
+        val recovered =
+            when (unavailable) {
+                SearchUnavailable.Preparing,
+                SearchUnavailable.Restarting,
+                SearchUnavailable.ModelMissing,
+                SearchUnavailable.RuntimeBusy,
+                // A timeout is what a cold load looks like when the gateway's own budget expires
+                // first. Once the encoder is ready, the same query deserves one fresh attempt.
+                SearchUnavailable.TimedOut -> encoderReady
+                SearchUnavailable.IndexNotStarted ->
+                    coverage.space(IndexSpace.Visual).let { it.consented && it.indexed > 0 }
+                else -> false
+            }
+        if (!recovered) return
+        retriedFor = q
+        retrying = true
+        doctor.record("ui-readiness-recovered retry reason=$unavailable")
+        reruns.value++
+    }
+
     private suspend fun run(q: SearchQuery) {
+        selection = persistentSetOf()
         touched = false
         pendingHits = null
         refinedPending = false
@@ -735,6 +845,7 @@ internal constructor(
             hits = emptyList()
             phase = null
             running = false
+            retrying = false
             partial = false
             hasVisualResults = false
             unavailable = null
@@ -746,7 +857,10 @@ internal constructor(
                 "region=${q.image?.region != null} people=${q.scope.people.size} " +
                 "mode=${q.scope.kinds.size}/${q.scope.favoritesOnly}/${q.scope.hasText}"
         )
-        if (q != shownQuery) retriedFor = null
+        if (q != shownQuery) {
+            retriedFor = null
+            retrying = false
+        }
         phase = null
         running = true
         val startedAt = System.nanoTime()
@@ -759,7 +873,7 @@ internal constructor(
 
         // A name inside a longer query gets a real face-scoped companion query. An exact name is
         // already a filter-only query in the engine, so it contributes no second stream.
-        val matches = PeopleInSearch.matchingPeople(q.text.orEmpty(), directory)
+        val matches = nameIndex.matching(q.text.orEmpty())
         val extras = ArrayList<Pair<PersonMatch, SearchQuery>>(2)
         for (match in matches) {
             if (extras.size >= MAX_PERSON_QUERIES) break
@@ -789,52 +903,72 @@ internal constructor(
         // the promise that the surface always reaches a terminal state, whatever the runtime does.
         val finished =
             try {
-                withTimeoutOrNull(TOTAL_BOUND_MS) {
+                withTimeoutOrNull(PREPARATION_BOUND_MS) {
                     coroutineScope {
-                        launch {
-                            repository.search(q).collect { r ->
-                                val frozen = touched && !first
-                                first = false
-                                primaryPhase = r.phase
-                                primaryPartial = r.partial
-                                primaryUnavailable = r.unavailableReason
-                                if (r.phase == SearchPhase.Final) {
-                                    primaryFinal = true
-                                    sawFinal = true
-                                }
-                                applyPhase(q, r, frozen)
-                                publishPhase()
-                            }
-                        }
-                        for ((match, personQuery) in extras) {
-                            launch {
-                                try {
-                                    repository.search(personQuery).collect { r ->
-                                        personOverlay[match.id] = r.hits
-                                        for (hit in r.hits) {
-                                            personQueries[hit.mediaId.value] = personQuery
+                        val collection = async {
+                            coroutineScope {
+                                launch {
+                                    repository.search(q).collect { r ->
+                                        val frozen = touched && !first
+                                        first = false
+                                        primaryPhase = r.phase
+                                        primaryPartial = r.partial
+                                        primaryUnavailable = r.unavailableReason
+                                        if (r.phase == SearchPhase.Final) {
+                                            primaryFinal = true
+                                            sawFinal = true
                                         }
-                                        recomposeRawHits()
+                                        applyPhase(q, r, frozen)
                                         publishPhase()
                                     }
-                                } catch (c: CancellationException) {
-                                    throw c
-                                } catch (t: Throwable) {
-                                    // A face stream is help, never a reason to lose the primary
-                                    // results or keep the surface running forever.
-                                    Log.w(
-                                        "LumaSearch",
-                                        "person query failed person=${match.id.value}",
-                                        t,
-                                    )
-                                } finally {
-                                    extrasRunning--
-                                    publishPhase()
+                                }
+                                for ((match, personQuery) in extras) {
+                                    launch {
+                                        try {
+                                            repository.search(personQuery).collect { r ->
+                                                personOverlay[match.id] = r.hits
+                                                for (hit in r.hits) {
+                                                    personQueries[hit.mediaId.value] = personQuery
+                                                }
+                                                recomposeRawHits()
+                                                publishPhase()
+                                            }
+                                        } catch (c: CancellationException) {
+                                            throw c
+                                        } catch (t: Throwable) {
+                                            // A face stream is help, never a reason to lose the
+                                            // primary
+                                            // results or keep the surface running forever.
+                                            Log.w(
+                                                "LumaSearch",
+                                                "person query failed person=${match.id.value}",
+                                                t,
+                                            )
+                                        } finally {
+                                            extrasRunning--
+                                            publishPhase()
+                                        }
+                                    }
                                 }
                             }
                         }
+                        val quick =
+                            withTimeoutOrNull(TOTAL_BOUND_MS) {
+                                collection.await()
+                                true
+                            }
+                        if (quick == true) true
+                        else if (
+                            primaryUnavailable == SearchUnavailable.Preparing ||
+                                primaryUnavailable == SearchUnavailable.RuntimeBusy
+                        ) {
+                            collection.await()
+                            true
+                        } else {
+                            collection.cancel()
+                            false
+                        }
                     }
-                    true
                 } ?: false
             } catch (c: CancellationException) {
                 // Superseded by a newer keystroke (or the screen is going away): the new query owns
@@ -855,6 +989,10 @@ internal constructor(
         }
         if (hits.isNotEmpty()) loadPresence()
         running = false
+        retrying = false
+        // Readiness may have arrived before the final unavailable result. Reconcile both event
+        // orders once; relying only on the readiness collector would strand this query.
+        retryRecoveredQuery()
         if (hits.isEmpty()) {
             doctor.record(
                 "ui-empty text=\"${q.text}\" image=${q.image?.mediaId?.value ?: "-"} " +
@@ -924,6 +1062,7 @@ internal constructor(
         phase = SearchPhase.Final
         if (unavailable == null) unavailable = reason
         running = false
+        retrying = false
         doctor.record(
             "ui-terminal why=$why reason=$reason hits=${hits.size} raw=${rawHits.size} " +
                 "encoderReady=$encoderReady"
@@ -987,6 +1126,7 @@ internal constructor(
          * stuck — and it fires into a calm terminal state, never into a longer spinner.
          */
         private const val TOTAL_BOUND_MS = 4_500L
+        private const val PREPARATION_BOUND_MS = 65_000L
 
         /** Empty-state reformulations are help, never a blocker for the terminal state. */
         private const val REFORMULATE_BOUND_MS = 3_000L

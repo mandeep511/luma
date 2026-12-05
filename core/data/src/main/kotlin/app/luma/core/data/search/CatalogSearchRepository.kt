@@ -37,6 +37,7 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -143,7 +144,14 @@ class CatalogSearchRepository(
         val lexical =
             withTimeoutOrNull(COARSE_BOUND_MS) {
                 runCatching { engine.lexicalHits(plan) }
-                    .onFailure { lexicalError = "${it::class.simpleName}: ${it.message}" }
+                    .onFailure {
+                        // Supersession and the surrounding timeout own cancellation. A database
+                        // failure is an unavailable search, never evidence that nothing matched.
+                        if (it is CancellationException) throw it
+                        lexicalError = "${it::class.simpleName}: ${it.message}"
+                        coarseFailure = SearchUnavailable.RuntimeError
+                        Log.e("LumaSearch", "lexical phase failed", it)
+                    }
                     .getOrDefault(emptyList())
             }
                 ?: run {

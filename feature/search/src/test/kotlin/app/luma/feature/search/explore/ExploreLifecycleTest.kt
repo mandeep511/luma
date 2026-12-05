@@ -40,19 +40,22 @@ class ExploreLifecycleTest {
             }
         }
 
-        val repository = object : ExploreRepository by backing {
-            override fun observeSpaces(): Flow<List<ExploreSpace>> = tracked(backing.observeSpaces())
+        val repository =
+            object : ExploreRepository by backing {
+                override fun observeSpaces(): Flow<List<ExploreSpace>> =
+                    tracked(backing.observeSpaces())
 
-            override fun observeAddableKinds(): Flow<List<ExploreSpaceKind>> =
-                tracked(backing.observeAddableKinds())
-        }
-        val people = object : SearchPeopleDirectory {
-            override fun observePeople(): Flow<List<PersonLabel>> =
-                tracked(MutableStateFlow(emptyList()))
+                override fun observeAddableKinds(): Flow<List<ExploreSpaceKind>> =
+                    tracked(backing.observeAddableKinds())
+            }
+        val people =
+            object : SearchPeopleDirectory {
+                override fun observePeople(): Flow<List<PersonLabel>> =
+                    tracked(MutableStateFlow(emptyList()))
 
-            override fun observeFaceLearning(): Flow<FaceLearning> =
-                tracked(MutableStateFlow(FaceLearning(0, 0)))
-        }
+                override fun observeFaceLearning(): Flow<FaceLearning> =
+                    tracked(MutableStateFlow(FaceLearning(0, 0)))
+            }
         val previews = PreviewLookup { id ->
             resolutions++
             PreviewRef(id, "content://test/${id.value}", 1L, 0)
@@ -62,7 +65,13 @@ class ExploreLifecycleTest {
     @Test
     fun leavingExploreStopsEveryObserverWithoutDiscardingItsUsefulContent() = runTest {
         val sources = Sources()
-        val controller = ExploreController(sources.repository, sources.people, sources.previews, controllerScope())
+        val controller =
+            ExploreController(
+                sources.repository,
+                sources.people,
+                sources.previews,
+                controllerScope(),
+            )
         controller.start()
         controller.start()
         advanceUntilIdle()
@@ -87,14 +96,24 @@ class ExploreLifecycleTest {
         advanceUntilIdle()
 
         assertEquals(4, sources.subscriptions)
-        assertEquals("returning must reuse resolved preview identities", resolutions, sources.resolutions)
+        assertEquals(
+            "returning must reuse resolved preview identities",
+            resolutions,
+            sources.resolutions,
+        )
         assertSame(refs, controller.refs)
     }
 
     @Test
     fun writesFinishWhileStoppedAndResumeReconcilesTheLatestCatalog() = runTest {
         val sources = Sources()
-        val controller = ExploreController(sources.repository, sources.people, sources.previews, controllerScope())
+        val controller =
+            ExploreController(
+                sources.repository,
+                sources.people,
+                sources.previews,
+                controllerScope(),
+            )
         controller.start()
         advanceUntilIdle()
         controller.stop()
@@ -131,7 +150,8 @@ class ExploreLifecycleTest {
             }
             PreviewRef(id, "content://test/${id.value}", 1L, 0)
         }
-        val controller = ExploreController(sources.repository, sources.people, lookup, controllerScope())
+        val controller =
+            ExploreController(sources.repository, sources.people, lookup, controllerScope())
         controller.start()
         advanceUntilIdle()
         assertTrue(resolving)

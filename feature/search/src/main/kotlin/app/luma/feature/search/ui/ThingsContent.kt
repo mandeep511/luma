@@ -25,6 +25,7 @@ import app.luma.core.imageloading.ThumbnailPipeline
 import app.luma.core.imageloading.compose.ThumbnailPainter
 import app.luma.core.imageloading.compose.thumbnail
 import app.luma.designsystem.component.LumaImage
+import app.luma.designsystem.component.LumaSkeletonGrid
 import app.luma.designsystem.component.LumaStateKind
 import app.luma.designsystem.component.LumaStatePanel
 import app.luma.designsystem.component.LumaTopAppBar
@@ -60,7 +61,15 @@ internal fun ThingsContent(
             onBack = onBack,
             backContentDescription = stringResource(R.string.things_back),
         )
-        if (controller.loaded && controller.things.isEmpty()) {
+        if (!controller.loaded) {
+            // The label index is one read away; paint the two-column shape it will become.
+            LumaSkeletonGrid(
+                modifier = Modifier.fillMaxSize().padding(top = 8.dp),
+                columns = 2,
+                rows = 3,
+                withLabels = true,
+            )
+        } else if (controller.things.isEmpty()) {
             LumaStatePanel(
                 kind = LumaStateKind.Empty,
                 title = stringResource(R.string.things_empty_title),

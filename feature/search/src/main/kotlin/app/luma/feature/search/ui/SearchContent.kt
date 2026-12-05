@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -40,15 +41,26 @@ import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import app.luma.core.data.action.PhotoActionSession
 import app.luma.core.imageloading.ThumbnailPipeline
 import app.luma.core.model.MediaId
 import app.luma.core.model.PersonId
 import app.luma.core.model.SearchQuery
+import app.luma.designsystem.component.LumaConsentEffect
+import app.luma.designsystem.component.LumaConsentRequest
+import app.luma.designsystem.component.LumaPhotoFeedback
+import app.luma.designsystem.component.LumaPhotoFeedbackEffect
+import app.luma.designsystem.component.LumaSnackbarHost
+import app.luma.designsystem.component.LumaSnackbarHostState
+import app.luma.designsystem.component.LumaSnackbarTone
 import app.luma.designsystem.icons.LumaIcons
+import app.luma.designsystem.photo.PhotoActionMessage
+import app.luma.designsystem.photo.photoActionErrorText
 import app.luma.designsystem.theme.LumaSprings
 import app.luma.designsystem.theme.LumaTheme
 import app.luma.feature.search.R
@@ -58,6 +70,8 @@ import app.luma.feature.search.state.SearchMode
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
 
 /**
@@ -123,6 +137,12 @@ internal fun SearchContent(
     /** Resolves cover media for the people strip and the reference photo for region editing. */
     previews: PreviewLookup? = null,
     gridState: LazyGridState = rememberLazyGridState(),
+    /**
+     * The normal photo actions (Share, Move to Locked, Trash). Null hides them (tests, previews).
+     */
+    media: PhotoActionSession? = null,
+    /** The first-use Locked explainer; the move runs only after it completes. */
+    moveToLocked: ((LongArray) -> Unit)? = null,
 ) {
     SearchProbe.onScreenComposed?.invoke()
     val motion = LumaTheme.motion
@@ -134,6 +154,8 @@ internal fun SearchContent(
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val snackbar = remember { LumaSnackbarHostState() }
     val currentClose by rememberUpdatedState(onClose)
 
     LaunchedEffect(Unit) {
@@ -169,7 +191,11 @@ internal fun SearchContent(
                 }
             }
         }
-    BackHandler(enabled = onClose != null || controller.canGoBack, onBack = close)
+    BackHandler(enabled = onClose != null || controller.canGoBack) {
+        // Selection is a mode inside Search, so Back leaves it before leaving Search. Reading the
+        // state inside the callback keeps this decision off the composition path.
+        if (controller.selecting) controller.clearSelection() else close()
+    }
 
     val glass = rememberVectorPainter(LumaIcons.SearchSparkle)
     val glassTint = remember(colors) { ColorFilter.tint(colors.content) }
@@ -283,7 +309,15 @@ internal fun SearchContent(
                         }
                         .graphicsLayer { alpha = smoothstep(0.55f, 1f, arrival.value) },
             )
-            SearchHairline(controller, Modifier.padding(horizontal = 16.dp))
+            SearchHairline(
+                controller,
+                Modifier.padding(horizontal = 16.dp).graphicsLayer {
+                    // The selection bar covers the query field; the hairline under it would be a
+                    // stray line at the bar's edge. Read in draw: selecting does not recompose
+                    // this row.
+                    alpha = if (controller.selecting) 0f else 1f
+                },
+            )
             Column(
                 Modifier.weight(1f).graphicsLayer {
                     val p = arrival.value
@@ -294,7 +328,7 @@ internal fun SearchContent(
                 }
             ) {
                 ScopeRow(controller)
-                StatusSlot(controller)
+                StatusSlot(controller, onOpenSettings = onOpenSettings)
                 Box(Modifier.weight(1f)) {
                     SearchBody(
                         controller,
@@ -314,8 +348,79 @@ internal fun SearchContent(
         FiltersSheet(controller)
         CoverageSheet(controller, onOpenSettings)
         RegionSheet(controller, thumbnails, previews)
+        SearchSelectionLayer(
+            controller = controller,
+            actions = actions,
+            media = media,
+            moveToLocked = moveToLocked,
+        )
+        LumaSnackbarHost(
+            snackbar,
+            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 88.dp),
+        )
+    }
+    if (media != null) {
+        val resources = context.resources
+        LumaPhotoFeedbackEffect(
+            feedback = remember(media) { media.outcomes.mapNotNull { it.toFeedback() } },
+            snackbar = snackbar,
+            onUndo = { token, vault ->
+                scope.launch {
+                    val outcome = if (vault) media.undoVault(token) else media.undoTrash(token)
+                    if (outcome is app.luma.core.common.Outcome.Failure) {
+                        snackbar.show(
+                            photoActionErrorText(resources, outcome.error),
+                            tone = LumaSnackbarTone.Error,
+                        )
+                    } else {
+                        // The removed rows were dropped optimistically; re-run the query so Undo
+                        // really brings them back in their ranked places.
+                        controller.refreshCurrent()
+                    }
+                }
+            },
+        )
+        LumaConsentEffect(
+            requests =
+                remember(media) {
+                    media.consentRequests.map { LumaConsentRequest(it.intentSender, it.ticket) }
+                },
+            onResult = media::onConsent,
+        )
     }
 }
+
+/** The runner's outcome in the design system's one feedback shape. */
+private fun app.luma.core.data.action.PhotoActionOutcome.toFeedback(): LumaPhotoFeedback? =
+    when (this) {
+        is app.luma.core.data.action.PhotoActionOutcome.Trashed ->
+            LumaPhotoFeedback(PhotoActionMessage.Trashed, count, undo)
+        is app.luma.core.data.action.PhotoActionOutcome.MovedToLocked ->
+            when {
+                moved == 0 && skippedVideos > 0 ->
+                    LumaPhotoFeedback(PhotoActionMessage.VideosNotMoved)
+                moved == 0 -> LumaPhotoFeedback(PhotoActionMessage.NothingMoved)
+                else ->
+                    LumaPhotoFeedback(
+                        PhotoActionMessage.MovedToLocked,
+                        moved,
+                        undo,
+                        undoIsVault = true,
+                    )
+            }
+        is app.luma.core.data.action.PhotoActionOutcome.MovedOutOfLocked ->
+            if (moved == 0) LumaPhotoFeedback(PhotoActionMessage.NothingMoved)
+            else LumaPhotoFeedback(PhotoActionMessage.MovedOutOfLocked, moved)
+        is app.luma.core.data.action.PhotoActionOutcome.DeletedFromLocked ->
+            if (deleted == 0) LumaPhotoFeedback(PhotoActionMessage.NothingMoved)
+            else LumaPhotoFeedback(PhotoActionMessage.DeletedFromLocked, deleted)
+        app.luma.core.data.action.PhotoActionOutcome.Declined ->
+            LumaPhotoFeedback(PhotoActionMessage.NothingChanged)
+        is app.luma.core.data.action.PhotoActionOutcome.MoveFailed ->
+            LumaPhotoFeedback(error = error)
+        is app.luma.core.data.action.PhotoActionOutcome.Failed -> LumaPhotoFeedback(error = error)
+        is app.luma.core.data.action.PhotoActionOutcome.NeedsConsent -> null
+    }
 
 /** Switches on the coarse mode only; each body reads its own values. */
 @Composable
@@ -358,7 +463,7 @@ private fun SearchBody(
                     panelPadding,
                     onOpenSettings,
                 )
-            else NotReadyPanel(controller, panelPadding)
+            else NotReadyPanel(controller, panelPadding, onOpenSettings)
         SearchMode.PeopleHidden -> PeopleHiddenPanel(controller, panelPadding)
     }
 }

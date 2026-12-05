@@ -43,23 +43,35 @@ object PeopleInSearch {
     /** The most people the strip shows; the row scrolls, but four is one glance. */
     const val MAX_PEOPLE = 4
 
-    /** Names are matched as whole token sequences, never as a substring inside another word. */
-    fun matchingPeople(text: String, people: List<PersonLabel>): List<PersonMatch> {
-        val words = tokens(text)
-        if (words.isEmpty()) return emptyList()
-        val found = ArrayList<PersonMatch>(2)
-        for (person in people) {
-            val name = person.name ?: continue
-            if (!containsName(words, name)) continue
-            found += person.toMatch(named = true)
+    /**
+     * Normalized name tokens for one people directory. Build it when the directory changes, not on
+     * every keystroke: a large named-face directory otherwise re-normalizes every name per edit
+     * while face indexing is also updating counts.
+     */
+    class NameIndex(people: List<PersonLabel>) {
+        private val entries: List<Pair<PersonLabel, List<String>>> =
+            people.mapNotNull { person -> person.name?.let { person to tokens(it) } }
+
+        fun matching(text: String): List<PersonMatch> {
+            val words = tokens(text)
+            if (words.isEmpty()) return emptyList()
+            val found = ArrayList<PersonMatch>(2)
+            for ((person, nameWords) in entries) {
+                if (!containsTokens(words, nameWords)) continue
+                found += person.toMatch(named = true)
+            }
+            found.sortWith(
+                compareByDescending<PersonMatch> { it.name?.length ?: 0 }
+                    .thenByDescending { it.photoCount }
+                    .thenBy { it.id.value }
+            )
+            return found.take(MAX_PEOPLE)
         }
-        found.sortWith(
-            compareByDescending<PersonMatch> { it.name?.length ?: 0 }
-                .thenByDescending { it.photoCount }
-                .thenBy { it.id.value }
-        )
-        return found.take(MAX_PEOPLE)
     }
+
+    /** Names are matched as whole token sequences, never as a substring inside another word. */
+    fun matchingPeople(text: String, people: List<PersonLabel>): List<PersonMatch> =
+        NameIndex(people).matching(text)
 
     /**
      * The query to run for one named person, or null when there is nothing left to combine.
@@ -192,8 +204,10 @@ object PeopleInSearch {
     }
 
     /** True when [name]'s tokens occur contiguously in [words]. */
-    internal fun containsName(words: List<String>, name: String): Boolean {
-        val nameWords = tokens(name)
+    internal fun containsName(words: List<String>, name: String): Boolean =
+        containsTokens(words, tokens(name))
+
+    private fun containsTokens(words: List<String>, nameWords: List<String>): Boolean {
         if (nameWords.isEmpty() || nameWords.size > words.size) return false
         for (start in 0..words.size - nameWords.size) {
             var ok = true

@@ -2,6 +2,7 @@ package app.luma.feature.search
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.navigation3.runtime.NavKey
@@ -89,9 +90,12 @@ fun SearchScreen(
     origin: SearchOrigin? = null,
     onOpenSettings: (() -> Unit)? = null,
     onOpenPerson: ((PersonId) -> Unit)? = null,
+    /** The first-use Locked explainer; the move runs only after it completes. */
+    beforeMoveToLocked: ((move: () -> Unit) -> Unit)? = null,
     viewModel: SearchViewModel = metroViewModel(),
 ) {
     val controller = viewModel.controller
+    val media = viewModel.mediaActions
     LaunchedEffect(controller) { controller.start(entry) }
     SearchContent(
         controller = controller,
@@ -104,6 +108,14 @@ fun SearchScreen(
         onOpenSettings = onOpenSettings,
         onOpenPerson = onOpenPerson,
         previews = viewModel.previews,
+        media = media,
+        moveToLocked =
+            remember(media, beforeMoveToLocked) {
+                { ids ->
+                    val move = { media.moveToLocked(ids) }
+                    beforeMoveToLocked?.invoke(move) ?: move()
+                }
+            },
     )
 }
 
@@ -121,9 +133,11 @@ fun DocumentsScreen(
     onImageQuery: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     onOpenSettings: (() -> Unit)? = null,
+    beforeMoveToLocked: ((move: () -> Unit) -> Unit)? = null,
     viewModel: SearchViewModel = metroViewModel(),
 ) {
     val controller = viewModel.controller
+    val media = viewModel.mediaActions
     LaunchedEffect(controller) {
         controller.start(SearchEntry.Scope(SearchScope(hasText = true)))
     }
@@ -139,6 +153,14 @@ fun DocumentsScreen(
         surface = SearchSurface.Documents,
         onOpenSettings = onOpenSettings,
         previews = viewModel.previews,
+        media = media,
+        moveToLocked =
+            remember(media, beforeMoveToLocked) {
+                { ids ->
+                    val move = { media.moveToLocked(ids) }
+                    beforeMoveToLocked?.invoke(move) ?: move()
+                }
+            },
     )
 }
 
@@ -184,8 +206,8 @@ fun ExploreScreen(
     reselectToken: Long = 0L,
     onReselectHandled: () -> Unit = {},
     paging: RootPaging? = null,
-    /** The Memories space, supplied by `:app` so Explore never depends on the feature module. */
-    memoriesCard: (@Composable () -> Unit)? = null,
+    /** The page-level Memories entry, supplied by `:app` so Explore never depends on the module. */
+    memoriesEntry: (@Composable () -> Unit)? = null,
 ) {
     val controller = viewModel.controller
     LifecycleStartEffect(controller) {
@@ -204,6 +226,6 @@ fun ExploreScreen(
         reselectToken = reselectToken,
         onReselectHandled = onReselectHandled,
         paging = paging,
-        memoriesCard = memoriesCard,
+        memoriesEntry = memoriesEntry,
     )
 }

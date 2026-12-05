@@ -1,6 +1,7 @@
 package app.luma.feature.search.state
 
 import androidx.compose.runtime.snapshots.Snapshot
+import app.luma.core.model.IndexSpace
 import app.luma.core.model.MatchStrength
 import app.luma.core.model.MediaId
 import app.luma.core.model.NormBox
@@ -9,7 +10,9 @@ import app.luma.core.model.SearchCoverage
 import app.luma.core.model.SearchEvidence
 import app.luma.core.model.SearchPhase
 import app.luma.core.model.SearchQuery
+import app.luma.core.model.SearchResult
 import app.luma.core.model.SearchScope
+import app.luma.core.model.SearchSpaceCoverage
 import app.luma.core.model.SearchUnavailable
 import app.luma.feature.search.ScriptedRepository
 import app.luma.feature.search.controllerScope
@@ -17,7 +20,11 @@ import app.luma.feature.search.data.FakeSearchPeopleDirectory
 import app.luma.feature.search.data.FakeSearchRepository
 import app.luma.feature.search.data.FakeTiming
 import app.luma.feature.search.hit
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -33,6 +40,97 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SearchControllerTest {
+    @Test
+    fun preparingResidentQuerySurvivesTheInitialUiDeadlineAndPublishesLateHits() = runTest {
+        val source = ScriptedRepository(emptyMap())
+        val repo =
+            object : app.luma.core.data.api.SearchRepository by source {
+                override fun observeEncoderReady() = MutableStateFlow(true)
+
+                override fun search(query: SearchQuery) = flow {
+                    emit(
+                        SearchResult(
+                            query,
+                            SearchPhase.Refined,
+                            emptyList(),
+                            source.coverageFlow.value,
+                            true,
+                            SearchUnavailable.Preparing,
+                        )
+                    )
+                    delay(10_000)
+                    emit(
+                        SearchResult(
+                            query,
+                            SearchPhase.Final,
+                            listOf(hit(7)),
+                            source.coverageFlow.value,
+                            false,
+                            null,
+                        )
+                    )
+                }
+            }
+        val c = controller(repo)
+        c.start()
+        c.onTextChange("shirt")
+        advanceTimeBy(5_000)
+        runCurrent()
+        assertEquals(SearchUnavailable.Preparing, c.unavailableNow)
+        assertTrue(c.running)
+        advanceUntilIdle()
+        assertEquals(listOf(7L), c.hits.map { it.mediaId.value })
+        assertFalse(c.running)
+        assertEquals(SearchMode.Results, c.mode)
+    }
+
+    @Test
+    fun aSilentSearchStillStopsAtTheShortUiDeadline() = runTest {
+        val source = ScriptedRepository(emptyMap())
+        val repo =
+            object : app.luma.core.data.api.SearchRepository by source {
+                override fun search(query: SearchQuery) = flow<SearchResult> { delay(100_000) }
+            }
+        val c = controller(repo)
+        c.start()
+        c.onTextChange("shirt")
+        advanceTimeBy(5_000)
+        runCurrent()
+        assertFalse(c.running)
+        assertEquals(SearchUnavailable.TimedOut, c.unavailableNow)
+    }
+
+    @Test
+    fun preparationThatNeverFinishesStillHasAHardRecoveryBound() = runTest {
+        val source = ScriptedRepository(emptyMap())
+        val repo =
+            object : app.luma.core.data.api.SearchRepository by source {
+                override fun observeEncoderReady() = MutableStateFlow(false)
+
+                override fun search(query: SearchQuery) = flow {
+                    emit(
+                        SearchResult(
+                            query,
+                            SearchPhase.Refined,
+                            emptyList(),
+                            source.coverageFlow.value,
+                            true,
+                            SearchUnavailable.Preparing,
+                        )
+                    )
+                    delay(100_000)
+                }
+            }
+        val c = controller(repo)
+        c.start()
+        c.onTextChange("shirt")
+        advanceTimeBy(66_000)
+        runCurrent()
+        assertFalse(c.running)
+        assertEquals(SearchUnavailable.Preparing, c.unavailableNow)
+        assertEquals(SearchMode.NotReady, c.mode)
+    }
+
     private fun TestScope.controller(repo: app.luma.core.data.api.SearchRepository) =
         SearchController(
             repo,
@@ -40,6 +138,192 @@ class SearchControllerTest {
             controllerScope(),
             StandardTestDispatcher(testScheduler),
         )
+
+    @Test
+    fun changingUnderstandingConsentRefreshesTheCurrentQueryWithoutTyping() = runTest {
+        fun coverage(enabled: Boolean, indexed: Int = 80) =
+            SearchCoverage(
+                100,
+                indexed,
+                0,
+                0,
+                spaces =
+                    listOf(
+                        SearchSpaceCoverage(IndexSpace.Visual, 100, indexed, consented = enabled)
+                    ),
+            )
+        val source = ScriptedRepository(emptyMap(), coverage(false))
+        var searches = 0
+        val repo =
+            object : app.luma.core.data.api.SearchRepository by source {
+                override fun search(query: SearchQuery) = flow {
+                    searches++
+                    val cov = source.coverageFlow.value
+                    val enabled = cov.space(IndexSpace.Visual).consented
+                    emit(
+                        SearchResult(
+                            query,
+                            SearchPhase.Final,
+                            if (enabled) listOf(hit(7)) else emptyList(),
+                            cov,
+                            true,
+                            if (enabled) null else SearchUnavailable.IndexNotStarted,
+                        )
+                    )
+                }
+            }
+        val c = controller(repo)
+        c.start(SearchEntry.Text("shirt"))
+        advanceUntilIdle()
+        assertTrue(c.hits.isEmpty())
+        source.coverageFlow.value = coverage(true)
+        advanceUntilIdle()
+        assertEquals(listOf(MediaId(7)), c.hits.map { it.mediaId })
+        assertEquals("shirt", c.text)
+        assertEquals(2, searches)
+
+        // Normal index progress must not restart search and reorder the touched results.
+        source.coverageFlow.value = coverage(true, 81)
+        advanceUntilIdle()
+        assertEquals(2, searches)
+
+        source.coverageFlow.value = coverage(false, 81)
+        advanceUntilIdle()
+        assertTrue(c.hits.isEmpty())
+        assertEquals(SearchUnavailable.IndexNotStarted, c.unavailable)
+        assertEquals(3, searches)
+    }
+
+    @Test
+    fun reconnectingEncoderRetriesAnUnavailableQueryOnce() = runTest {
+        for (reason in
+            listOf(
+                SearchUnavailable.Preparing,
+                SearchUnavailable.Restarting,
+                SearchUnavailable.ModelMissing,
+                SearchUnavailable.RuntimeBusy,
+                SearchUnavailable.TimedOut,
+            )) {
+            val source = ScriptedRepository(emptyMap())
+            val ready = MutableStateFlow(false)
+            var searches = 0
+            val repo =
+                object : app.luma.core.data.api.SearchRepository by source {
+                    override fun observeEncoderReady() = ready
+
+                    override fun search(query: SearchQuery) = flow {
+                        searches++
+                        emit(
+                            SearchResult(
+                                query,
+                                SearchPhase.Final,
+                                if (ready.value) listOf(hit(7)) else emptyList(),
+                                source.coverageFlow.value,
+                                false,
+                                if (ready.value) null else reason,
+                            )
+                        )
+                    }
+                }
+            val c = controller(repo)
+            c.start(SearchEntry.Text("shirt"))
+            advanceUntilIdle()
+            ready.value = true
+            advanceUntilIdle()
+            assertEquals("$reason should recover without another keystroke", 2, searches)
+            assertEquals(listOf(MediaId(7)), c.hits.map { it.mediaId })
+            ready.value = false
+            advanceUntilIdle()
+            ready.value = true
+            advanceUntilIdle()
+            assertEquals("encoder flapping must not loop", 2, searches)
+        }
+    }
+
+    @Test
+    fun firstCommittedVectorsRefreshAQueryThatHadNoIndex() = runTest {
+        val source = ScriptedRepository(emptyMap(), SearchCoverage(100, 0, 0, 0))
+        var searches = 0
+        val repo =
+            object : app.luma.core.data.api.SearchRepository by source {
+                override fun search(query: SearchQuery) = flow {
+                    searches++
+                    val coverage = source.coverageFlow.value
+                    val hasIndex = coverage.visualIndexed > 0
+                    emit(
+                        SearchResult(
+                            query,
+                            SearchPhase.Final,
+                            if (hasIndex) listOf(hit(7)) else emptyList(),
+                            coverage,
+                            true,
+                            if (hasIndex) null else SearchUnavailable.IndexNotStarted,
+                        )
+                    )
+                }
+            }
+        val c = controller(repo)
+        c.start(SearchEntry.Text("shirt"))
+        advanceUntilIdle()
+        assertTrue(c.hits.isEmpty())
+        source.coverageFlow.value = SearchCoverage(100, 1, 0, 0)
+        advanceUntilIdle()
+        assertEquals(listOf(MediaId(7)), c.hits.map { it.mediaId })
+        assertEquals(2, searches)
+    }
+
+    @Test
+    fun readinessArrivingBeforeAnUnavailableFinalStillRefreshesTheQuery() = runTest {
+        for (reason in listOf(SearchUnavailable.Restarting, SearchUnavailable.IndexNotStarted)) {
+            val source = ScriptedRepository(emptyMap(), SearchCoverage(100, 0, 0, 0))
+            val ready = MutableStateFlow(false)
+            val releaseFinal = CompletableDeferred<Unit>()
+            var searches = 0
+            val repo =
+                object : app.luma.core.data.api.SearchRepository by source {
+                    override fun observeEncoderReady() = ready
+
+                    override fun search(query: SearchQuery) = flow {
+                        searches++
+                        val first = searches == 1
+                        if (first) releaseFinal.await()
+                        emit(
+                            SearchResult(
+                                query,
+                                SearchPhase.Final,
+                                if (first) emptyList() else listOf(hit(7)),
+                                source.coverageFlow.value,
+                                true,
+                                if (first) reason else null,
+                            )
+                        )
+                    }
+                }
+            val c = controller(repo)
+            c.start(SearchEntry.Text("shirt"))
+            runCurrent()
+            ready.value = true
+            source.coverageFlow.value = SearchCoverage(100, 1, 0, 0)
+            runCurrent()
+            releaseFinal.complete(Unit)
+            advanceUntilIdle()
+            assertEquals("$reason recovery must handle either event order", 2, searches)
+            assertEquals(listOf(MediaId(7)), c.hits.map { it.mediaId })
+        }
+    }
+
+    @Test
+    fun manualRetryIsVisibleAsRetryingUntilTheRunEnds() = runTest {
+        val repo = ScriptedRepository(mapOf("beach" to listOf(hit(1))))
+        val c = controller(repo)
+        c.start()
+        c.onTextChange("beach")
+        advanceUntilIdle()
+        c.refreshCurrent()
+        assertTrue(c.retrying)
+        advanceUntilIdle()
+        assertFalse(c.retrying)
+    }
 
     @Test
     fun blank_isIdle_andRunsNothing() = runTest {
@@ -379,5 +663,29 @@ class SearchControllerTest {
         assertTrue("a real person-scoped query ran", personQuery != null)
         assertEquals(personQuery, c.viewerQuery(11))
         assertEquals("Asha red shirt", c.viewerQuery(10).text)
+    }
+
+    @Test
+    fun resultSelection_isIndependentOfRefinement_andTrashDropsTheRow() = runTest {
+        val repo = ScriptedRepository(mapOf("beach" to listOf(hit(1), hit(2), hit(3))))
+        val c = controller(repo)
+        c.start()
+        c.onTextChange("beach")
+        advanceUntilIdle()
+
+        c.toggleSelected(2)
+        c.toggleSelected(3)
+        assertTrue(c.selecting)
+        assertEquals(setOf(2L, 3L), c.selection)
+
+        c.removeHits(setOf(2L))
+        assertEquals(listOf(1L, 3L), c.hits.map { it.mediaId.value })
+        assertFalse("trash ends the selection", c.selecting)
+
+        // A new query is a new result set: nothing from the old list stays selected.
+        c.toggleSelected(3)
+        c.onTextChange("beach sunset")
+        advanceUntilIdle()
+        assertFalse(c.selecting)
     }
 }

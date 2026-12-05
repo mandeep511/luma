@@ -39,6 +39,137 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class SemanticPreparationTest {
     @Test
+    fun gatewayAdmissionTimeoutStillRefinesTheCurrentQueryAutomatically() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val calls = AtomicInteger()
+        val encoder =
+            object : MlGateway by UnavailableMlGateway() {
+                override fun textEncoderState() = TextEncoderState.Ready
+
+                override suspend fun embedText(text: String, supersede: String?): Embedding {
+                    if (calls.incrementAndGet() == 1) {
+                        delay(2_100)
+                        return Embedding.Unavailable(SearchUnavailable.RuntimeBusy)
+                    }
+                    return Embedding.Ok(queryVector(), "test")
+                }
+            }
+        TestCatalog().use { catalog ->
+            try {
+                census(catalog)
+                val engine =
+                    SearchEngine(catalog.db, index(catalog, scope), encoder, scope, Dispatchers.IO)
+                val updates =
+                    withTimeout(12_000) {
+                        engine.semanticUpdates(engine.plan(SearchQuery(text = "shirt"))).toList()
+                    }
+                assertTrue(updates.any { it.second == SearchUnavailable.RuntimeBusy })
+                assertEquals(null, updates.last().second)
+                assertEquals(1, updates.last().first.size)
+                assertEquals(2, calls.get())
+            } finally {
+                scope.cancel()
+            }
+        }
+    }
+
+    @Test
+    fun aNewQueryGetsItsOwnEncodeAfterSharingAnOlderAdmissionWait() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val encoder =
+            SimulatedEncoder(loadMs = 0, encodeMs = 3_200, initialState = TextEncoderState.Ready)
+        TestCatalog().use { catalog ->
+            try {
+                census(catalog)
+                val engine =
+                    SearchEngine(catalog.db, index(catalog, scope), encoder, scope, Dispatchers.IO)
+                assertEquals(
+                    SearchUnavailable.Preparing,
+                    engine.semanticHits(engine.plan(SearchQuery(text = "old query")), false).second,
+                )
+                val updates =
+                    withTimeout(15_000) {
+                        engine
+                            .semanticUpdates(engine.plan(SearchQuery(text = "new query")))
+                            .toList()
+                    }
+                assertEquals(null, updates.last().second)
+                assertEquals(1, updates.last().first.size)
+                assertEquals(2, encoder.encodes.get())
+                assertEquals(2, encoder.completed.get())
+            } finally {
+                encoder.close()
+                scope.cancel()
+            }
+        }
+    }
+
+    @Test
+    fun colourAndGarmentEncodesAlsoSurviveResidentRuntimeContention() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val encoder =
+            SimulatedEncoder(loadMs = 0, encodeMs = 2_100, initialState = TextEncoderState.Ready)
+        TestCatalog().use { catalog ->
+            try {
+                census(catalog)
+                val engine =
+                    SearchEngine(catalog.db, index(catalog, scope), encoder, scope, Dispatchers.IO)
+                val updates =
+                    withTimeout(15_000) {
+                        engine
+                            .semanticUpdates(engine.plan(SearchQuery(text = "black shirt")))
+                            .toList()
+                    }
+                assertEquals(null, updates.last().second)
+                assertEquals(1, updates.last().first.size)
+                assertEquals(
+                    "full phrase, colour and garment each encode once",
+                    3,
+                    encoder.encodes.get(),
+                )
+                assertEquals(3, encoder.completed.get())
+            } finally {
+                encoder.close()
+                scope.cancel()
+            }
+        }
+    }
+
+    @Test
+    fun residentEncoderDelayedByContentionRefinesWithoutCancellingOrEncodingAgain() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val encoder =
+            SimulatedEncoder(
+                loadMs = 0,
+                encodeMs = 3_200,
+                initialState = TextEncoderState.Ready,
+            )
+        TestCatalog().use { catalog ->
+            try {
+                census(catalog)
+                val engine =
+                    SearchEngine(catalog.db, index(catalog, scope), encoder, scope, Dispatchers.IO)
+                val updates =
+                    withTimeout(12_000) {
+                        engine.semanticUpdates(engine.plan(SearchQuery(text = "shirt"))).toList()
+                    }
+                assertEquals(SearchUnavailable.Preparing, updates.first().second)
+                assertEquals(null, updates.last().second)
+                assertEquals(1, updates.last().first.size)
+                assertEquals(
+                    "the admitted encode must survive the UI deadline",
+                    1,
+                    encoder.encodes.get(),
+                )
+                assertEquals(1, encoder.completed.get())
+            } finally {
+                encoder.close()
+                scope.cancel()
+            }
+        }
+    }
+
+    @Test
     fun coldEncoderPreparesWithoutCancellingTheLoadAndTheNextQuerySucceeds() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val encoder = SimulatedEncoder(loadMs = 3_000, encodeMs = 40)
@@ -90,14 +221,14 @@ class SemanticPreparationTest {
             SimulatedEncoder(
                 loadMs = 3_000,
                 encodeMs = 40,
-                initialState = TextEncoderState.Preparing,
+                initialState = TextEncoderState.Missing,
             )
         TestCatalog().use { catalog ->
             try {
                 census(catalog)
                 val engine =
                     SearchEngine(catalog.db, index(catalog, scope), encoder, scope, Dispatchers.IO)
-                assertEquals(TextEncoderState.Preparing, encoder.textEncoderState())
+                assertEquals(TextEncoderState.Missing, encoder.textEncoderState())
                 val first = engine.plan(SearchQuery(text = "sunset"))
                 val (hits, reason) = engine.semanticHits(first, coarse = false)
                 assertEquals(SearchUnavailable.Preparing, reason)
@@ -377,9 +508,140 @@ class SemanticPreparationTest {
         }
     }
 
+    @Test
+    fun coldUnindexedImageAndRegionCompleteWithoutCancellingStartupOrEncodingTwice() = runBlocking {
+        for (region in listOf(null, app.luma.core.model.NormBox(0f, 0f, 0.5f, 0.5f))) {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val encodes = AtomicInteger()
+            var ready = false
+            val encoder =
+                object : MlGateway by UnavailableMlGateway() {
+                    override fun textEncoderState() =
+                        if (ready) TextEncoderState.Ready else TextEncoderState.Missing
+
+                    override suspend fun embedRegion(
+                        mediaId: MediaId,
+                        region: app.luma.core.model.NormBox?,
+                        supersede: String?,
+                    ): Embedding {
+                        encodes.incrementAndGet()
+                        delay(3_000)
+                        ready = true
+                        return Embedding.Ok(queryVector(), "test")
+                    }
+                }
+            TestCatalog().use { catalog ->
+                try {
+                    census(catalog, count = 2) // Only media 1 has a committed vector.
+                    val engine =
+                        SearchEngine(
+                            catalog.db,
+                            index(catalog, scope),
+                            encoder,
+                            scope,
+                            Dispatchers.IO,
+                        )
+                    val plan = engine.plan(SearchQuery(image = ImageQuery(MediaId(2), region)))
+                    val updates = withTimeout(10_000) { engine.semanticUpdates(plan).toList() }
+                    assertEquals(
+                        listOf(SearchUnavailable.Preparing, null),
+                        updates.map { it.second },
+                    )
+                    assertEquals(1, encodes.get())
+                    assertEquals(listOf(1L), updates.last().first.map { it.mediaId.value })
+                } finally {
+                    scope.cancel()
+                }
+            }
+        }
+    }
+
+    @Test
+    fun aColdSourceFailureDoesNotPoisonANewerImageQuery() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        TestCatalog().use { catalog ->
+            try {
+                census(catalog, count = 3)
+                val sources = ArrayList<Long>()
+                val encoder =
+                    object : MlGateway by UnavailableMlGateway() {
+                        override fun textEncoderState() = TextEncoderState.Missing
+
+                        override suspend fun embedRegion(
+                            mediaId: MediaId,
+                            region: app.luma.core.model.NormBox?,
+                            supersede: String?,
+                        ): Embedding {
+                            sources += mediaId.value
+                            if (mediaId.value == 2L) {
+                                delay(2_200)
+                                return Embedding.Unavailable(SearchUnavailable.ReferenceUnavailable)
+                            }
+                            return Embedding.Ok(queryVector(), "test")
+                        }
+                    }
+                val engine =
+                    SearchEngine(catalog.db, index(catalog, scope), encoder, scope, Dispatchers.IO)
+                assertEquals(
+                    SearchUnavailable.Preparing,
+                    engine
+                        .semanticHits(
+                            engine.plan(SearchQuery(image = ImageQuery(MediaId(2)))),
+                            false,
+                        )
+                        .second,
+                )
+                val updates =
+                    engine
+                        .semanticUpdates(engine.plan(SearchQuery(image = ImageQuery(MediaId(3)))))
+                        .toList()
+                assertEquals(null, updates.last().second)
+                assertEquals(listOf(1L), updates.last().first.map { it.mediaId.value })
+                assertEquals(listOf(2L, 3L), sources)
+            } finally {
+                scope.cancel()
+            }
+        }
+    }
+
+    @Test
+    fun revokingAColdImageSourceBeforeCompletionWithholdsItsPreparedVector() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        TestCatalog().use { catalog ->
+            try {
+                census(catalog, count = 2)
+                val encoder =
+                    object : MlGateway by UnavailableMlGateway() {
+                        override fun textEncoderState() = TextEncoderState.Missing
+
+                        override suspend fun embedRegion(
+                            mediaId: MediaId,
+                            region: app.luma.core.model.NormBox?,
+                            supersede: String?,
+                        ): Embedding {
+                            delay(2_200)
+                            val row = catalog.db.mediaDao().byId(mediaId.value)!!
+                            catalog.db.mediaDao().update(listOf(row.copy(accessible = 0)))
+                            return Embedding.Ok(queryVector(), "test")
+                        }
+                    }
+                val engine =
+                    SearchEngine(catalog.db, index(catalog, scope), encoder, scope, Dispatchers.IO)
+                val updates =
+                    engine
+                        .semanticUpdates(engine.plan(SearchQuery(image = ImageQuery(MediaId(2)))))
+                        .toList()
+                assertEquals(SearchUnavailable.ReferenceUnavailable, updates.last().second)
+                assertTrue(updates.last().first.isEmpty())
+            } finally {
+                scope.cancel()
+            }
+        }
+    }
+
     /** One seeded photo with a committed unit vector, so semantic hits are real. */
-    private suspend fun census(catalog: TestCatalog) {
-        catalog.seed(1)
+    private suspend fun census(catalog: TestCatalog, count: Int = 1) {
+        catalog.seed(count)
         val row = catalog.db.mediaDao().byId(1) ?: error("missing seed row")
         catalog.db.searchDao().putKv(KvEntity("ml.image.identity:1", "test:${row.revision}"))
     }

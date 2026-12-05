@@ -95,15 +95,34 @@ class SearchEngine(
      * retyped query are the same work; a repeat never crosses the binder again. Access-ordered and
      * bounded, so scrolling through suggestions cannot grow it without limit.
      */
+    private data class QueryVectorKey(val space: String, val text: String)
+
     private val queryVectors =
-        object : LinkedHashMap<String, FloatArray>(MAX_QUERY_VECTORS, 0.75f, true) {
-            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, FloatArray>?) =
-                size > MAX_QUERY_VECTORS
+        object : LinkedHashMap<QueryVectorKey, FloatArray>(MAX_QUERY_VECTORS, 0.75f, true) {
+            override fun removeEldestEntry(
+                eldest: MutableMap.MutableEntry<QueryVectorKey, FloatArray>?
+            ) = size > MAX_QUERY_VECTORS
         }
 
-    /** One detached first encode per model load; a burst of keystrokes must not repeat it. */
+    /** One detached encode at a time; residency does not guarantee immediate runtime admission. */
     private val textWarmLock = Any()
-    private var textWarm: Deferred<Embedding>? = null
+
+    private data class TextPreparation(
+        val key: QueryVectorKey,
+        val result: Deferred<Embedding>,
+    )
+
+    private var textWarm: TextPreparation? = null
+
+    private data class ImagePreparation(
+        val image: ImageQuery,
+        val revision: Long?,
+        val space: String,
+        val result: Deferred<Embedding>,
+    )
+
+    private val imageWarmLock = Any()
+    private var imageWarm: ImagePreparation? = null
 
     private val warmingText = AtomicBoolean(false)
 
@@ -206,7 +225,7 @@ class SearchEngine(
     private suspend fun documentHits(plan: SearchPlan): List<SearchHit> =
         withContext(io) {
             val text = plan.semanticText?.lowercase(Locale.ROOT)?.trim().orEmpty()
-            if (DOCUMENT_LABEL_WORDS.none { word -> text == word || text.contains(word) })
+            if (queryTokens(text).none { it in DOCUMENT_LABEL_WORDS })
                 return@withContext emptyList()
             val filter = ScopeSql.build(plan.scope, "m", includeTextScope = false)
             val sql =
@@ -317,19 +336,33 @@ class SearchEngine(
         // A text query must never hold the result surface hostage to a busy embedding runtime.
         // Exact/OCR/metadata hits are already on screen from the coarse phase; the final phase
         // either lands inside the deadline or says honestly that visual refinement was skipped.
-        if (coarse) return semanticHitsBody(plan, coarse = true, limit = limit)
+        if (coarse) {
+            val result =
+                semanticHitsBody(plan, coarse = true, limit = limit, expectedSpace = space.token)
+            return if (sameSpace(space.token)) result
+            else emptyList<SearchHit>() to SearchUnavailable.Rebuilding
+        }
         // Residency first, encode second. The deadline below bounds the text encode and the ANN
         // query; it must never run over a first model load. Cancelling a load used to leave the
         // next query to start it again, so the owner never got a single semantic result. A load
         // in progress is a calm [Preparing], and a warm already running gets a bounded chance to
         // finish rather than failing this query.
-        prepareText(plan)?.let {
+        prepareText(plan.semanticText, space.token)?.let {
             return emptyList<SearchHit>() to it
         }
         val startedAt = System.nanoTime()
         return try {
             withTimeout(SEMANTIC_DEADLINE_MS) {
-                    semanticHitsBody(plan, coarse = false, limit = limit)
+                    semanticHitsBody(
+                        plan,
+                        coarse = false,
+                        limit = limit,
+                        expectedSpace = space.token,
+                    )
+                }
+                .let { result ->
+                    if (sameSpace(space.token)) result
+                    else emptyList<SearchHit>() to SearchUnavailable.Rebuilding
                 }
                 .also { (hits, reason) ->
                     // The one line that says the visual phase really ran and what it found.
@@ -367,6 +400,7 @@ class SearchEngine(
     private suspend fun imageQueryVector(
         image: ImageQuery,
         coarse: Boolean = false,
+        expectedSpace: String,
     ): Pair<FloatArray?, SearchUnavailable?> {
         if (image.region == null) {
             index.vectorOf(image.mediaId.value)?.let {
@@ -377,8 +411,38 @@ class SearchEngine(
         // exists. Encoding an unindexed source belongs to the bounded final phase, never before the
         // first emission.
         if (coarse) return null to null
-        if (ml.textEncoderState() == TextEncoderState.Preparing) {
+        val revision =
+            withContext(io) { dao.cells(listOf(image.mediaId.value)).singleOrNull()?.revision }
+                ?: return null to SearchUnavailable.ReferenceUnavailable
+        val existing =
+            synchronized(imageWarmLock) {
+                imageWarm?.takeIf {
+                    it.image == image && it.revision == revision && it.space == expectedSpace
+                }
+            }
+        if (existing != null || ml.textEncoderState() != TextEncoderState.Ready) {
             ml.warmTextEncoder()
+            val preparation = existing ?: warmImageDetached(image, revision, expectedSpace)
+            val result =
+                withTimeoutOrNull(PREPARE_WAIT_MS) { preparation.result.await() }
+                    ?: return null to SearchUnavailable.Preparing
+            if (preparation.image == image && preparation.revision == revision) {
+                synchronized(imageWarmLock) { if (imageWarm === preparation) imageWarm = null }
+                if (!sameSpace(preparation.space)) return null to SearchUnavailable.Rebuilding
+                if (
+                    result is Embedding.Ok &&
+                        withContext(io) {
+                            dao.cells(listOf(image.mediaId.value)).singleOrNull()?.revision
+                        } != revision
+                )
+                    return null to SearchUnavailable.ReferenceUnavailable
+                return when (result) {
+                    is Embedding.Ok -> FlatVectorIndex.normalized(result.vector) to null
+                    is Embedding.Unavailable -> null to result.reason
+                }
+            }
+            // A previous source paid the shared model load. Its result, including source-specific
+            // failures, belongs to that source; retry this one with a fresh inference budget.
             return null to SearchUnavailable.Preparing
         }
         return when (val e = ml.embedRegion(image.mediaId, image.region, SUPERSEDE)) {
@@ -398,29 +462,71 @@ class SearchEngine(
     ): Flow<Pair<List<SearchHit>, SearchUnavailable?>> = flow {
         val first = semanticHits(plan, coarse = false, limit = limit)
         emit(first)
-        if (first.second != SearchUnavailable.Preparing) return@flow
+        if (
+            first.second != SearchUnavailable.Preparing &&
+                (first.second != SearchUnavailable.RuntimeBusy || plan.query.image != null)
+        )
+            return@flow
         if (plan.query.image != null) {
-            // An image query owns no detached text encode. Wait a bounded slice for the shared
-            // semantic slot to become encodable, then answer once; if it is still loading, keep the
-            // calm Preparing state so the screen's readiness edge can retry the same query.
-            val ready =
-                withTimeoutOrNull(IMAGE_PREPARE_WAIT_MS) {
-                    while (ml.textEncoderState() != TextEncoderState.Ready) delay(50)
-                    true
+            val completed =
+                withTimeoutOrNull(PREPARATION_COMPLETION_WAIT_MS) {
+                    var next = first
+                    while (next.second == SearchUnavailable.Preparing) {
+                        val preparation = synchronized(imageWarmLock) { imageWarm } ?: break
+                        preparation.result.await()
+                        next = semanticHits(plan, coarse = false, limit = limit)
+                        emit(next)
+                    }
+                    next.second != SearchUnavailable.Preparing
                 }
-            emit(
-                if (ready == true) semanticHits(plan, coarse = false, limit = limit)
-                else emptyList<SearchHit>() to SearchUnavailable.Preparing
-            )
+            if (completed != true) emit(emptyList<SearchHit>() to SearchUnavailable.RuntimeBusy)
             return@flow
         }
-        val preparation = synchronized(textWarmLock) { textWarm }
-        val completed = withTimeoutOrNull(PREPARATION_COMPLETION_WAIT_MS) { preparation?.await() }
-        when (completed) {
-            is Embedding.Unavailable -> emit(emptyList<SearchHit>() to completed.reason)
-            is Embedding.Ok -> emit(semanticHits(plan, coarse = false, limit = limit))
-            null -> emit(emptyList<SearchHit>() to SearchUnavailable.RuntimeBusy)
-        }
+        val completed =
+            withTimeoutOrNull(PREPARATION_COMPLETION_WAIT_MS) {
+                var next = first
+                while (
+                    next.second == SearchUnavailable.Preparing ||
+                        next.second == SearchUnavailable.RuntimeBusy
+                ) {
+                    if (next.second == SearchUnavailable.RuntimeBusy) {
+                        // The gateway's own admission budget can expire during a cold load.
+                        // Keep the visible query subscribed until the bounded recovery window ends.
+                        delay(1_000)
+                        next = semanticHits(plan, coarse = false, limit = limit)
+                        emit(next)
+                        continue
+                    }
+                    val preparation = synchronized(textWarmLock) { textWarm } ?: break
+                    val result = preparation.result.await()
+                    // A burst of keystrokes shares admission, but an earlier query's failure
+                    // belongs
+                    // to that query. The current query must get its own encode after admission
+                    // frees.
+                    val needed = buildList {
+                        plan.semanticText?.let { text ->
+                            add(queryKey(text))
+                            SearchAttributes.parse(text)?.let { attributes ->
+                                add(queryKey(attributes.colour))
+                                add(queryKey(attributes.item))
+                            }
+                        }
+                    }
+                    if (
+                        preparation.key.space == ml.semanticSpace().token &&
+                            preparation.key.text in needed &&
+                            result is Embedding.Unavailable
+                    ) {
+                        next = emptyList<SearchHit>() to result.reason
+                    } else {
+                        next = semanticHits(plan, coarse = false, limit = limit)
+                    }
+                    emit(next)
+                }
+                next.second != SearchUnavailable.Preparing &&
+                    next.second != SearchUnavailable.RuntimeBusy
+            }
+        if (completed != true) emit(emptyList<SearchHit>() to SearchUnavailable.RuntimeBusy)
     }
 
     /**
@@ -432,26 +538,36 @@ class SearchEngine(
      * caller then waits a bounded slice of a warm that is already running; a load longer than that
      * reports [SearchUnavailable.Preparing] instead of abandoning it.
      */
-    private suspend fun prepareText(plan: SearchPlan): SearchUnavailable? {
-        val text = plan.semanticText ?: return null
-        if (cachedQuery(text) != null) return null
-        // Only a positively *loading* encoder gets the bounded preparation wait. Missing means the
-        // encode itself pays the load (or reports its own unavailable reason): waiting would put
-        // service startup and a cold load back inside the encode deadline.
-        if (ml.textEncoderState() != TextEncoderState.Preparing) return null
+    private suspend fun prepareText(text: String?, expectedSpace: String): SearchUnavailable? {
+        if (text == null) return null
+        if (cachedQuery(text, expectedSpace) != null) return null
+        // Even a resident encoder can wait behind another model's lease or an indexing invoke.
+        // Preserve its admission across the short UI budget, just as during cold startup. Otherwise
+        // each automatic retry cancels the useful request before it gets a chance to run.
         // Both are idempotent and detached: the focus/press-down hint, and this query's own encode
         // (which is also what makes a build with anticipation hints switched off converge).
         ml.warmTextEncoder()
         // Awaiting a detached Deferred returns a completed failure immediately and does not cancel
         // the application-scoped load when this caller times out.
+        val preparation = warmDetached(text, expectedSpace)
         return when (
-            val result = withTimeoutOrNull(PREPARE_WAIT_MS) { warmDetached(text).await() }
+            val result = withTimeoutOrNull(PREPARE_WAIT_MS) { preparation.result.await() }
         ) {
-            is Embedding.Ok -> null
-            is Embedding.Unavailable -> result.reason
+            is Embedding.Ok ->
+                when {
+                    !sameSpace(expectedSpace) -> SearchUnavailable.Rebuilding
+                    cachedQuery(text, expectedSpace) != null -> null
+                    else -> SearchUnavailable.Preparing
+                }
+            is Embedding.Unavailable ->
+                if (preparation.key.text == queryKey(text)) result.reason
+                else SearchUnavailable.Preparing
             null -> SearchUnavailable.Preparing
         }
     }
+
+    private fun sameSpace(expectedSpace: String): Boolean =
+        ml.semanticSpace().let { it.readable && it.token == expectedSpace }
 
     /** Cache key: case, diacritics and repeated whitespace do not change the embedding. */
     private fun queryKey(text: String): String =
@@ -461,11 +577,14 @@ class SearchEngine(
             .replace(WHITESPACE, " ")
             .trim()
 
-    private fun cachedQuery(text: String): FloatArray? =
-        synchronized(queryVectors) { queryVectors[queryKey(text)] }
+    private fun cachedQuery(text: String, expectedSpace: String): FloatArray? =
+        synchronized(queryVectors) { queryVectors[QueryVectorKey(expectedSpace, queryKey(text))] }
 
-    private fun rememberQuery(text: String, vector: FloatArray) {
-        synchronized(queryVectors) { queryVectors[queryKey(text)] = vector }
+    private fun rememberQuery(text: String, vector: FloatArray, expectedSpace: String) {
+        synchronized(queryVectors) {
+            if (sameSpace(expectedSpace))
+                queryVectors[QueryVectorKey(expectedSpace, queryKey(text))] = vector
+        }
     }
 
     /**
@@ -473,50 +592,90 @@ class SearchEngine(
      * first encode (and the load it pays), not a type-ahead to cancel. At most one runs at a time;
      * a burst of keystrokes shares the same model load.
      */
-    private fun warmDetached(text: String): Deferred<Embedding> =
+    private fun warmDetached(text: String, expectedSpace: String): TextPreparation =
         synchronized(textWarmLock) {
-            textWarm?.takeIf { it.isActive }
-                ?: scope
-                    .async(io) {
-                        try {
-                            ml.embedText(text, supersede = null).also { result ->
-                                if (result is Embedding.Ok) rememberQuery(text, result.vector)
+            textWarm?.takeIf { it.result.isActive && it.key.space == expectedSpace }
+                ?: TextPreparation(
+                        QueryVectorKey(expectedSpace, queryKey(text)),
+                        scope.async(io) {
+                            try {
+                                ml.embedText(text, supersede = null).also { result ->
+                                    if (result is Embedding.Ok)
+                                        rememberQuery(text, result.vector, expectedSpace)
+                                }
+                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                throw cancelled
+                            } catch (t: Throwable) {
+                                // Keep the native cause in the runtime log; never print query
+                                // content
+                                // here.
+                                Log.e(
+                                    "LumaSearch",
+                                    "detached query encode failed type=${t.javaClass.simpleName}",
+                                )
+                                Embedding.Unavailable(SearchUnavailable.RuntimeFailure)
                             }
-                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                            throw cancelled
-                        } catch (t: Throwable) {
-                            // Keep the native cause in the runtime log; never print query content
-                            // here.
-                            Log.e(
-                                "LumaSearch",
-                                "detached query encode failed type=${t.javaClass.simpleName}",
-                            )
-                            Embedding.Unavailable(SearchUnavailable.RuntimeFailure)
-                        }
+                        },
+                    )
+                    .also {
+                        textWarm = it
                     }
-                    .also { textWarm = it }
+        }
+
+    /** One cold image encode survives its subscription, sharing the engine load across sources. */
+    private fun warmImageDetached(
+        image: ImageQuery,
+        revision: Long?,
+        expectedSpace: String,
+    ): ImagePreparation =
+        synchronized(imageWarmLock) {
+            imageWarm?.takeIf {
+                it.space == expectedSpace &&
+                    (it.result.isActive || (it.image == image && it.revision == revision))
+            }
+                ?: ImagePreparation(
+                        image,
+                        revision,
+                        expectedSpace,
+                        scope.async(io) {
+                            try {
+                                ml.embedRegion(image.mediaId, image.region, supersede = null)
+                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                throw cancelled
+                            } catch (t: Throwable) {
+                                Log.e(
+                                    "LumaSearch",
+                                    "detached image encode failed type=${t.javaClass.simpleName}",
+                                )
+                                Embedding.Unavailable(SearchUnavailable.RuntimeFailure)
+                            }
+                        },
+                    )
+                    .also { imageWarm = it }
         }
 
     /**
      * Unit query vector for [text], from the LRU or the encoder. Null vector carries the reason.
      */
-    private suspend fun queryVector(text: String): Pair<FloatArray?, SearchUnavailable?> {
-        cachedQuery(text)?.let {
+    private suspend fun queryVector(
+        text: String,
+        expectedSpace: String,
+    ): Pair<FloatArray?, SearchUnavailable?> {
+        cachedQuery(text, expectedSpace)?.let {
             return it to null
         }
-        return when (val e = ml.embedText(text, SUPERSEDE)) {
-            is Embedding.Ok -> {
-                rememberQuery(text, e.vector)
-                e.vector to null
-            }
-            is Embedding.Unavailable -> null to e.reason
+        prepareText(text, expectedSpace)?.let {
+            return null to it
         }
+        val vector = cachedQuery(text, expectedSpace)
+        return vector to if (vector == null) SearchUnavailable.Rebuilding else null
     }
 
     private suspend fun semanticHitsBody(
         plan: SearchPlan,
         coarse: Boolean,
         limit: Int,
+        expectedSpace: String,
     ): Pair<List<SearchHit>, SearchUnavailable?> {
         if (!ml.semanticSearchEnabled())
             return emptyList<SearchHit>() to SearchUnavailable.IndexNotStarted
@@ -524,12 +683,13 @@ class SearchEngine(
         val vector: FloatArray =
             when {
                 query.image != null -> {
-                    val (imageVector, reason) = imageQueryVector(query.image!!, coarse)
+                    val (imageVector, reason) =
+                        imageQueryVector(query.image!!, coarse, expectedSpace)
                     if (imageVector == null) return emptyList<SearchHit>() to reason
                     imageVector
                 }
                 plan.semanticText != null -> {
-                    val (textVector, reason) = queryVector(plan.semanticText)
+                    val (textVector, reason) = queryVector(plan.semanticText, expectedSpace)
                     if (textVector == null) return emptyList<SearchHit>() to reason
                     textVector
                 }
@@ -539,6 +699,7 @@ class SearchEngine(
         // stored corpus, even when the query vector came from the cache or an example image.
         if (!ml.semanticSearchEnabled())
             return emptyList<SearchHit>() to SearchUnavailable.IndexNotStarted
+        if (!sameSpace(expectedSpace)) return emptyList<SearchHit>() to SearchUnavailable.Rebuilding
         if (index.size == 0 && !index.refresh())
             return emptyList<SearchHit>() to SearchUnavailable.IndexNotStarted
         val q = refine(FlatVectorIndex.normalized(vector), query.moreLike, query.lessLike)
@@ -554,7 +715,7 @@ class SearchEngine(
         if (scored.isEmpty())
             return emptyList<SearchHit>() to
                 (if (index.size == 0) SearchUnavailable.IndexNotStarted else null)
-        if (attributes != null) return attributeHits(attributes, q, scored, limit)
+        if (attributes != null) return attributeHits(attributes, q, scored, limit, expectedSpace)
         val cells = cells(scored.take(limit).map { it.mediaId })
         val top = scored.first().score.coerceAtLeast(1e-3f)
         // A fixed floor cannot work in this space: the owner's 627-vector index has a median
@@ -581,10 +742,11 @@ class SearchEngine(
         full: FloatArray,
         scored: List<ScoredId>,
         limit: Int,
+        expectedSpace: String,
     ): Pair<List<SearchHit>, SearchUnavailable?> {
-        val (colour, colourReason) = queryVector(attributes.colour)
+        val (colour, colourReason) = queryVector(attributes.colour, expectedSpace)
         if (colour == null) return emptyList<SearchHit>() to colourReason
-        val (item, itemReason) = queryVector(attributes.item)
+        val (item, itemReason) = queryVector(attributes.item, expectedSpace)
         if (item == null) return emptyList<SearchHit>() to itemReason
         val vectors = index.vectorsFor(scored.map { it.mediaId })
         val ranked =
@@ -744,8 +906,7 @@ class SearchEngine(
                 .take(MAX_COLLECTIONS)
         for ((collection, match) in collections) {
             val (kind, matched) = match
-            val members =
-                withContext(io) { dao.collectionMembers(collection.id, COLLECTION_MEMBERS) }
+            val members = collectionMembers(plan, collection.id)
             val memberCells = cells(members)
             for (id in members) {
                 val cell = memberCells[id] ?: continue
@@ -774,6 +935,25 @@ class SearchEngine(
             else fuzzySources(plan, queryTokens, documents, limit, exactIds)
         return exact + fuzzy
     }
+
+    /** Apply scope and visibility before limiting, so matching members cannot be crowded out. */
+    private suspend fun collectionMembers(plan: SearchPlan, collectionId: Long): List<Long> =
+        withContext(io) {
+            val filter = ScopeSql.build(plan.scope, "m")
+            val sql =
+                "SELECT m.id FROM collection_members cm JOIN media m ON m.id = cm.media_id " +
+                    "WHERE cm.collection_id = ? AND m.accessible = 1 AND m.hidden = 0" +
+                    filter.sql +
+                    " ORDER BY cm.sort_key DESC, cm.media_id DESC LIMIT ?"
+            dao.ids(
+                RoomRawQuery(sql) { st ->
+                    st.bindLong(1, collectionId)
+                    var i = 2
+                    for (a in filter.args) st.bindLong(i++, a)
+                    st.bindLong(i, COLLECTION_MEMBERS.toLong())
+                }
+            )
+        }
 
     private class MutableSource(
         private val source: LexicalSource,
@@ -1218,8 +1398,6 @@ class SearchEngine(
          * "preparing" instead of freezing the final phase.
          */
         private const val PREPARE_WAIT_MS = 1_800L
-        /** How long an image query waits for the shared semantic slot before saying "preparing". */
-        private const val IMAGE_PREPARE_WAIT_MS = 2_000L
         private const val PREPARATION_COMPLETION_WAIT_MS = 60_000L
         private const val PREPARE_POLL_MS = 50L
 
@@ -1238,9 +1416,20 @@ class SearchEngine(
         fun objectLabelCandidates(text: String): List<String> {
             val q = text.trim().lowercase(Locale.ROOT).replace(WHITESPACE, " ")
             if (q.isEmpty() || q.length > MAX_OBJECT_LABEL_CHARS) return emptyList()
-            val out = ArrayList<String>(2)
+            val out = ArrayList<String>(3)
             out += q
             if (q.length > 3 && q.endsWith("s") && !q.endsWith("ss")) out += q.dropLast(1)
+            // Keep whole labels: plural normalization must never turn "hot dogs" into "dog".
+            // Sibilants take -es, while labels such as "ties" retain the ordinary -s fallback.
+            if (
+                q.endsWith("ches") ||
+                    q.endsWith("shes") ||
+                    q.endsWith("sses") ||
+                    q.endsWith("xes") ||
+                    q.endsWith("zes") ||
+                    q == "buses"
+            )
+                out += q.dropLast(2)
             return out.distinct()
         }
 
@@ -1357,9 +1546,9 @@ internal object ScopeSql {
     }
 
     /**
-     * True when the caller asked for a real scope filter. The AI index scope is not one: the
-     * vector index's own visibility bitmap already excludes out-of-scope media, so paying a
-     * full-library BitSet build for every unfiltered semantic query would be waste.
+     * True when the caller asked for a real scope filter. The AI index scope is not one: the vector
+     * index's own visibility bitmap already excludes out-of-scope media, so paying a full-library
+     * BitSet build for every unfiltered semantic query would be waste.
      */
     fun hasFilters(scope: SearchScope, includeTextScope: Boolean = true): Boolean =
         scope.time != null ||

@@ -24,14 +24,15 @@ class ExploreSnapshotTest {
         val changes = MutableSharedFlow<Unit>(replay = 1)
         changes.emit(Unit)
         var refreshes = 0
-        val snapshots = changes.retainedExploreSnapshots(
-            backgroundScope,
-            StandardTestDispatcher(testScheduler),
-        ) {
-            val pass = ++refreshes
-            delay(2_500)
-            pass
-        }
+        val snapshots =
+            changes.retainedExploreSnapshots(
+                backgroundScope,
+                StandardTestDispatcher(testScheduler),
+            ) {
+                val pass = ++refreshes
+                delay(2_500)
+                pass
+            }
         val spaces = mutableListOf<Int>()
         val addable = mutableListOf<Int>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
@@ -72,13 +73,17 @@ class ExploreSnapshotTest {
                 stops++
             }
         }
-        val snapshots = changes.retainedExploreSnapshots(
-            backgroundScope,
-            StandardTestDispatcher(testScheduler),
-        ) { starts }
-        val first = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-            snapshots.collect()
-        }
+        val snapshots =
+            changes.retainedExploreSnapshots(
+                backgroundScope,
+                StandardTestDispatcher(testScheduler),
+            ) {
+                starts
+            }
+        val first =
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                snapshots.collect()
+            }
         runCurrent()
         assertEquals(listOf(1), snapshots.replayCache)
         first.cancel()
@@ -86,9 +91,10 @@ class ExploreSnapshotTest {
         advanceTimeBy(4_000)
         runCurrent()
         val returning = mutableListOf<Int>()
-        val second = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-            snapshots.collect { returning += it }
-        }
+        val second =
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                snapshots.collect { returning += it }
+            }
         runCurrent()
         assertEquals(listOf(1), returning)
         assertEquals(1, starts)

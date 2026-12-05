@@ -47,9 +47,7 @@ class ObjectSearchTest {
 
                 val dogs = engine.objectHits(engine.plan(SearchQuery(text = "dog")))
                 assertEquals(setOf(1L, 3L), dogs.map { it.mediaId.value }.toSet())
-                assertTrue(
-                    dogs.all { it.evidence == listOf(SearchEvidence.Thing("dog", null)) }
-                )
+                assertTrue(dogs.all { it.evidence == listOf(SearchEvidence.Thing("dog", null)) })
 
                 val cats = engine.objectHits(engine.plan(SearchQuery(text = "cat")))
                 assertEquals(listOf(2L), cats.map { it.mediaId.value })
@@ -59,7 +57,9 @@ class ObjectSearchTest {
 
                 // A label the photo does not have never matches, including a stale one.
                 assertTrue(engine.objectHits(engine.plan(SearchQuery(text = "bird"))).isEmpty())
-                assertTrue(engine.objectHits(engine.plan(SearchQuery(text = "dog hot dog"))).isEmpty())
+                assertTrue(
+                    engine.objectHits(engine.plan(SearchQuery(text = "dog hot dog"))).isEmpty()
+                )
 
                 // Suggestions come from labels the catalog really holds.
                 val labels = objects.labelsLike("do", 5).map { it.label }
@@ -80,25 +80,52 @@ class ObjectSearchTest {
                 val rows = c.db.mediaDao().visibleRows(listOf(1, 2, 3)).associateBy { it.id }
                 val dao = c.db.searchDao()
                 val long = "Boarding pass ".repeat(6)
-                dao.upsertText(MediaTextEntity(1, long, "ocr.test@1", TestCatalog.NOW, rows.getValue(1).revision))
+                dao.upsertText(
+                    MediaTextEntity(
+                        1,
+                        long,
+                        "ocr.test@1",
+                        TestCatalog.NOW,
+                        rows.getValue(1).revision,
+                    )
+                )
                 dao.setFtsOcr(1, long)
-                dao.upsertText(MediaTextEntity(2, "OK", "ocr.test@1", TestCatalog.NOW, rows.getValue(2).revision))
+                dao.upsertText(
+                    MediaTextEntity(
+                        2,
+                        "OK",
+                        "ocr.test@1",
+                        TestCatalog.NOW,
+                        rows.getValue(2).revision,
+                    )
+                )
                 dao.setFtsOcr(2, "OK")
                 // OCR is supporting evidence only; Documents uses the semantic label table.
                 dao.upsertDocument(
                     app.luma.core.database.model.MediaDocumentEntity(
-                        1, rows.getValue(1).revision, 0.7f, 0.4f, "documents.test@1", TestCatalog.NOW
+                        1,
+                        rows.getValue(1).revision,
+                        0.7f,
+                        0.4f,
+                        "documents.test@1",
+                        TestCatalog.NOW,
                     )
                 )
                 // Stale revision: a changed file no longer counts as a document.
                 dao.upsertDocument(
                     app.luma.core.database.model.MediaDocumentEntity(
-                        3, rows.getValue(3).revision + 1, 0.7f, 0.4f, "documents.test@1", TestCatalog.NOW
+                        3,
+                        rows.getValue(3).revision + 1,
+                        0.7f,
+                        0.4f,
+                        "documents.test@1",
+                        TestCatalog.NOW,
                     )
                 )
                 dao.setFtsOcr(3, long)
 
-                val hits = engine.filterHits(engine.plan(SearchQuery(scope = SearchScope(hasText = true))))
+                val hits =
+                    engine.filterHits(engine.plan(SearchQuery(scope = SearchScope(hasText = true))))
 
                 assertEquals(listOf(1L), hits.map { it.mediaId.value })
                 // Coverage counts any committed OCR text for the current revision (rows 1 and 2);
@@ -121,6 +148,42 @@ class ObjectSearchTest {
         assertTrue(SearchEngine.objectLabelCandidates("   ").isEmpty())
     }
 
+    @Test
+    fun pluralBenchesAndBusesFindTheirActualSingularLabels() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        TestCatalog().use { c ->
+            try {
+                c.seed(3)
+                val rows = c.db.mediaDao().visibleRows(listOf(1, 2, 3)).associateBy { it.id }
+                c.db
+                    .objectDao()
+                    .upsert(
+                        listOf(
+                            objectRow(1, rows.getValue(1).revision, "bench", 13, 0.9f),
+                            objectRow(2, rows.getValue(2).revision, "bus", 5, 0.9f),
+                            objectRow(3, rows.getValue(3).revision, "hot dog", 58, 0.9f),
+                        )
+                    )
+                val engine = engine(c, scope)
+                assertEquals(
+                    listOf(1L),
+                    engine.objectHits(engine.plan(SearchQuery(text = "benches"))).map {
+                        it.mediaId.value
+                    },
+                )
+                assertEquals(
+                    listOf(2L),
+                    engine.objectHits(engine.plan(SearchQuery(text = "buses"))).map {
+                        it.mediaId.value
+                    },
+                )
+                assertTrue(engine.objectHits(engine.plan(SearchQuery(text = "dog"))).isEmpty())
+            } finally {
+                scope.cancel()
+            }
+        }
+    }
+
     private fun engine(c: TestCatalog, scope: CoroutineScope): SearchEngine {
         val clock = Clock { TestCatalog.NOW }
         val index = FlatVectorIndex(c.db, clock, scope, Dispatchers.IO, Dispatchers.Default)
@@ -133,14 +196,15 @@ class ObjectSearchTest {
         label: String,
         classId: Int,
         score: Float,
-    ) = MediaObjectEntity(
-        mediaId = mediaId,
-        revision = revision,
-        label = label,
-        classId = classId,
-        count = 1,
-        bestScore = score,
-        version = "objects.test@1",
-        updatedAtMillis = TestCatalog.NOW,
-    )
+    ) =
+        MediaObjectEntity(
+            mediaId = mediaId,
+            revision = revision,
+            label = label,
+            classId = classId,
+            count = 1,
+            bestScore = score,
+            version = "objects.test@1",
+            updatedAtMillis = TestCatalog.NOW,
+        )
 }

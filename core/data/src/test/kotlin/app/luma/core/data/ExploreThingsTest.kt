@@ -25,24 +25,38 @@ class ExploreThingsTest {
     fun thingsAppearWithCountAndPreviewOnceObjectsExist() = runTest {
         TestCatalog().use { catalog ->
             val repository =
-                CatalogExploreRepository(catalog.db, Clock { TestCatalog.NOW }, Dispatchers.IO, backgroundScope)
+                CatalogExploreRepository(
+                    catalog.db,
+                    Clock { TestCatalog.NOW },
+                    Dispatchers.IO,
+                    backgroundScope,
+                )
             assertTrue(ExploreSpaceKind.Things !in repository.observeAddableKinds().first())
 
             catalog.seed(2)
             val rows = catalog.db.mediaDao().visibleRows(listOf(1, 2)).associateBy { it.id }
-            catalog.db.objectDao().upsert(
-                listOf(
-                    objectRow(1, rows.getValue(1).revision, "dog", 16, 0.91f),
-                    objectRow(2, rows.getValue(2).revision, "dog", 16, 0.61f),
-                    objectRow(2, rows.getValue(2).revision, "cat", 15, 0.5f),
-                    // Stale label never contributes a count or a preview.
-                    objectRow(1, rows.getValue(1).revision + 1, "bird", 14, 0.99f),
+            catalog.db
+                .objectDao()
+                .upsert(
+                    listOf(
+                        objectRow(1, rows.getValue(1).revision, "dog", 16, 0.91f),
+                        objectRow(2, rows.getValue(2).revision, "dog", 16, 0.61f),
+                        objectRow(2, rows.getValue(2).revision, "cat", 15, 0.5f),
+                        // Stale label never contributes a count or a preview.
+                        objectRow(1, rows.getValue(1).revision + 1, "bird", 14, 0.99f),
+                    )
                 )
-            )
 
-            assertTrue(ExploreSpaceKind.Things in repository.observeAddableKinds().first { ExploreSpaceKind.Things in it })
+            assertTrue(
+                ExploreSpaceKind.Things in
+                    repository.observeAddableKinds().first { ExploreSpaceKind.Things in it }
+            )
             repository.addSpace(ExploreSpaceKind.Things)
-            val things = repository.observeSpaces().first { list -> list.any { it.kind == ExploreSpaceKind.Things } }.single { it.kind == ExploreSpaceKind.Things }
+            val things =
+                repository
+                    .observeSpaces()
+                    .first { list -> list.any { it.kind == ExploreSpaceKind.Things } }
+                    .single { it.kind == ExploreSpaceKind.Things }
             assertEquals("Things", things.title)
             assertEquals(2, things.count)
             assertEquals(listOf(MediaId(1), MediaId(2)), things.previewMediaIds)
@@ -63,7 +77,12 @@ class ExploreThingsTest {
     fun documentsCardUsesCurrentSemanticLabels() = runTest {
         TestCatalog().use { catalog ->
             val repository =
-                CatalogExploreRepository(catalog.db, Clock { TestCatalog.NOW }, Dispatchers.IO, backgroundScope)
+                CatalogExploreRepository(
+                    catalog.db,
+                    Clock { TestCatalog.NOW },
+                    Dispatchers.IO,
+                    backgroundScope,
+                )
             catalog.seed(2)
             val rows = catalog.db.mediaDao().visibleRows(listOf(1, 2)).associateBy { it.id }
             val dao = catalog.db.searchDao()
@@ -71,16 +90,30 @@ class ExploreThingsTest {
 
             dao.upsertDocument(
                 app.luma.core.database.model.MediaDocumentEntity(
-                    1, rows.getValue(1).revision, 0.7f, 0.4f, "documents.test@1", TestCatalog.NOW
+                    1,
+                    rows.getValue(1).revision,
+                    0.7f,
+                    0.4f,
+                    "documents.test@1",
+                    TestCatalog.NOW,
                 )
             )
             // OCR text alone never creates a Documents card.
             dao.upsertText(
-                MediaTextEntity(2, "Receipt ".repeat(8), "ocr.test@1", TestCatalog.NOW, rows.getValue(2).revision)
+                MediaTextEntity(
+                    2,
+                    "Receipt ".repeat(8),
+                    "ocr.test@1",
+                    TestCatalog.NOW,
+                    rows.getValue(2).revision,
+                )
             )
 
             val documents =
-                repository.observeSpaces().first { list -> list.any { it.kind == ExploreSpaceKind.Documents } }.single { it.kind == ExploreSpaceKind.Documents }
+                repository
+                    .observeSpaces()
+                    .first { list -> list.any { it.kind == ExploreSpaceKind.Documents } }
+                    .single { it.kind == ExploreSpaceKind.Documents }
             assertEquals(1, documents.count)
             assertEquals(listOf(1L), documents.previewMediaIds.map { it.value })
         }
@@ -92,14 +125,15 @@ class ExploreThingsTest {
         label: String,
         classId: Int,
         score: Float,
-    ) = MediaObjectEntity(
-        mediaId = mediaId,
-        revision = revision,
-        label = label,
-        classId = classId,
-        count = 1,
-        bestScore = score,
-        version = "objects.test@1",
-        updatedAtMillis = TestCatalog.NOW,
-    )
+    ) =
+        MediaObjectEntity(
+            mediaId = mediaId,
+            revision = revision,
+            label = label,
+            classId = classId,
+            count = 1,
+            bestScore = score,
+            version = "objects.test@1",
+            updatedAtMillis = TestCatalog.NOW,
+        )
 }
