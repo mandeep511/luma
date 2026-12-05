@@ -68,4 +68,16 @@ class VideoPreviewMathTest {
             }
         }
     }
+
+    @Test
+    fun aQuarterTurnSwapsTheDisplayAxesAndHalfTurnDoesNot() {
+        assertEquals(1080, VideoPreviewMath.displayWidth(1920, 1080, 90))
+        assertEquals(1920, VideoPreviewMath.displayHeight(1920, 1080, 90))
+        assertEquals(1080, VideoPreviewMath.displayWidth(1920, 1080, 270))
+        assertEquals(1920, VideoPreviewMath.displayWidth(1920, 1080, 180))
+        assertEquals(1080, VideoPreviewMath.displayHeight(1920, 1080, 180))
+        assertEquals(1920, VideoPreviewMath.displayWidth(1920, 1080, 0))
+        // A negative quarter turn is the same axis swap, not the unrotated size.
+        assertEquals(1080, VideoPreviewMath.displayWidth(1920, 1080, -90))
+    }
 }

@@ -9,6 +9,7 @@ import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.os.StatFs
 import android.os.SystemClock
 import android.provider.MediaStore
 import androidx.compose.runtime.Immutable
@@ -42,7 +43,13 @@ import kotlinx.coroutines.withContext
 
 /** One requested trim. [startMs] is inclusive, [endMs] exclusive. */
 @Immutable
-data class VideoExportRequest(val startMs: Long, val endMs: Long, val muted: Boolean)
+data class VideoExportRequest(
+    val startMs: Long,
+    val endMs: Long,
+    val muted: Boolean,
+    /** Clockwise rotation to write into the container's orientation hint (0/90/180/270). */
+    val rotationDelta: Int = 0,
+)
 
 enum class VideoContainer(
     val mimeType: String,
@@ -78,12 +85,25 @@ data class VideoTrimPlan(
     val rotationDegrees: Int,
     val widthPx: Int,
     val heightPx: Int,
+    /**
+     * Free bytes on the destination volume, measured with StatFs when the plan is made. Null when
+     * the volume cannot be measured; the sheet then says nothing rather than inventing a number.
+     */
+    val availableBytes: Long? = null,
 ) {
     val keyframeShiftMs: Long
         get() = (requestedStartMs - actualStartMs).coerceAtLeast(0L)
 
     val durationMs: Long
         get() = (endMs - actualStartMs).coerceAtLeast(0L)
+
+    /** How much more space the estimated copy needs, or null when it should fit. */
+    val storageShortfallBytes: Long?
+        get() {
+            val estimate = estimatedBytes ?: return null
+            val available = availableBytes ?: return null
+            return (estimate - available).takeIf { it > 0L }
+        }
 }
 
 interface VideoExporter {
@@ -99,6 +119,10 @@ interface VideoExporter {
 
 /** Pure rules shared by the export sheet, the exporter and tests. */
 object VideoExportMath {
+    /** Container orientation hint: source rotation plus the editor's quarter turns, 0..359. */
+    fun orientationHint(sourceRotation: Int, rotationDelta: Int): Int =
+        VideoEdit.normalizeRotation(sourceRotation + rotationDelta)
+
     fun containerFor(videoMime: String?, audioMime: String?): VideoContainer {
         val v = videoMime.orEmpty().lowercase()
         val a = audioMime.orEmpty().lowercase()
@@ -116,6 +140,16 @@ object VideoExportMath {
         if (totalBitrateBitsPerSecond == null || totalBitrateBitsPerSecond <= 0) return null
         if (durationMs <= 0L) return null
         return totalBitrateBitsPerSecond.toLong() / 8L * durationMs / 1_000L
+    }
+
+    /**
+     * A hard ceiling for the stream copy: three times the bitrate estimate, never below 32 MiB. A
+     * sample reader that stops advancing would otherwise write until the disk is full; the copy
+     * loop checks its own timeline first, and this is the second, size-based net.
+     */
+    fun maxOutputBytes(estimatedBytes: Long?): Long {
+        val estimate = estimatedBytes?.takeIf { it > 0L } ?: return 1L shl 30 // 1 GiB unmeasured
+        return (estimate * 3L).coerceAtLeast(32L * 1024 * 1024)
     }
 
     fun relativePath(source: String?): String {
@@ -264,12 +298,31 @@ class PlatformVideoExporter(
             mux.start()
             started = true
             var wrote = false
+            var lastVideoUs = Long.MIN_VALUE
+            var lastVideoSize = -1
+            var repeats = 0
+            var writtenBytes = 0L
+            val byteCap = VideoExportMath.maxOutputBytes(plan.estimatedBytes)
             while (hasVideo || hasAudio) {
                 currentCoroutineContext().ensureActive()
                 val takeVideo =
                     hasVideo &&
                         (!hasAudio || audioReader == null || videoReader.timeUs <= audioReader.timeUs)
                 if (takeVideo) {
+                    // A stuck reader returns the very same sample forever; a valid stream may move
+                    // its presentation time backwards (B-frames), so time order alone is not a
+                    // progress signal. Eight identical samples in a row is a stuck reader.
+                    if (videoReader.timeUs == lastVideoUs && videoReader.sampleSize == lastVideoSize) {
+                        repeats++
+                        if (repeats > 8) {
+                            throw IOException("The clip's samples aren't advancing.")
+                        }
+                    } else {
+                        repeats = 0
+                        lastVideoUs = videoReader.timeUs
+                        lastVideoSize = videoReader.sampleSize
+                    }
+                    writtenBytes += videoReader.sampleSize
                     videoReader.write(mux, videoOut)
                     wrote = true
                     progress(
@@ -278,11 +331,15 @@ class PlatformVideoExporter(
                     )
                     hasVideo = videoReader.advance()
                 } else if (hasAudio && audioReader != null && audioOut >= 0) {
+                    writtenBytes += audioReader.sampleSize
                     audioReader.write(mux, audioOut)
                     wrote = true
                     hasAudio = audioReader.advance()
                 } else {
                     break
+                }
+                if (writtenBytes > byteCap) {
+                    throw IOException("The copy grew past its expected size; the source may be corrupt.")
                 }
             }
             if (!wrote) throw IOException("The selection has no frames to keep.")
@@ -391,7 +448,10 @@ class PlatformVideoExporter(
             }
             val container = VideoExportMath.containerFor(videoMime, audioMime)
             val bitrate = bitrateOf(videoFormat) + (audioFormat?.let(::bitrateOf) ?: 0)
-            val rotation = rotationOf(videoFormat)
+            val sourceRotation = rotationOf(videoFormat)
+            // Source orientation + the editor's quarter turns. The copy is still a stream copy:
+            // only the hint changes, so resolution and quality are untouched.
+            val rotation = VideoExportMath.orientationHint(sourceRotation, request.rotationDelta)
             var width =
                 if (videoFormat.containsKey(MediaFormat.KEY_WIDTH))
                     videoFormat.getInteger(MediaFormat.KEY_WIDTH)
@@ -420,11 +480,25 @@ class PlatformVideoExporter(
                 rotationDegrees = rotation,
                 widthPx = width,
                 heightPx = height,
+                availableBytes = freeBytes(),
             )
         } finally {
             extractor.release()
         }
     }
+
+    /**
+     * Free space on the same volume MediaStore will write to. The app-specific external directory
+     * is the closest path this process can stat without a broad storage permission; a failed stat
+     * returns null and the sheet stays quiet instead of guessing.
+     */
+    private fun freeBytes(): Long? =
+        runCatching {
+                val dir = context.getExternalFilesDir(null) ?: context.filesDir
+                StatFs(dir.absolutePath).availableBytes
+            }
+            .getOrNull()
+            ?.takeIf { it > 0L }
 
     private fun findTrack(extractor: MediaExtractor, prefix: String): Int {
         for (i in 0 until extractor.trackCount) {
@@ -481,9 +555,6 @@ class PlatformVideoExporter(
 
         fun advance(): Boolean {
             while (true) {
-                buffer.clear()
-                val n = extractor.readSampleData(buffer, 0)
-                if (n < 0) return false
                 val t = extractor.sampleTime
                 if (t < 0L) return false
                 if (t >= endUs) return false
@@ -491,12 +562,23 @@ class PlatformVideoExporter(
                     if (!extractor.advance()) return false
                     continue
                 }
+                buffer.clear()
+                val n = extractor.readSampleData(buffer, 0)
+                if (n < 0) return false
                 timeUs = t
                 size = n
                 flags = extractor.sampleFlags
+                // Move past the sample just read. Without this the next call re-reads the same
+                // frame and the mux loop writes it forever (a 3-second clip produced 3 GB before
+                // the cancel path ran). The caller's timeline guard is the second line of defence.
+                extractor.advance()
                 return true
             }
         }
+
+        /** Bytes of the sample held for [write]; the copy loop uses it for the runaway guard. */
+        val sampleSize: Int
+            get() = size
 
         fun write(muxer: MediaMuxer, outTrack: Int) {
             buffer.position(0)

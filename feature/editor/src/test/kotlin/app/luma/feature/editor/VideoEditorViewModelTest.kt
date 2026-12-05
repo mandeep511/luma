@@ -33,6 +33,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -68,11 +69,24 @@ class VideoEditorViewModelTest {
 
     @After fun tearDown() = Dispatchers.resetMain()
 
-    private fun vm() =
+    private fun vm(
+        frameExport: app.luma.feature.editor.video.VideoFrameExport =
+            object : app.luma.feature.editor.video.VideoFrameExport {
+                override suspend fun save(
+                    id: MediaId,
+                    positionMs: Long,
+                    rotationDelta: Int,
+                ) =
+                    app.luma.core.common.Outcome.Failure(
+                        app.luma.core.common.LumaError.NotFound
+                    )
+            }
+    ) =
         VideoEditorViewModel(
             source = FakeVideoSource(info),
             drafts = drafts,
             exporter = exporter,
+            frameExport = frameExport,
             analyzer = analyzer,
         )
 
@@ -164,9 +178,36 @@ class VideoEditorViewModelTest {
         val vm = vm()
         vm.open(MediaId(1))
         advanceUntilIdle()
+        val session = (vm.ui as VideoEditorUi.Ready).session
+        session.setMuted(true)
+        assertTrue(vm.hasUnsavedChanges)
         vm.exportCopy()
         advanceUntilIdle()
         assertEquals("clip-trim.mp4", (vm.export as VideoExportUi.Done).displayName)
+        assertEquals("content://test/out", (vm.export as VideoExportUi.Done).uri)
+        assertFalse(vm.hasUnsavedChanges)
+        assertFalse(drafts.saved.containsKey(1L))
+        vm.cancelExport()
+        assertTrue(vm.export is VideoExportUi.Done)
+        session.rotateBy(90)
+        assertTrue(vm.hasUnsavedChanges)
+        advanceUntilIdle()
+        assertEquals(90, drafts.saved[1L]?.rotationDelta)
+        session.undo()
+        advanceUntilIdle()
+        assertFalse(vm.hasUnsavedChanges)
+        assertFalse(drafts.saved.containsKey(1L))
+    }
+
+    @Test
+    fun emptyExportFlowReportsFailureInsteadOfRemainingBusy() = runTest {
+        exporter.exportFlow = flow {}
+        val vm = vm()
+        vm.open(MediaId(1))
+        advanceUntilIdle()
+        vm.exportCopy()
+        advanceUntilIdle()
+        assertTrue(vm.export is VideoExportUi.Failed)
     }
 
     @Test
@@ -179,6 +220,47 @@ class VideoEditorViewModelTest {
         advanceUntilIdle()
         assertNotNull(vm.plan)
         assertEquals(600L, vm.plan!!.keyframeShiftMs)
+    }
+
+    @Test
+    fun aSavedFrameBecomesAReceiptWithItsRealUri() = runTest {
+        val saved =
+            app.luma.feature.editor.video.SavedFrame(
+                uri = android.net.Uri.parse("content://test/frame"),
+                displayName = "clip-frame.jpg",
+                widthPx = 1920,
+                heightPx = 1080,
+            )
+        val vm =
+            vm(
+                frameExport =
+                    object : app.luma.feature.editor.video.VideoFrameExport {
+                        override suspend fun save(
+                            id: MediaId,
+                            positionMs: Long,
+                            rotationDelta: Int,
+                        ) = Outcome.Success(saved)
+                    }
+            )
+        vm.open(MediaId(1))
+        advanceUntilIdle()
+        vm.saveFrame(1_500L)
+        advanceUntilIdle()
+        assertEquals(saved, vm.frameSaved)
+        assertNull(vm.frameError)
+        vm.dismissFrameReceipt()
+        assertNull(vm.frameSaved)
+    }
+
+    @Test
+    fun aFailedFrameSaveStaysInTheFrameToolWithARetryableError() = runTest {
+        val vm = vm()
+        vm.open(MediaId(1))
+        advanceUntilIdle()
+        vm.saveFrame(1_500L)
+        advanceUntilIdle()
+        assertNull(vm.frameSaved)
+        assertTrue(vm.frameError!!.contains("no longer there"))
     }
 
     @Test

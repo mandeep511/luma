@@ -3,6 +3,7 @@ package app.luma.feature.editor.video.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -10,7 +11,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import app.luma.designsystem.component.LumaButton
 import app.luma.designsystem.component.LumaButtonStyle
@@ -32,17 +32,18 @@ internal fun VideoTrimPointDialog(
     onApply: (Long) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var text by rememberSaveable(currentMs) {
-        mutableStateOf(VideoTimelineMath.precise(currentMs))
-    }
+    var text by
+        rememberSaveable(currentMs) {
+            mutableStateOf(VideoTimelineMath.timecode(currentMs))
+        }
     val parsed = VideoTimelineMath.parseTimecode(text)
     val valid = parsed != null
     fun step(steps: Int) {
         val base = VideoTimelineMath.parseTimecode(text) ?: currentMs
-        text = VideoTimelineMath.precise((base + steps * frameStepMs).coerceAtLeast(0L))
+        text = VideoTimelineMath.timecode((base + steps * frameStepMs).coerceAtLeast(0L))
     }
     LumaDialog(
-        title = if (isIn) "In point" else "Out point",
+        title = if (isIn) "Start time" else "End time",
         confirmLabel = "Apply",
         onConfirm = { if (parsed != null) onApply(parsed) },
         onDismissRequest = onDismiss,
@@ -53,10 +54,10 @@ internal fun VideoTrimPointDialog(
             LumaTextField(
                 value = text,
                 onValueChange = { s ->
-                    text = s.filter { it.isDigit() || it == ':' || it == '.' || it == ',' }.take(10)
+                    text = s.filter { it.isDigit() || it == ':' || it == '.' || it == ',' }.take(16)
                 },
                 label = "Time",
-                helper = "Seconds, or minutes:seconds. For example 12.4 or 1:12.4.",
+                helper = "Seconds or minutes:seconds, with up to three decimal places.",
                 error = if (!valid && text.isNotEmpty()) "Enter a time such as 12.4" else null,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             )

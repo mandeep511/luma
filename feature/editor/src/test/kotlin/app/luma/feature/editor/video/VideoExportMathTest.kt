@@ -85,4 +85,45 @@ class VideoExportMathTest {
         assertEquals(600L, plan.keyframeShiftMs)
         assertEquals(10_600L, plan.durationMs)
     }
+
+    @Test
+    fun storageShortfallOnlyAppearsWhenTheCopyIsBiggerThanTheFreeSpace() {
+        val base =
+            VideoTrimPlan(
+                sourceId = MediaId(7),
+                requestedStartMs = 0L,
+                requestedEndMs = 10_000L,
+                actualStartMs = 0L,
+                endMs = 10_000L,
+                container = VideoContainer.Mp4,
+                displayName = "clip-trim.mp4",
+                hasAudio = true,
+                audioIncluded = true,
+                estimatedBytes = 200_000_000L,
+                rotationDegrees = 0,
+                widthPx = 1920,
+                heightPx = 1080,
+            )
+        assertNull(base.storageShortfallBytes)
+        assertEquals(50_000_000L, base.copy(availableBytes = 150_000_000L).storageShortfallBytes)
+        assertNull(base.copy(availableBytes = 400_000_000L).storageShortfallBytes)
+        assertNull(base.copy(estimatedBytes = null, availableBytes = 1L).storageShortfallBytes)
+    }
+
+    @Test
+    fun theOrientationHintAddsTheEditToTheSourceRotation() {
+        assertEquals(0, VideoExportMath.orientationHint(0, 0))
+        assertEquals(90, VideoExportMath.orientationHint(0, 90))
+        assertEquals(270, VideoExportMath.orientationHint(180, 90))
+        assertEquals(0, VideoExportMath.orientationHint(90, 270))
+        assertEquals(180, VideoExportMath.orientationHint(270, 270))
+        assertEquals(90, VideoExportMath.orientationHint(90, 0))
+    }
+
+    @Test
+    fun theRunawayCopyCeilingIsThreeTimesTheEstimateWithAFloor() {
+        assertEquals(32L * 1024 * 1024, VideoExportMath.maxOutputBytes(21_000L))
+        assertEquals(60_000_000L, VideoExportMath.maxOutputBytes(20_000_000L))
+        assertEquals(1L shl 30, VideoExportMath.maxOutputBytes(null))
+    }
 }

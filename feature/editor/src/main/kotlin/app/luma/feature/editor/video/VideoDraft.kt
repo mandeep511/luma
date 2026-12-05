@@ -25,6 +25,8 @@ data class VideoEditDraft(
     val startMs: Long,
     val endMs: Long,
     val muted: Boolean,
+    /** Container orientation hint the editor applied; absent in older drafts means 0. */
+    val rotationDelta: Int = 0,
 ) {
     companion object {
         const val VERSION = 1
@@ -75,23 +77,18 @@ class FileVideoEditorDraftStore(
     override suspend fun load(id: MediaId): VideoEditDraft? =
         withContext(io) {
             val f = file(id)
-            if (!f.exists()) null else runCatching { VideoDraftCodec.decode(f.readText()) }.getOrNull()
+            if (!f.exists()) null
+            else runCatching { VideoDraftCodec.decode(f.readText()) }.getOrNull()
         }
 
     override suspend fun save(id: MediaId, draft: VideoEditDraft) {
         withContext(io) {
             val f = file(id)
-            f.parentFile?.mkdirs()
-            val tmp = File(f.parentFile, f.name + ".tmp")
-            tmp.writeText(VideoDraftCodec.encode(draft))
-            if (!tmp.renameTo(f)) {
-                f.delete()
-                tmp.renameTo(f)
-            }
+            app.luma.feature.editor.EditorDraftFiles.write(f, VideoDraftCodec.encode(draft))
         }
     }
 
     override suspend fun clear(id: MediaId) {
-        withContext(io) { file(id).delete() }
+        withContext(io) { app.luma.feature.editor.EditorDraftFiles.remove(file(id)) }
     }
 }

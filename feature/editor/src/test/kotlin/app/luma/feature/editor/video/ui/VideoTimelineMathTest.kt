@@ -1,7 +1,9 @@
 package app.luma.feature.editor.video.ui
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VideoTimelineMathTest {
@@ -41,6 +43,14 @@ class VideoTimelineMathTest {
     }
 
     @Test
+    fun theSuggestedMomentMarkerOnlyWinsInsideItsTouchTarget() {
+        assertTrue(VideoTimelineMath.suggestionHit(120f, 120f, 24f))
+        assertTrue(VideoTimelineMath.suggestionHit(143f, 120f, 24f))
+        assertFalse(VideoTimelineMath.suggestionHit(145f, 120f, 24f))
+        assertFalse(VideoTimelineMath.suggestionHit(90f, 120f, 24f))
+    }
+
+    @Test
     fun timecodesAreStableAndReadable() {
         assertEquals("0:00", VideoTimelineMath.clock(0L))
         assertEquals("1:02", VideoTimelineMath.clock(62_000L))
@@ -58,5 +68,30 @@ class VideoTimelineMathTest {
         assertNull(VideoTimelineMath.parseTimecode("1:99"))
         assertNull(VideoTimelineMath.parseTimecode("-2"))
         assertNull(VideoTimelineMath.parseTimecode("one"))
+    }
+
+    @Test
+    fun editableTimecodePreservesASingleNominalFrameStep() {
+        val first = 12_400L
+        val next = VideoTimelineMath.timecode(first + 33L)
+        assertEquals("0:12.433", next)
+        assertEquals(first + 33L, VideoTimelineMath.parseTimecode(next))
+        assertEquals(
+            first + 66L,
+            VideoTimelineMath.parseTimecode(VideoTimelineMath.timecode(first + 66L)),
+        )
+    }
+
+    @Test
+    fun longClipTimecodesRoundTripAndInvalidNumbersAreRejected() {
+        assertEquals(
+            3_723_033L,
+            VideoTimelineMath.parseTimecode(VideoTimelineMath.timecode(3_723_033L)),
+        )
+        assertNull(VideoTimelineMath.parseTimecode("NaN"))
+        assertNull(VideoTimelineMath.parseTimecode("Infinity"))
+        assertNull(VideoTimelineMath.parseTimecode("1:60:00"))
+        assertNull(VideoTimelineMath.parseTimecode("9999999999999999999:00"))
+        assertNull(VideoTimelineMath.parseTimecode("1::00"))
     }
 }

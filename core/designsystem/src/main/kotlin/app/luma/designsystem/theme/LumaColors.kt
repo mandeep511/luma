@@ -78,6 +78,12 @@ class LumaColors(
     val onMedia: Color,
     /** Small scrim behind on-media badges (duration, favorite). */
     val mediaBadgeScrim: Color,
+    /**
+     * Full-bleed ground behind video editing. Video is an emissive medium: a near-black stage in
+     * both themes removes letterbox seams and makes the picture the only light source. The
+     * surrounding chrome stays the theme's own surface.
+     */
+    val mediaStage: Color,
     /** Round buttons floating on photos (pin, overflow on folder covers). */
     val mediaControl: Color,
     /** Area outside the crop frame. */
@@ -133,6 +139,7 @@ class LumaColors(
         stateOverlay: Color = this.stateOverlay,
         onMedia: Color = this.onMedia,
         mediaBadgeScrim: Color = this.mediaBadgeScrim,
+        mediaStage: Color = this.mediaStage,
         mediaControl: Color = this.mediaControl,
         cropScrim: Color = this.cropScrim,
         scrim: Color = this.scrim,
@@ -176,6 +183,7 @@ class LumaColors(
             stateOverlay,
             onMedia,
             mediaBadgeScrim,
+            mediaStage,
             mediaControl,
             cropScrim,
             scrim,
@@ -263,6 +271,7 @@ object LumaColorSchemes {
             stateOverlay = P.Umber800,
             onMedia = P.Ivory50,
             mediaBadgeScrim = P.Black.copy(alpha = 0.32f),
+            mediaStage = P.Night950,
             mediaControl = P.Ivory50.copy(alpha = 0.90f),
             cropScrim = P.Black.copy(alpha = 0.45f),
             scrim = P.Taupe900.copy(alpha = 0.32f),
@@ -313,6 +322,7 @@ object LumaColorSchemes {
             stateOverlay = P.Parchment100,
             onMedia = P.Parchment100,
             mediaBadgeScrim = P.Black.copy(alpha = 0.40f),
+            mediaStage = P.Night950,
             mediaControl = P.Night850.copy(alpha = 0.88f),
             cropScrim = P.Black.copy(alpha = 0.55f),
             scrim = P.Black.copy(alpha = 0.56f),

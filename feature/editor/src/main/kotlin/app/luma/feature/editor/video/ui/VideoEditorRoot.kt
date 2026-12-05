@@ -1,7 +1,11 @@
 package app.luma.feature.editor.video.ui
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -21,16 +25,22 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -40,16 +50,24 @@ import app.luma.designsystem.component.LumaButton
 import app.luma.designsystem.component.LumaButtonSize
 import app.luma.designsystem.component.LumaButtonStyle
 import app.luma.designsystem.component.LumaDialog
+import app.luma.designsystem.component.LumaIconButton
 import app.luma.designsystem.component.LumaSnackbarHost
 import app.luma.designsystem.component.LumaSnackbarHostState
 import app.luma.designsystem.component.LumaStateKind
 import app.luma.designsystem.component.LumaStatePanel
+import app.luma.designsystem.component.LumaTool
+import app.luma.designsystem.component.LumaToolRail
+import app.luma.designsystem.component.lumaScrollIndicator
 import app.luma.designsystem.foundation.LumaSurface
 import app.luma.designsystem.foundation.LumaText
+import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.theme.LumaTheme
 import app.luma.feature.editor.VideoEditorUi
 import app.luma.feature.editor.VideoEditorViewModel
 import app.luma.feature.editor.VideoExportUi
+import app.luma.feature.editor.video.SavedFrame
+import app.luma.feature.editor.video.VideoMomentResult
+import kotlinx.coroutines.launch
 
 /** Loads the clip and hosts the video trim editor. */
 @Composable
@@ -70,7 +88,19 @@ internal fun VideoEditorRoot(
                     body = ui.message,
                     modifier = Modifier.align(Alignment.Center).padding(24.dp),
                     action = {
-                        LumaButton("Close", onClick = onExit, style = LumaButtonStyle.Secondary)
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            LumaButton(
+                                "Try again",
+                                onClick = viewModel::retry,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            LumaButton(
+                                "Close",
+                                onClick = onExit,
+                                style = LumaButtonStyle.Secondary,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                     },
                 )
             is VideoEditorUi.Ready -> VideoEditorContent(ui, viewModel, onExit)
@@ -89,6 +119,13 @@ internal enum class VideoPointDialog {
     Out,
 }
 
+private enum class VideoTool {
+    Trim,
+    Frame,
+    Orient,
+    Sound,
+}
+
 @Composable
 private fun VideoEditorContent(
     ui: VideoEditorUi.Ready,
@@ -98,51 +135,90 @@ private fun VideoEditorContent(
     val info = ui.info
     val session = ui.session
     val player = rememberVideoPlayer()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var sheet by rememberSaveable { mutableStateOf(VideoSheet.None) }
     var pointDialog by rememberSaveable { mutableStateOf(VideoPointDialog.None) }
     var confirmDiscard by rememberSaveable { mutableStateOf(false) }
     var confirmCancelExport by rememberSaveable { mutableStateOf(false) }
     var loopSelection by rememberSaveable { mutableStateOf(true) }
+    var tool by rememberSaveable { mutableIntStateOf(0) }
+    // A tool carries a dot only when it has a non-default decision. This is the same state-by-
+    // exception idea as the photo editor's edited-tool badges: the rail tells you where your edits
+    // are without turning every tab into a notification.
+    val trimmed by remember(session) { derivedStateOf { !session.edit.isFullClip } }
+    val muted by remember(session) { derivedStateOf { session.edit.muted } }
+    val rotated by remember(session) { derivedStateOf { session.edit.rotationDelta != 0 } }
+    val tools =
+        remember(trimmed, muted, rotated) {
+            listOf(
+                LumaTool("Trim", VideoGlyphs.Trim, badge = trimmed),
+                LumaTool("Frame", LumaIcons.Image),
+                LumaTool("Orient", LumaIcons.Rotate90, badge = rotated),
+                LumaTool("Sound", VideoGlyphs.Sound, badge = muted),
+            )
+        }
     val snackbar = remember { LumaSnackbarHostState() }
-    val filmstrip = remember(viewModel.filmstrip) { viewModel.filmstrip.map { it?.asImageBitmap() } }
+    val filmstrip =
+        remember(viewModel.filmstrip) { viewModel.filmstrip.map { it?.asImageBitmap() } }
     val poster = filmstrip.firstOrNull { it != null }
 
     LaunchedEffect(loopSelection) { player.loopSelection = loopSelection }
     LaunchedEffect(viewModel) {
-        snapshotFlow { viewModel.export }.collect { e ->
-            if (e is VideoExportUi.Done) {
-                sheet = VideoSheet.None
-                viewModel.clearExportResult()
-                snackbar.show("Saved copy · ${e.displayName}")
+        snapshotFlow { viewModel.message }
+            .collect { message ->
+                if (message != null) {
+                    viewModel.messageShown()
+                    launch { snackbar.show(message) }
+                }
             }
-        }
     }
-    LaunchedEffect(viewModel.message) {
-        val m = viewModel.message ?: return@LaunchedEffect
-        viewModel.messageShown()
-        snackbar.show(m)
+    val exporting by
+        remember(viewModel) {
+            derivedStateOf { viewModel.export is VideoExportUi.Running }
+        }
+    // The copy is written by this process. Keep the screen awake for the duration and say so in
+    // the sheet; that is the honest version of Google Photos' "keep the app open" export notice.
+    val view = LocalView.current
+    DisposableEffect(exporting) {
+        if (exporting) view.keepScreenOn = true
+        onDispose { if (exporting) view.keepScreenOn = false }
+    }
+    LaunchedEffect(exporting) {
+        if (!exporting) confirmCancelExport = false
     }
     LaunchedEffect(ui) {
-        if (ui.restoredDraft) snackbar.show("Restored your unsaved trim")
+        if (ui.restoredDraft) snackbar.show("Restored your unsaved video edits")
     }
 
     fun cancel() {
         when {
             viewModel.export is VideoExportUi.Running -> confirmCancelExport = true
-            session.hasChanges -> confirmDiscard = true
+            viewModel.hasUnsavedChanges -> confirmDiscard = true
             else -> viewModel.discard(onExit)
         }
-    }
-    fun playSelection() {
-        val e = session.edit
-        player.setRange(e.startMs, e.endMs)
-        player.seekTo(e.startMs)
-        player.play()
     }
     fun applySuggestion(startMs: Long, endMs: Long) {
         player.pause()
         session.applyRange(startMs, endMs)
         player.seekTo(session.edit.startMs)
+    }
+    fun openSavedFrame(frame: SavedFrame) {
+        try {
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(frame.uri, "image/*")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            )
+        } catch (_: ActivityNotFoundException) {
+            scope.launch {
+                snackbar.show("No app can open this photo. The copy is saved in your library.")
+            }
+        } catch (_: SecurityException) {
+            scope.launch {
+                snackbar.show("The photo is saved, but it couldn't be opened. Find it in your library.")
+            }
+        }
     }
 
     BackHandler(
@@ -157,14 +233,23 @@ private fun VideoEditorContent(
 
     val topBar: @Composable (Boolean) -> Unit = { insets ->
         VideoTopBar(
+            canUndo = session.canUndo,
+            canRedo = session.canRedo,
             onCancel = ::cancel,
-            onExport = {
-                player.pause()
-                sheet = VideoSheet.Export
-            },
+            onUndo = session::undo,
+            onRedo = session::redo,
             insets = insets,
         )
     }
+    val suggestion = (viewModel.suggestion as? VideoMomentResult.Found)?.suggestion
+    // Derived, not read directly: the save-enabled flag must change only when it flips, never on
+    // every handle-drag frame.
+    val canSave by
+        remember(viewModel, session) {
+            derivedStateOf {
+                viewModel.hasUnsavedChanges && viewModel.export !is VideoExportUi.Running
+            }
+        }
     val rail: @Composable (Modifier) -> Unit = { m ->
         VideoTimeline(
             info = info,
@@ -172,28 +257,69 @@ private fun VideoEditorContent(
             filmstrip = filmstrip,
             filmstripLoading = viewModel.filmstripLoading,
             playheadMs = { player.positionMs },
+            suggestion = suggestion,
             onSeek = player::seekTo,
             onTrimStarted = player::pause,
+            onUseSuggestion = ::applySuggestion,
+            headerAction = {
+                // Save copy is the primary action and belongs in the lower half, within reach,
+                // where the strip already states what the copy will be. Google puts it at the
+                // bottom for the same reason; here it costs no extra height.
+                LumaButton(
+                    "Save copy",
+                    onClick = {
+                        player.pause()
+                        sheet = VideoSheet.Export
+                    },
+                    enabled = canSave,
+                    size = LumaButtonSize.Compact,
+                )
+            },
             modifier = m,
         )
     }
-    val controls: @Composable () -> Unit = {
-        VideoControls(
-            info = info,
-            session = session,
-            loopSelection = loopSelection,
-            onLoopChange = { loopSelection = it },
-            onPlaySelection = ::playSelection,
-            onRequestIn = { pointDialog = VideoPointDialog.In },
-            onRequestOut = { pointDialog = VideoPointDialog.Out },
-            suggestion = viewModel.suggestion,
-            suggestionLoading = viewModel.suggestionLoading,
-            onRequestSuggestion = viewModel::requestSuggestion,
-            onUseSuggestion = ::applySuggestion,
+    val toolRail: @Composable () -> Unit = {
+        LumaToolRail(
+            tools = tools,
+            selectedIndex = tool,
+            onSelect = { tool = it },
+            modifier = Modifier.fillMaxWidth(),
         )
+    }
+    val toolContent: @Composable () -> Unit = {
+        when (VideoTool.entries[tool.coerceIn(0, VideoTool.entries.size - 1)]) {
+            VideoTool.Trim ->
+                VideoControls(
+                    session = session,
+                    loopSelection = loopSelection,
+                    onLoopChange = { loopSelection = it },
+                    onRequestIn = { pointDialog = VideoPointDialog.In },
+                    onRequestOut = { pointDialog = VideoPointDialog.Out },
+                    suggestion = viewModel.suggestion,
+                    suggestionLoading = viewModel.suggestionLoading,
+                    onRequestSuggestion = viewModel::requestSuggestion,
+                    onUseSuggestion = ::applySuggestion,
+                )
+            VideoTool.Frame ->
+                VideoFramePanel(
+                    positionMs = { player.positionMs },
+                    saving = viewModel.frameSaving,
+                    saved = viewModel.frameSaved,
+                    error = viewModel.frameError,
+                    onSave = {
+                        player.pause()
+                        viewModel.saveFrame(player.positionMs)
+                    },
+                    onViewPhoto = ::openSavedFrame,
+                    onDismissReceipt = viewModel::dismissFrameReceipt,
+                )
+            VideoTool.Orient -> VideoOrientPanel(info, session)
+            VideoTool.Sound -> VideoSoundPanel(info, session)
+        }
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
+        val stageHeight = maxHeight
         val wide = maxWidth > maxHeight && maxWidth >= 600.dp
         if (wide) {
             val panel = if (maxWidth >= 840.dp) 380.dp else 320.dp
@@ -216,15 +342,20 @@ private fun VideoEditorContent(
                         Modifier.fillMaxSize()
                             .windowInsetsPadding(WindowInsets.statusBars)
                             .windowInsetsPadding(WindowInsets.navigationBars)
-                            .verticalScroll(rememberScrollState())
                             .padding(bottom = 16.dp)
                     ) {
                         topBar(false)
-                        rail(
+                        rail(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
+                        toolRail()
+                        val toolsScroll = rememberScrollState()
+                        Column(
                             Modifier.fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 8.dp)
-                        )
-                        controls()
+                                .weight(1f)
+                                .verticalScroll(toolsScroll)
+                                .lumaScrollIndicator(toolsScroll)
+                        ) {
+                            toolContent()
+                        }
                     }
                 }
             }
@@ -236,24 +367,28 @@ private fun VideoEditorContent(
                     session = session,
                     player = player,
                     poster = poster,
-                    modifier = Modifier.weight(0.46f).fillMaxWidth(),
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
                 )
                 LumaSurface(
-                    Modifier.weight(0.54f).fillMaxWidth(),
+                    Modifier.fillMaxWidth(),
                     shape = LumaTheme.shapes.sheet,
                     color = LumaTheme.colors.surface,
                 ) {
                     Column(
-                        Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.navigationBars)
+                        Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars)
                     ) {
-                        rail(
-                            Modifier.fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 10.dp)
-                        )
+                        rail(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp))
+                        toolRail()
+                        val toolsScroll = rememberScrollState()
+                        // The picture keeps at least two thirds of the screen: the video is the
+                        // work, the tool panel is the instrument. Only the active tool scrolls.
                         Column(
-                            Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
+                            Modifier.fillMaxWidth()
+                                .heightIn(max = (stageHeight * 0.30f).coerceAtMost(240.dp))
+                                .verticalScroll(toolsScroll)
+                                .lumaScrollIndicator(toolsScroll)
                         ) {
-                            controls()
+                            toolContent()
                         }
                     }
                 }
@@ -274,7 +409,26 @@ private fun VideoEditorContent(
         state = { viewModel.export },
         onRequestPlan = viewModel::requestPlan,
         onExport = viewModel::exportCopy,
-        onCancelExport = viewModel::cancelExport,
+        onCancelExport = { confirmCancelExport = true },
+        onViewCopy = { uri ->
+            try {
+                context.startActivity(
+                    Intent(Intent.ACTION_VIEW)
+                        .setDataAndType(Uri.parse(uri), "video/*")
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                )
+            } catch (_: ActivityNotFoundException) {
+                scope.launch {
+                    snackbar.show("No app can open this video. The copy is saved in your library.")
+                }
+            } catch (_: SecurityException) {
+                scope.launch {
+                    snackbar.show(
+                        "The copy is saved, but it couldn't be opened. Find it in your library."
+                    )
+                }
+            }
+        },
         onDismiss = {
             if (viewModel.export is VideoExportUi.Running) {
                 confirmCancelExport = true
@@ -292,7 +446,7 @@ private fun VideoEditorContent(
                 frameStepMs = session.edit.frameStepMs,
                 onApply = {
                     player.pause()
-                    session.applyRange(it, session.edit.endMs)
+                    session.setStart(it)
                     player.seekTo(session.edit.startMs)
                     pointDialog = VideoPointDialog.None
                 },
@@ -305,7 +459,12 @@ private fun VideoEditorContent(
                 frameStepMs = session.edit.frameStepMs,
                 onApply = {
                     player.pause()
-                    session.applyRange(session.edit.startMs, it)
+                    session.setEnd(it)
+                    player.seekTo(
+                        (session.edit.endMs - session.edit.frameStepMs).coerceAtLeast(
+                            session.edit.startMs
+                        )
+                    )
                     pointDialog = VideoPointDialog.None
                 },
                 onDismiss = { pointDialog = VideoPointDialog.None },
@@ -314,11 +473,11 @@ private fun VideoEditorContent(
     }
     if (confirmDiscard) {
         LumaDialog(
-            title = "Discard this trim?",
-            body = "Your in and out points and mute choice will be lost. The original is unchanged.",
-            confirmLabel = "Discard",
+            title = "Exit video editor?",
+            body = "You have unsaved changes. Exiting the editor will discard these changes.",
+            confirmLabel = "Discard and exit",
             destructive = true,
-            dismissLabel = "Keep editing",
+            dismissLabel = "Stay in editor",
             onConfirm = {
                 confirmDiscard = false
                 viewModel.discard(onExit)
@@ -326,7 +485,7 @@ private fun VideoEditorContent(
             onDismissRequest = { confirmDiscard = false },
         )
     }
-    if (confirmCancelExport) {
+    if (confirmCancelExport && exporting) {
         LumaDialog(
             title = "Cancel this export?",
             body = "The partial copy will be removed. Nothing is published.",
@@ -335,35 +494,40 @@ private fun VideoEditorContent(
             dismissLabel = "Keep exporting",
             onConfirm = {
                 confirmCancelExport = false
-                viewModel.cancelExport()
+                if (viewModel.export is VideoExportUi.Running) viewModel.cancelExport()
             },
             onDismissRequest = { confirmCancelExport = false },
         )
     }
 }
 
-/** Cancel / serif title / Export, matching the image editor's child chrome. */
+/** Close / title / undo / redo. Save copy lives in the strip header, within thumb reach. */
 @Composable
 private fun VideoTopBar(
+    canUndo: Boolean,
+    canRedo: Boolean,
     onCancel: () -> Unit,
-    onExport: () -> Unit,
+    onUndo: () -> Unit,
+    onRedo: () -> Unit,
     insets: Boolean,
 ) {
     Row(
         Modifier.fillMaxWidth()
             .then(if (insets) Modifier.windowInsetsPadding(WindowInsets.statusBars) else Modifier)
-            .heightIn(min = 64.dp)
-            .padding(horizontal = if (insets) 8.dp else 0.dp),
+            .heightIn(min = 60.dp)
+            .padding(horizontal = if (insets) 4.dp else 0.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        LumaButton("Cancel", onClick = onCancel, style = LumaButtonStyle.Text)
+        LumaIconButton(LumaIcons.Close, "Close video editor", onClick = onCancel)
         LumaText(
-            "Trim video",
+            "Video",
             style = LumaTheme.typography.headline,
             textAlign = TextAlign.Center,
             modifier = Modifier.weight(1f).semantics { heading() },
+            maxLines = 1,
         )
-        LumaButton("Export", onClick = onExport, size = LumaButtonSize.Compact)
+        LumaIconButton(LumaIcons.Undo, "Undo", onClick = onUndo, enabled = canUndo)
+        LumaIconButton(LumaIcons.Redo, "Redo", onClick = onRedo, enabled = canRedo)
         if (insets) Spacer(Modifier.width(8.dp))
     }
 }

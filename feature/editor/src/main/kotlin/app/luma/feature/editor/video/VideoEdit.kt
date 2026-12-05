@@ -24,6 +24,13 @@ data class VideoEdit(
     val startMs: Long,
     val endMs: Long,
     val muted: Boolean,
+    /**
+     * Clockwise display rotation applied on export, 0/90/180/270. This is a container orientation
+     * hint, not pixels: the copy keeps the source resolution and quality, and every player that
+     * honours the hint shows it upright. That is how phone cameras store rotation in the first
+     * place.
+     */
+    val rotationDelta: Int = 0,
 ) {
     val selectionMs: Long
         get() = (endMs - startMs).coerceAtLeast(0L)
@@ -31,15 +38,19 @@ data class VideoEdit(
     val isFullClip: Boolean
         get() = startMs <= 0L && endMs >= durationMs
 
-    /** True when this differs from a fresh, full-length, unmuted session. */
+    /** True when this differs from a fresh, full-length, unmuted, unrotated session. */
     val isEdited: Boolean
-        get() = !isFullClip || muted
+        get() = !isFullClip || muted || rotationDelta != 0
 
     fun withStart(ms: Long): VideoEdit = copy(startMs = clampStart(ms))
 
     fun withEnd(ms: Long): VideoEdit = copy(endMs = clampEnd(ms))
 
     fun withMuted(muted: Boolean): VideoEdit = copy(muted = muted)
+
+    /** One quarter turn; [degrees] may be negative (rotate left). */
+    fun withRotation(degrees: Int): VideoEdit =
+        copy(rotationDelta = normalizeRotation(rotationDelta + degrees))
 
     fun nudgeStart(steps: Int): VideoEdit = withStart(startMs + steps * frameStepMs)
 
@@ -49,7 +60,7 @@ data class VideoEdit(
     fun snapped(snapStart: Boolean = true, snapEnd: Boolean = true): VideoEdit {
         val s = if (snapStart) snap(startMs, frameStepMs) else startMs
         val e = if (snapEnd) snap(endMs, frameStepMs) else endMs
-        return VideoEdit.clamp(durationMs, frameStepMs, s, e, muted)
+        return VideoEdit.clamp(durationMs, frameStepMs, s, e, muted, rotationDelta)
     }
 
     private fun clampStart(ms: Long): Long {
@@ -72,6 +83,7 @@ data class VideoEdit(
             durationMs: Long,
             frameStepMs: Long = DefaultFrameStepMs,
             muted: Boolean = false,
+            rotationDelta: Int = 0,
         ): VideoEdit =
             VideoEdit(
                 durationMs = durationMs.coerceAtLeast(1L),
@@ -79,6 +91,7 @@ data class VideoEdit(
                 startMs = 0L,
                 endMs = durationMs.coerceAtLeast(1L),
                 muted = muted,
+                rotationDelta = normalizeRotation(rotationDelta),
             )
 
         /** Restores persisted or suggested values, clamped to the measured clip. */
@@ -88,6 +101,7 @@ data class VideoEdit(
             startMs: Long,
             endMs: Long,
             muted: Boolean,
+            rotationDelta: Int = 0,
         ): VideoEdit {
             val d = durationMs.coerceAtLeast(1L)
             val step = frameStepMs.coerceIn(1L, 1_000L)
@@ -102,7 +116,13 @@ data class VideoEdit(
             if (e - s < min) {
                 if (s + min <= d) e = s + min else s = (e - min).coerceAtLeast(0L)
             }
-            return VideoEdit(d, step, s, e, muted)
+            return VideoEdit(d, step, s, e, muted, normalizeRotation(rotationDelta))
+        }
+
+        /** 0/90/180/270, clockwise. Any other value is rounded to the nearest quarter turn. */
+        fun normalizeRotation(degrees: Int): Int {
+            val wrapped = ((degrees % 360) + 360) % 360
+            return ((wrapped + 45) / 90 * 90) % 360
         }
 
         fun minSelection(durationMs: Long): Long =
@@ -218,19 +238,59 @@ class VideoEditSession(
         commit()
     }
 
+    /** An interrupted gesture never becomes an edit or consumes an undo step. */
+    fun cancelTrim() {
+        if (!dragging) return
+        dragging = false
+        editedStart = false
+        editedEnd = false
+        edit = history.present
+    }
+
     fun setMuted(muted: Boolean) {
         edit = edit.withMuted(muted)
         commit()
     }
 
+    fun setStart(ms: Long) {
+        edit = edit.withStart(ms)
+        commit()
+    }
+
+    fun setEnd(ms: Long) {
+        edit = edit.withEnd(ms)
+        commit()
+    }
+
+    /** One quarter turn, committed as one history step (the export only writes a hint). */
+    fun rotateBy(degrees: Int) {
+        val next = edit.withRotation(degrees)
+        if (next == edit) return
+        edit = next
+        commit()
+    }
+
     fun applyRange(startMs: Long, endMs: Long) {
-        edit = VideoEdit.clamp(edit.durationMs, edit.frameStepMs, startMs, endMs, edit.muted)
+        edit =
+            VideoEdit.clamp(
+                edit.durationMs,
+                edit.frameStepMs,
+                startMs,
+                endMs,
+                edit.muted,
+                edit.rotationDelta,
+            )
         commit()
     }
 
     fun reset() {
         edit = VideoEdit.initial(edit.durationMs, edit.frameStepMs, muted = false)
         commit()
+    }
+
+    /** Reset only the range; sound and orientation belong to their own tools. */
+    fun resetTrim() {
+        applyRange(0L, edit.durationMs)
     }
 
     fun undo() {

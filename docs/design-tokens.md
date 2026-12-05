@@ -49,7 +49,8 @@ Spec rule: status colours are for status cues only, not decoration. Photos carry
 | `skeleton` | ~`#E6E1DA` tiles, ~`#DFD9D0` bars | BOARD 07 F | Loading grid |
 | `progress-track` | ~`#EEE6DA` (≈ sand/line) | BOARD 07 H, mock 18 | |
 | `progress-fill` | ~`#8F6C4B` (bronze-taupe; read as `bronze`) | BOARD 07 H, mock 18 | Recommend `bronze` |
-| `crop-scrim` | black @ ~40–50% | BOARD 05, mock 10 | Dimmed outside crop |
+| `crop-scrim` | black @ ~40-50% | BOARD 05, mock 10 | Dimmed outside crop |
+| `media-stage` | `#12100D` (Night950) in both themes | VISUAL (Google Photos 7.8 video editor, 5 Dec 2026) + INFERRED | Full-bleed ground behind video editing: video is emissive, so a near-black stage removes letterbox seams. Not pure black |
 | `on-media` (handles, thirds, face box, object contour) | `#FFFFFF` / `surface`, thin | BOARD 05, mocks 08/09/10/11 | Thirds lines about 1dp at ~60% |
 | `media-overlay-button` | `surface` @ ~85–90% circle | BOARD 04, mock 04 | Pin/overflow on folder covers |
 | `offline-badge` | ink @ ~60% circle + white glyph | BOARD mock 04 | SD unavailable cover badge |

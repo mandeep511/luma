@@ -119,11 +119,90 @@ class VideoEditStateTest {
     }
 
     @Test
+    fun resetTrimPreservesSoundAndOrientationAndUndoesInOneStep() {
+        val initial = clip.withStart(3_000L).withMuted(true).withRotation(90)
+        val session = VideoEditSession(initial)
+        session.resetTrim()
+        assertTrue(session.edit.isFullClip)
+        assertTrue(session.edit.muted)
+        assertEquals(90, session.edit.rotationDelta)
+        session.undo()
+        assertEquals(initial, session.edit)
+    }
+
+    @Test
+    fun cancelledTrimRestoresTheCommittedRangeWithoutHistory() {
+        val session = VideoEditSession(clip)
+        session.beginTrim()
+        session.previewStart(5_000L)
+        session.previewEnd(20_000L)
+        session.cancelTrim()
+        assertEquals(clip, session.edit)
+        assertFalse(session.canUndo)
+    }
+
+    @Test
+    fun enteringAnInvertedEdgeClampsWithoutMovingTheOtherEdge() {
+        val session = VideoEditSession(clip.withStart(1_000L).withEnd(5_000L))
+        session.setStart(8_000L)
+        assertEquals(5_000L, session.edit.endMs)
+        assertEquals(4_800L, session.edit.startMs)
+        session.setEnd(100L)
+        assertEquals(4_800L, session.edit.startMs)
+        assertEquals(5_000L, session.edit.endMs)
+    }
+
+    @Test
     fun clampRepairsAStoredDraftAgainstAShorterClip() {
         val e = VideoEdit.clamp(10_000L, 33L, 9_000L, 30_000L, true)
         assertEquals(9_000L, e.startMs)
         assertEquals(10_000L, e.endMs)
         assertTrue(e.muted)
+    }
+
+    @Test
+    fun rotationNormalizesToQuarterTurnsAndMarksTheEdit() {
+        assertEquals(0, clip.rotationDelta)
+        assertFalse(clip.isEdited)
+        val left = clip.withRotation(-90)
+        assertEquals(270, left.rotationDelta)
+        assertTrue(left.isEdited)
+        assertEquals(0, left.withRotation(90).rotationDelta)
+        assertEquals(180, VideoEdit.normalizeRotation(200))
+        assertEquals(270, VideoEdit.normalizeRotation(-90))
+    }
+
+    @Test
+    fun clampKeepsOrientationAndResetClearsIt() {
+        val e = VideoEdit.clamp(10_000L, 33L, 0L, 10_000L, false, 90)
+        assertEquals(90, e.rotationDelta)
+        val session = VideoEditSession(e)
+        session.rotateBy(90)
+        assertEquals(180, session.edit.rotationDelta)
+        assertTrue(session.canUndo)
+        session.undo()
+        assertEquals(90, session.edit.rotationDelta)
+        session.reset()
+        assertEquals(0, session.edit.rotationDelta)
+        assertFalse(session.edit.isEdited)
+    }
+
+    @Test
+    fun draftCarriesTheOrientationAndOlderDraftsStayUpright() {
+        val draft =
+            VideoEditDraft(
+                fingerprint = "fp:1",
+                startMs = 0L,
+                endMs = 1_000L,
+                muted = false,
+                rotationDelta = 270,
+            )
+        assertEquals(draft, VideoDraftCodec.decode(VideoDraftCodec.encode(draft)))
+        val older =
+            VideoDraftCodec.decode(
+                "{\"v\":1,\"fingerprint\":\"x\",\"startMs\":0,\"endMs\":1,\"muted\":false}"
+            )
+        assertEquals(0, older!!.rotationDelta)
     }
 
     @Test

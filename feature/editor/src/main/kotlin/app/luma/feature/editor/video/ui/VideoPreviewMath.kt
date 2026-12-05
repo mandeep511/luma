@@ -27,4 +27,17 @@ internal object VideoPreviewMath {
         val top = (boxH - h) / 2f
         return Rect(left, top, left + w, top + h)
     }
+
+    /** Display width after an editor rotation; a quarter turn swaps the axes. */
+    fun displayWidth(widthPx: Int, heightPx: Int, rotationDelta: Int): Int =
+        if (isQuarterTurn(rotationDelta)) heightPx else widthPx
+
+    /** Display height after an editor rotation; a quarter turn swaps the axes. */
+    fun displayHeight(widthPx: Int, heightPx: Int, rotationDelta: Int): Int =
+        if (isQuarterTurn(rotationDelta)) widthPx else heightPx
+
+    private fun isQuarterTurn(delta: Int): Boolean {
+        val wrapped = ((delta % 360) + 360) % 360
+        return wrapped == 90 || wrapped == 270
+    }
 }
