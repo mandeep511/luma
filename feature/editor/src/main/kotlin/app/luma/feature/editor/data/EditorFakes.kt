@@ -198,7 +198,7 @@ class FileEditorDraftStore(
     }
 
     override suspend fun clearDraft(id: MediaId) {
-        withContext(io) { draftFile(id).delete() }
+        withContext(io) { app.luma.feature.editor.EditorDraftFiles.remove(draftFile(id)) }
     }
 
     override suspend fun loadMarkup(id: MediaId, signature: String): List<MarkupNode>? =
@@ -210,7 +210,7 @@ class FileEditorDraftStore(
     override suspend fun saveMarkup(id: MediaId, signature: String, markup: List<MarkupNode>) {
         withContext(io) {
             val f = markupFile(id)
-            if (markup.isEmpty()) f.delete()
+            if (markup.isEmpty()) app.luma.feature.editor.EditorDraftFiles.remove(f)
             else write(f, DraftCodec.encodeSidecar(signature, markup))
         }
     }
@@ -219,13 +219,7 @@ class FileEditorDraftStore(
         if (f.exists()) runCatching { f.readText() }.getOrNull() else null
 
     private fun write(f: File, text: String) {
-        f.parentFile?.mkdirs()
-        val tmp = File(f.parentFile, f.name + ".tmp")
-        tmp.writeText(text)
-        if (!tmp.renameTo(f)) {
-            f.delete()
-            tmp.renameTo(f)
-        }
+        app.luma.feature.editor.EditorDraftFiles.write(f, text)
     }
 }
 

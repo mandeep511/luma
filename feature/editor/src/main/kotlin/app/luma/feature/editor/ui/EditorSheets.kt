@@ -298,7 +298,9 @@ internal fun ExportSheet(
     state: ExportUi,
     onExport: (ExportOptions) -> Unit,
     onCancelExport: () -> Unit,
+    onOpenCopy: () -> Unit,
     onDismiss: () -> Unit,
+    openError: String? = null,
 ) {
     var formatIndex by rememberSaveable { mutableIntStateOf(0) }
     var sizeIndex by rememberSaveable { mutableIntStateOf(0) }
@@ -319,6 +321,56 @@ internal fun ExportSheet(
             keepHdr = hasHdr && keepHdr,
         )
     LumaBottomSheet(visible = visible, onDismissRequest = onDismiss, title = "Export copy") {
+        if (state is ExportUi.Done) {
+            LumaText("Copy saved", style = LumaTheme.typography.headline)
+            LumaText(
+                state.displayName,
+                color = LumaTheme.colors.contentSecondary,
+                modifier = Modifier.padding(top = 8.dp, bottom = 16.dp),
+            )
+            if (openError != null) {
+                LumaText(
+                    openError,
+                    color = LumaTheme.colors.error,
+                    modifier = Modifier.padding(bottom = 12.dp),
+                )
+            }
+            if (state.uri.isNotEmpty()) {
+                LumaButton("Open copy", onClick = onOpenCopy, modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(8.dp))
+            }
+            LumaButton(
+                "Keep editing",
+                onClick = onDismiss,
+                style = LumaButtonStyle.Secondary,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            return@LumaBottomSheet
+        }
+        if (state is ExportUi.Running) {
+            LumaText(
+                "${state.stage}…",
+                style = LumaTheme.typography.body,
+                color = LumaTheme.colors.contentSecondary,
+            )
+            Spacer(Modifier.height(16.dp))
+            LumaLinearProgress(
+                progress = { state.fraction },
+                contentDescription = "Exporting, ${(state.fraction * 100).roundToInt()} percent",
+            )
+            LumaText(
+                "Your original stays unchanged.",
+                color = LumaTheme.colors.contentSecondary,
+                modifier = Modifier.padding(vertical = 16.dp),
+            )
+            LumaButton(
+                "Cancel export",
+                onClick = onCancelExport,
+                style = LumaButtonStyle.Secondary,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            return@LumaBottomSheet
+        }
         LumaText(
             "Makes a new image other apps can open. The original and your edit stay as they are.",
             color = LumaTheme.colors.contentSecondary,
@@ -394,34 +446,6 @@ internal fun ExportSheet(
         }
         Spacer(Modifier.height(16.dp))
         when (state) {
-            is ExportUi.Running -> {
-                LumaText(
-                    "${state.stage}…",
-                    style = LumaTheme.typography.body,
-                    color = LumaTheme.colors.contentSecondary,
-                    modifier = Modifier.padding(bottom = 8.dp),
-                )
-                LumaLinearProgress(
-                    progress = { state.fraction },
-                    contentDescription =
-                        "Exporting, ${(state.fraction * 100).roundToInt()} percent",
-                )
-                Spacer(Modifier.height(12.dp))
-                Row {
-                    LumaButton(
-                        "Cancel",
-                        onClick = onCancelExport,
-                        style = LumaButtonStyle.Secondary,
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    LumaButton(
-                        "Exporting",
-                        onClick = {},
-                        loading = true,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
             is ExportUi.Failed -> {
                 LumaText(
                     state.reason,

@@ -13,6 +13,7 @@ import app.luma.core.data.api.EditRepository
 import app.luma.core.data.api.ExportEvent
 import app.luma.core.model.ExportOptions
 import app.luma.core.model.MediaId
+import app.luma.feature.editor.adjust.renderAdjusted
 import app.luma.feature.editor.data.EditorDraft
 import app.luma.feature.editor.data.EditorDraftStore
 import app.luma.feature.editor.data.EditorSource
@@ -21,6 +22,11 @@ import app.luma.feature.editor.data.FrameSuggester
 import app.luma.feature.editor.data.FrameSuggestion
 import app.luma.feature.editor.export.EditorExport
 import app.luma.feature.editor.export.ExportMath
+import app.luma.feature.editor.look.EditLook
+import app.luma.feature.editor.look.EditLooks
+import app.luma.feature.editor.look.LookAnalysis
+import app.luma.feature.editor.recipe.AdjustParam
+import app.luma.feature.editor.recipe.Adjustments
 import app.luma.feature.editor.recipe.CoreRecipeMapping
 import app.luma.feature.editor.recipe.EditHistory
 import app.luma.feature.editor.recipe.EditStep
@@ -29,16 +35,16 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.consumeAsFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 enum class EditorMode(val label: String) {
     Frame("Frame"),
+    Look("Look"),
     Adjust("Adjust"),
     Markup("Markup"),
 }
@@ -69,7 +75,7 @@ sealed interface ExportUi {
     /** [fraction] 0..1; [stage] in plain words. */
     data class Running(val stage: String, val fraction: Float) : ExportUi
 
-    data class Done(val displayName: String) : ExportUi
+    data class Done(val displayName: String, val uri: String = "") : ExportUi
 
     data class Failed(val reason: String) : ExportUi
 }
@@ -88,6 +94,8 @@ class EditorViewModel(
     private val drafts: EditorDraftStore,
     private val exporter: EditorExport,
     private val suggester: FrameSuggester,
+    /** App-scope: a copy made in one photo is pasteable in the next. */
+    val clipboard: EditClipboard,
 ) : ViewModel() {
     var ui: EditorUi by mutableStateOf(EditorUi.Loading)
         private set
@@ -102,6 +110,17 @@ class EditorViewModel(
     var suggestions: List<FrameSuggestion>? by mutableStateOf(null)
         private set
 
+    /** The measured Auto look; null until the preview statistics finish. */
+    var autoLook: EditLook? by mutableStateOf(null)
+        private set
+
+    /** Real filtered previews for the Look rail, keyed by look name. */
+    var lookPreviews: Map<String, Bitmap> by mutableStateOf(emptyMap())
+        private set
+
+    var looksLoading: Boolean by mutableStateOf(false)
+        private set
+
     /** A one-shot message for the snackbar (save failures); cleared by [messageShown]. */
     var message: String? by mutableStateOf(null)
         private set
@@ -110,82 +129,110 @@ class EditorViewModel(
     private var budgetBytes: Long = 256L * 1024 * 1024
 
     private var mediaId: MediaId? = null
-    private val draftQueue = Channel<EditorDraft>(Channel.CONFLATED)
+    private val draftWriter =
+        EditorDraftWriter<EditorDraft>(
+            viewModelScope,
+            drafts::saveDraft,
+            drafts::clearDraft,
+            {
+                message =
+                    "Couldn't keep a recovery draft. Keep Gallery open until you save your edit."
+            },
+        )
+    private var draftSession: EditorDraftWriter.Session? = null
+    private var openJob: Job? = null
+    private var looksJob: Job? = null
+    private var suggestionJob: Job? = null
     private var exportJob: Job? = null
     private var busy = false
-
-    init {
-        // One writer, latest draft wins, at most every 250 ms: commits never wait for storage. The
-        // store encodes and writes off the main thread.
-        viewModelScope.launch {
-            draftQueue.consumeAsFlow().collect { d ->
-                val id = mediaId ?: return@collect
-                drafts.saveDraft(id, d)
-                delay(250)
-            }
-        }
-    }
 
     /** Idempotent: the screen calls it for every new id. */
     fun open(id: MediaId, previewMaxEdge: Int) {
         if (mediaId == id) return
+        openJob?.cancel()
+        looksJob?.cancel()
+        suggestionJob?.cancel()
+        exportJob?.cancel()
         mediaId = id
+        val draftToken = draftWriter.begin(id)
+        draftSession = draftToken
+        export = ExportUi.Idle
+        message = null
+        suggestions = null
+        mode = EditorMode.Frame
         ui = EditorUi.Loading
-        viewModelScope.launch {
-            val info = source.info(id)
-            val preview = info?.let { source.preview(id, previewMaxEdge) }
-            if (info == null || preview == null) {
-                ui = EditorUi.Failed("This photo can't be opened for editing.")
-                return@launch
-            }
-            budgetBytes = exporter.memoryBudgetBytes()
-            val draft = drafts.loadDraft(id)?.takeIf { it.fingerprint == info.fingerprint }
-            var sourceChanged = false
-            val history: EditHistory =
-                if (draft != null) {
-                    draft.history
-                } else {
-                    val active = withTimeoutOrNull(2_000) { edits.observeActiveRecipe(id).first() }
-                    when {
-                        active == null -> EditHistory()
-                        active.sourceFingerprint != info.fingerprint -> {
-                            sourceChanged = true
-                            EditHistory()
-                        }
-                        else -> {
-                            val markup =
-                                drafts.loadMarkup(id, CoreRecipeMapping.signature(active)).orEmpty()
-                            when (val d = CoreRecipeMapping.fromCore(active, markup)) {
-                                is CoreRecipeMapping.Decoded.Ok ->
-                                    EditHistory.startingAt(EditStep(d.recipe))
-                                is CoreRecipeMapping.Decoded.Unsupported -> {
-                                    ui =
-                                        EditorUi.Failed(
-                                            "This photo was edited with a newer version of Gallery. " +
-                                                "Update the app to change the edit."
-                                        )
-                                    return@launch
+        clearLookPreviews()
+        autoLook = null
+        looksLoading = false
+        openJob = viewModelScope.launch {
+            try {
+                val info = source.info(id)
+                val preview = info?.let { source.preview(id, previewMaxEdge) }
+                if (info == null || preview == null) {
+                    ui = EditorUi.Failed("This photo can't be opened for editing.")
+                    return@launch
+                }
+                budgetBytes = exporter.memoryBudgetBytes()
+                val draft = drafts.loadDraft(id)?.takeIf { it.fingerprint == info.fingerprint }
+                var sourceChanged = false
+                val history: EditHistory =
+                    if (draft != null) {
+                        draft.history
+                    } else {
+                        val active =
+                            withTimeoutOrNull(2_000) { edits.observeActiveRecipe(id).first() }
+                        when {
+                            active == null -> EditHistory()
+                            active.sourceFingerprint != info.fingerprint -> {
+                                sourceChanged = true
+                                EditHistory()
+                            }
+                            else -> {
+                                val markup =
+                                    drafts
+                                        .loadMarkup(id, CoreRecipeMapping.signature(active))
+                                        .orEmpty()
+                                when (val d = CoreRecipeMapping.fromCore(active, markup)) {
+                                    is CoreRecipeMapping.Decoded.Ok ->
+                                        EditHistory.startingAt(EditStep(d.recipe))
+                                    is CoreRecipeMapping.Decoded.Unsupported -> {
+                                        ui =
+                                            EditorUi.Failed(
+                                                "This photo was edited with a newer version of Gallery. " +
+                                                    "Update the app to change the edit."
+                                            )
+                                        return@launch
+                                    }
                                 }
                             }
                         }
                     }
+                draft?.let { d ->
+                    EditorMode.entries.firstOrNull { it.name == d.mode }?.let { mode = it }
                 }
-            draft?.let { d ->
-                EditorMode.entries.firstOrNull { it.name == d.mode }?.let { mode = it }
+                if (mediaId != id) return@launch
+                val session =
+                    EditorSession(info.width, info.height, history) { h ->
+                        draftWriter.submit(draftToken, EditorDraft(info.fingerprint, h, mode.name))
+                    }
+                ui =
+                    EditorUi.Ready(
+                        info = info,
+                        preview = preview.bitmap,
+                        session = session,
+                        hasHdr = preview.hasHdr,
+                        restoredDraft = draft != null && history.canUndo,
+                        sourceChanged = sourceChanged,
+                    )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (mediaId == id)
+                    ui =
+                        EditorUi.Failed(
+                            "This photo can't be opened for editing. Return to the photo and try again."
+                        )
             }
-            val session =
-                EditorSession(info.width, info.height, history) { h ->
-                    draftQueue.trySend(EditorDraft(info.fingerprint, h, mode.name))
-                }
-            ui =
-                EditorUi.Ready(
-                    info = info,
-                    preview = preview.bitmap,
-                    session = session,
-                    hasHdr = preview.hasHdr,
-                    restoredDraft = draft != null && history.canUndo,
-                    sourceChanged = sourceChanged,
-                )
         }
     }
 
@@ -194,8 +241,83 @@ class EditorViewModel(
         mode = m
         val ready = ui as? EditorUi.Ready ?: return
         if (ready.session.hasChanges) {
-            draftQueue.trySend(EditorDraft(ready.info.fingerprint, ready.session.history, m.name))
+            draftSession?.let {
+                draftWriter.submit(
+                    it,
+                    EditorDraft(ready.info.fingerprint, ready.session.history, m.name),
+                )
+            }
         }
+    }
+
+    /**
+     * Prepares the Look rail on first open: a 120 px copy of the real preview, one measured Auto
+     * from its histogram, and one filtered thumbnail per fixed look. All of it runs off Main; the
+     * canvas stays interactive while the tiles fill in. Re-entry is a no-op.
+     */
+    fun prepareLooks() {
+        val ready = ui as? EditorUi.Ready ?: return
+        if (looksLoading || lookPreviews.isNotEmpty()) return
+        looksLoading = true
+        looksJob = viewModelScope.launch {
+            var source: Bitmap? = null
+            val previews = HashMap<String, Bitmap>(EditLooks.fixed.size + 1)
+            var published = false
+            try {
+                val measured =
+                    withContext(Dispatchers.Default) {
+                        val scale =
+                            minOf(
+                                1.0,
+                                LOOK_PREVIEW.toDouble() /
+                                    maxOf(ready.preview.width, ready.preview.height),
+                            )
+                        val sample =
+                            Bitmap.createScaledBitmap(
+                                ready.preview,
+                                (ready.preview.width * scale).toInt().coerceAtLeast(1),
+                                (ready.preview.height * scale).toInt().coerceAtLeast(1),
+                                true,
+                            )
+                        source = sample
+                        val auto = EditLooks.auto(LookAnalysis.analyze(sample))
+                        for (look in listOf(auto) + EditLooks.fixed) {
+                            val dst =
+                                Bitmap.createBitmap(
+                                    sample.width,
+                                    sample.height,
+                                    Bitmap.Config.ARGB_8888,
+                                )
+                            previews[look.name] = dst
+                            val params =
+                                FloatArray(Adjustments.Count) {
+                                    look.values[AdjustParam.entries[it]]
+                                }
+                            renderAdjusted(sample, dst, params)
+                        }
+                        auto
+                    }
+                if (ui !== ready) return@launch
+                autoLook = measured
+                lookPreviews = previews
+                published = true
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (ui === ready)
+                    message = "Look previews couldn't be prepared. Reopen Look to try again."
+            } finally {
+                source?.takeIf { it !== ready.preview }?.recycle()
+                if (!published) previews.values.forEach { it.recycle() }
+                if (ui === ready) looksLoading = false
+            }
+        }
+    }
+
+    /** Applies a Look as one undo step. */
+    fun applyLook(look: EditLook) {
+        val ready = ui as? EditorUi.Ready ?: return
+        ready.session.applyAdjustments(look.values)
     }
 
     /**
@@ -206,28 +328,31 @@ class EditorViewModel(
     fun done(onSaved: () -> Unit) {
         val ready = ui as? EditorUi.Ready ?: return onSaved()
         val id = mediaId ?: return onSaved()
+        val token = draftSession ?: return
         if (busy) return
         val session = ready.session
-        if (!session.hasChanges) {
-            viewModelScope.launch {
-                drafts.clearDraft(id)
-                onSaved()
-            }
-            return
-        }
         busy = true
         viewModelScope.launch {
             try {
+                if (!session.hasChanges) {
+                    draftWriter.clear(token)
+                    onSaved()
+                    return@launch
+                }
                 val recipe = session.currentRecipe()
                 val core = CoreRecipeMapping.toCore(recipe, ready.info.fingerprint)
                 when (val r = edits.save(id, core)) {
                     is Outcome.Success -> {
                         drafts.saveMarkup(id, CoreRecipeMapping.signature(core), recipe.markup)
-                        drafts.clearDraft(id)
+                        draftWriter.clear(token)
                         onSaved()
                     }
                     is Outcome.Failure -> message = "Couldn't save the edit. ${describe(r.error)}"
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                message = "Couldn't save the edit. Your changes are still here. Try again."
             } finally {
                 busy = false
             }
@@ -236,11 +361,23 @@ class EditorViewModel(
 
     /** Cancel: drops the draft; the saved recipe (if any) and the original stay as they were. */
     fun discard(onDiscarded: () -> Unit) {
-        val id = mediaId ?: return onDiscarded()
-        exportJob?.cancel()
+        if (busy) return
+        val token = draftSession ?: return onDiscarded()
+        busy = true
+        val runningExport = exportJob
+        runningExport?.cancel()
         viewModelScope.launch {
-            drafts.clearDraft(id)
-            onDiscarded()
+            try {
+                runningExport?.join()
+                draftWriter.clear(token)
+                onDiscarded()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                message = "Couldn't discard the recovery draft. Try closing again."
+            } finally {
+                busy = false
+            }
         }
     }
 
@@ -248,14 +385,54 @@ class EditorViewModel(
         message = null
     }
 
+    /**
+     * Copy the live Adjust values (which include the current Look) for another photo. Crop,
+     * straighten and markup stay with their photo; see [EditClipboard].
+     */
+    fun copyEdits() {
+        val ready = ui as? EditorUi.Ready ?: return
+        val values = ready.session.adjustmentsSnapshot()
+        if (values.isNeutral) {
+            message = "Nothing to copy yet — adjust this photo first."
+            return
+        }
+        clipboard.copy(values, ready.info.displayName)
+        message = "Edits copied."
+    }
+
+    /** Paste as one undo step (the same path a Look uses), so a paste is one Back away. */
+    fun pasteEdits() {
+        val ready = ui as? EditorUi.Ready ?: return
+        val values = clipboard.adjustments ?: return
+        ready.session.applyAdjustments(values)
+        message = clipboard.sourceName?.let { "Edits pasted from $it." } ?: "Edits pasted."
+    }
+
     fun requestSuggestions() {
         val ready = ui as? EditorUi.Ready ?: return
         val id = mediaId ?: return
         suggestions = null
+        suggestionJob?.cancel()
         val s = ready.session
-        viewModelScope.launch {
-            suggestions =
-                suggester.suggest(id, s.srcW, s.srcH, s.currentRecipe().geometry, s.lockedRatio())
+        suggestionJob = viewModelScope.launch {
+            try {
+                val result =
+                    suggester.suggest(
+                        id,
+                        s.srcW,
+                        s.srcH,
+                        s.currentRecipe().geometry,
+                        s.lockedRatio(),
+                    )
+                if (ui === ready) suggestions = result
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (ui === ready) {
+                    suggestions = emptyList()
+                    message = "Couldn't suggest a frame. You can still crop the photo yourself."
+                }
+            }
         }
     }
 
@@ -270,21 +447,31 @@ class EditorViewModel(
         val recipe = ready.session.currentRecipe()
         export = ExportUi.Running("Preparing", 0f)
         exportJob = viewModelScope.launch {
-            exporter.export(id, recipe, options).collect { e ->
-                export =
-                    when (e) {
-                        is ExportEvent.Running -> {
-                            val f = e.progress.fraction ?: 0f
-                            ExportUi.Running(stageFor(f), f)
+            try {
+                exporter.export(id, recipe, options).collect { e ->
+                    export =
+                        when (e) {
+                            is ExportEvent.Running -> {
+                                val f = e.progress.fraction ?: 0f
+                                ExportUi.Running(stageFor(f), f)
+                            }
+                            is ExportEvent.Done -> ExportUi.Done(e.copy.displayName, e.copy.uri)
+                            is ExportEvent.Failed -> ExportUi.Failed(describe(e.error))
                         }
-                        is ExportEvent.Done -> ExportUi.Done(e.copy.displayName)
-                        is ExportEvent.Failed -> ExportUi.Failed(describe(e.error))
-                    }
+                }
+                if (export is ExportUi.Running)
+                    export = ExportUi.Failed("The copy wasn't saved. Try again.")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                export =
+                    ExportUi.Failed("Couldn't save a copy. Your changes are still here. Try again.")
             }
         }
     }
 
     fun cancelExport() {
+        if (export !is ExportUi.Running) return
         exportJob?.cancel()
         exportJob = null
         export = ExportUi.Idle
@@ -292,6 +479,15 @@ class EditorViewModel(
 
     fun clearExportResult() {
         if (export !is ExportUi.Running) export = ExportUi.Idle
+    }
+
+    private fun clearLookPreviews() {
+        for (bitmap in lookPreviews.values) if (!bitmap.isRecycled) bitmap.recycle()
+        lookPreviews = emptyMap()
+    }
+
+    override fun onCleared() {
+        clearLookPreviews()
     }
 
     private fun stageFor(f: Float): String =
@@ -310,4 +506,8 @@ class EditorViewModel(
             LumaError.NoSpace -> "There isn't enough space on the device."
             is LumaError.Io -> e.message ?: "Something went wrong while writing."
         }
+
+    private companion object {
+        const val LOOK_PREVIEW = 120
+    }
 }

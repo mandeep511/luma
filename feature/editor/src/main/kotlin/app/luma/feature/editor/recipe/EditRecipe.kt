@@ -57,6 +57,8 @@ enum class AdjustParam(val label: String, val group: AdjustGroup) {
     Contrast("Contrast", AdjustGroup.Light),
     Highlights("Highlights", AdjustGroup.Light),
     Shadows("Shadows", AdjustGroup.Light),
+    Whites("Whites", AdjustGroup.Light),
+    Blacks("Blacks", AdjustGroup.Light),
     Warmth("Warmth", AdjustGroup.Color),
     Tint("Tint", AdjustGroup.Color),
     Saturation("Saturation", AdjustGroup.Color),

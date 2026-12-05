@@ -25,9 +25,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import app.luma.designsystem.component.LumaAdjustmentSlider
@@ -113,7 +111,6 @@ fun AdjustPanel(session: EditorSession, modifier: Modifier = Modifier) {
         ) {
             ResetButtons(session, param)
             Spacer(Modifier.weight(1f))
-            CompareToggle(session)
         }
     }
 }
@@ -158,6 +155,7 @@ private fun ParamSlider(session: EditorSession, param: AdjustParam, open: Boolea
         onValueChange = { v -> session.setAdjust(param, v / 100f) },
         label = param.label,
         onValueChangeStarted = {
+            session.comparing = false
             if (!open[0]) {
                 open[0] = true
                 session.beginManipulation()
@@ -187,7 +185,10 @@ private fun ResetButtons(session: EditorSession, param: AdjustParam) {
         }
     LumaButton(
         text = "Reset",
-        onClick = { session.resetAdjust(param) },
+        onClick = {
+            session.comparing = false
+            session.resetAdjust(param)
+        },
         style = LumaButtonStyle.Text,
         size = LumaButtonSize.Compact,
         enabled = canResetCurrent,
@@ -195,27 +196,13 @@ private fun ResetButtons(session: EditorSession, param: AdjustParam) {
     )
     LumaButton(
         text = "Reset all",
-        onClick = { session.resetAllAdjust() },
+        onClick = {
+            session.comparing = false
+            session.resetAllAdjust()
+        },
         style = LumaButtonStyle.Text,
         size = LumaButtonSize.Compact,
         enabled = canResetAll,
-    )
-}
-
-/** Explicit Compare for switch access and TalkBack; mirrors press-and-hold on the canvas. */
-@Composable
-private fun CompareToggle(session: EditorSession) {
-    val on = session.comparing
-    LumaButton(
-        text = if (on) "Showing original" else "Compare",
-        onClick = { session.comparing = !on },
-        style = if (on) LumaButtonStyle.Primary else LumaButtonStyle.Secondary,
-        size = LumaButtonSize.Compact,
-        modifier =
-            Modifier.semantics {
-                role = Role.Switch
-                stateDescription = if (on) "Showing original" else "Showing edit"
-            },
     )
 }
 

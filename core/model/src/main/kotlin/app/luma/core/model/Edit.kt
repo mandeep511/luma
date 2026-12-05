@@ -19,6 +19,8 @@ public enum class AdjustParam {
     Contrast,
     Highlights,
     Shadows,
+    Whites,
+    Blacks,
     Warmth,
     Tint,
     Saturation,

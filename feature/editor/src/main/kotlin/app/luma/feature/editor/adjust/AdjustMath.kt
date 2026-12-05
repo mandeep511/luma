@@ -29,9 +29,13 @@ import kotlinx.coroutines.withContext
  * 5. Clamp 0..1 and encode linear -> sRGB. Everything below is perceptual (encoded) space.
  * 6. Contrast, per channel S-curve around mid grey 0.5: `x + c * (smooth(x) - x)` with smooth(x) =
  *    x*x*(3-2x). Fixes 0, 0.5 and 1; monotonic for c in -1..1.
- * 7. Highlights / shadows, luma-weighted (Rec.709 luma L of the encoded values): `rgb +=
- *    [TONE_GAIN] * (sh * sMask(L) + hi * hMask(L))` with sMask = smoothstep(0, 0.12, L) * (1 -
- *    smoothstep(0.12, 0.6, L)) (black stays black), hMask = smoothstep(0.4, 1, L).
+ * 7. Highlights / shadows / whites / blacks, luma-weighted (Rec.709 luma L of the encoded values):
+ *    `rgb += [TONE_GAIN] * (sh * sMask(L) + hi * hMask(L))
+ *     + [WHITES_GAIN] * wh * wMask(L) + [BLACKS_GAIN] * bl * bMask(L)` with
+ *    sMask = smoothstep(0, 0.12, L) * (1 - smoothstep(0.12, 0.6, L)) (black stays black),
+ *    hMask = smoothstep(0.4, 1, L), wMask = smoothstep(0.6, 1, L) (the top only, narrower than
+ *    highlights) and bMask = 1 - smoothstep(0, 0.22, L) (the toe only, so it can lift or crush a
+ *    true black). Highlights/Shadows move a broad band; Whites/Blacks move an endpoint.
  * 8. Saturation and vibrance around L: `rgb = L + (rgb - L) * k`, k = (1 + sat) * (1 + vib * (1 -
  *    S) * skin), S = max - min (existing saturation), skin = 1 - [SKIN_PROTECT] * clamp((r-g)*4) *
  *    clamp((g-b)*4) (warm skin-like hues move less).
@@ -50,6 +54,8 @@ object AdjustMath {
     const val WARMTH_GAIN = 0.25f
     const val TINT_GAIN = 0.2f
     const val TONE_GAIN = 0.25f
+    const val WHITES_GAIN = 0.3f
+    const val BLACKS_GAIN = 0.3f
     const val SKIN_PROTECT = 0.5f
     const val VIG_INNER = 0.35f
     const val VIG_OUTER = 1.35f
@@ -132,6 +138,8 @@ object AdjustMath {
         val con = params[AdjustParam.Contrast.ordinal]
         val hi = params[AdjustParam.Highlights.ordinal]
         val sh = params[AdjustParam.Shadows.ordinal]
+        val wh = params[AdjustParam.Whites.ordinal]
+        val bl = params[AdjustParam.Blacks.ordinal]
         val sat1 = 1f + params[AdjustParam.Saturation.ordinal]
         val vib = params[AdjustParam.Vibrance.ordinal]
         val vig = params[AdjustParam.Vignette.ordinal]
@@ -186,12 +194,17 @@ object AdjustMath {
                     g = contrast(g, con)
                     b = contrast(b, con)
                 }
-                // 7. highlights / shadows
-                if (hi != 0f || sh != 0f) {
+                // 7. highlights / shadows / whites / blacks
+                if (hi != 0f || sh != 0f || wh != 0f || bl != 0f) {
                     val lum = LUMA_R * r + LUMA_G * g + LUMA_B * b
                     val sMask = smoothstep(0f, 0.12f, lum) * (1f - smoothstep(0.12f, 0.6f, lum))
                     val hMask = smoothstep(0.4f, 1f, lum)
-                    val delta = TONE_GAIN * (sh * sMask + hi * hMask)
+                    val wMask = smoothstep(0.6f, 1f, lum)
+                    val bMask = 1f - smoothstep(0f, 0.22f, lum)
+                    val delta =
+                        TONE_GAIN * (sh * sMask + hi * hMask) +
+                            WHITES_GAIN * wh * wMask +
+                            BLACKS_GAIN * bl * bMask
                     r += delta
                     g += delta
                     b += delta

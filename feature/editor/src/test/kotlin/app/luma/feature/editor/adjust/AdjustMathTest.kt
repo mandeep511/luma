@@ -134,4 +134,48 @@ class AdjustMathTest {
         val out = AdjustMath.adjustPixels(src, w, h, params(AdjustParam.Vignette to 1f), map)
         assertEquals(src[2 * w + 4], out[2 * w + 4])
     }
+
+    @Test
+    fun blacksMovesTheToeAndLeavesTheTopEnd() {
+        // A true black is the one level Shadows cannot touch (their mask pins it); Blacks owns it.
+        val black = single(argb(0, 0, 0), params(AdjustParam.Blacks to 1f))
+        assertTrue("lifted black ${r(black)}", r(black) > 15)
+        assertEquals(0, r(single(argb(0, 0, 0), params(AdjustParam.Shadows to 1f))))
+
+        val crushed = single(argb(30, 30, 30), params(AdjustParam.Blacks to -1f))
+        assertTrue("crushed ${r(crushed)}", r(crushed) < 30)
+
+        val bright = single(argb(240, 240, 240), params(AdjustParam.Blacks to 1f))
+        assertTrue(abs(r(bright) - 240) <= 2)
+    }
+
+    @Test
+    fun whitesMovesTheTopEndAndLeavesTheToe() {
+        val bright = single(argb(235, 235, 235), params(AdjustParam.Whites to 1f))
+        assertTrue("raised ${r(bright)}", r(bright) > 235)
+        // Shadows are already spent by 235, so this is a new control, not a second name for them.
+        assertTrue(abs(r(single(argb(235, 235, 235), params(AdjustParam.Shadows to 1f))) - 235) <= 1)
+
+        val pulled = single(argb(235, 235, 235), params(AdjustParam.Whites to -1f))
+        assertTrue("pulled ${r(pulled)}", r(pulled) < 235)
+
+        val dark = single(argb(20, 20, 20), params(AdjustParam.Whites to 1f))
+        assertTrue(abs(r(dark) - 20) <= 2)
+    }
+
+    @Test
+    fun whitesAndBlacksStillRoundTripNeutral() {
+        val source = noise(16, 16)
+        for (level in source.indices) {
+            val px = source[level]
+            val out =
+                single(
+                    px,
+                    params(AdjustParam.Whites to 0f, AdjustParam.Blacks to 0f),
+                )
+            assertTrue(abs(r(px) - r(out)) <= 1)
+            assertTrue(abs(g(px) - g(out)) <= 1)
+            assertTrue(abs(b(px) - b(out)) <= 1)
+        }
+    }
 }

@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import app.luma.feature.editor.recipe.AdjustParam
 import app.luma.feature.editor.recipe.Adjustments
 import app.luma.feature.editor.recipe.AspectChoice
+
 import app.luma.feature.editor.recipe.CropBox
 import app.luma.feature.editor.recipe.CropMath
 import app.luma.feature.editor.recipe.EditHistory
@@ -198,6 +199,22 @@ class EditorSession(
     fun resetAllAdjust() {
         for (s in adjustStates) s.floatValue = 0f
         commit()
+    }
+
+    /** Replaces every adjustment in one undo step (a Look, or the measured Auto). */
+    fun applyAdjustments(values: Adjustments) {
+        var changed = false
+        for (p in AdjustParam.entries) {
+            if (adjustStates[p.ordinal].floatValue != values[p]) changed = true
+            adjustStates[p.ordinal].floatValue = values[p]
+        }
+        if (changed) commit()
+    }
+
+    /** A copy for the Look rail's selected state; allocation is tiny and only on a commit read. */
+    fun adjustmentsSnapshot(): Adjustments {
+        val out = FloatArray(Adjustments.Count) { adjustStates[it].floatValue }
+        return Adjustments.of(out)
     }
 
     // ---- discrete operations ----

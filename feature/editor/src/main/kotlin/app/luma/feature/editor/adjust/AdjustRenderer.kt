@@ -126,8 +126,8 @@ private class ShaderAdjustRenderer(private val bitmap: Bitmap) : AdjustRenderer 
             "p2",
             params[AdjustParam.Sharpness.ordinal],
             params[AdjustParam.Vignette.ordinal],
-            0f,
-            0f,
+            params[AdjustParam.Whites.ordinal],
+            params[AdjustParam.Blacks.ordinal],
         )
         val save = canvas.save()
         canvas.concat(matrix)

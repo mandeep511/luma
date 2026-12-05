@@ -20,7 +20,7 @@ package app.luma.feature.editor.adjust
  *
  * Uniforms: `image` (BitmapShader, CLAMP), `localToCanvas` (float3x3, column-major), `frame`
  * (float4), `p0` (exposure, contrast, highlights, shadows), `p1` (warmth, tint, saturation,
- * vibrance), `p2` (sharpness, vignette, 0, 0).
+ * vibrance), `p2` (sharpness, vignette, whites, blacks).
  */
 object AdjustShader {
     private fun f(v: Float): String =
@@ -82,12 +82,16 @@ half4 main(float2 coord) {
     float con = p0.y;
     c = c + con * (c * c * (3.0 - 2.0 * c) - c);
 
-    // 7. highlights / shadows
+    // 7. highlights / shadows / whites / blacks
     float3 lw = float3(${f(LUMA_R)}, ${f(LUMA_G)}, ${f(LUMA_B)});
     float lum = dot(c, lw);
     float sMask = smoothstep(0.0, 0.12, lum) * (1.0 - smoothstep(0.12, 0.6, lum));
     float hMask = smoothstep(0.4, 1.0, lum);
-    c += ${f(TONE_GAIN)} * (p0.w * sMask + p0.z * hMask);
+    float wMask = smoothstep(0.6, 1.0, lum);
+    float bMask = 1.0 - smoothstep(0.0, 0.22, lum);
+    c += ${f(TONE_GAIN)} * (p0.w * sMask + p0.z * hMask)
+       + ${f(WHITES_GAIN)} * p2.z * wMask
+       + ${f(BLACKS_GAIN)} * p2.w * bMask;
 
     // 8. saturation and vibrance
     lum = dot(c, lw);

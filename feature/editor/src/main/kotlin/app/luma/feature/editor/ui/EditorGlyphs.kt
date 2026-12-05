@@ -61,6 +61,25 @@ internal object EditorGlyphs {
             verticalLineTo(13f)
         }
     }
+    /** Paste: a document with a fold and an arrow landing inside it. */
+    val Paste by lazy {
+        glyph("Paste") {
+            moveTo(7f, 3.5f)
+            horizontalLineTo(14.5f)
+            lineTo(18f, 7f)
+            verticalLineTo(20.5f)
+            horizontalLineTo(7f)
+            close()
+            moveTo(14.5f, 3.5f)
+            verticalLineTo(7f)
+            horizontalLineTo(18f)
+            moveTo(12.5f, 10.5f)
+            verticalLineTo(16.5f)
+            moveTo(10f, 14f)
+            lineTo(12.5f, 16.5f)
+            lineTo(15f, 14f)
+        }
+    }
     val Text by lazy {
         glyph("Text") {
             moveTo(5f, 6.5f)

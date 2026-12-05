@@ -2,8 +2,13 @@ package app.luma.feature.editor
 
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import app.luma.core.model.MediaId
 import app.luma.designsystem.theme.LumaColorSchemes
 import app.luma.designsystem.theme.LumaFonts
@@ -23,6 +28,7 @@ import app.luma.feature.editor.ui.EditorRoot
 import com.github.takahirom.roborazzi.captureRoboImage
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -51,6 +57,7 @@ class EditorScreenTest {
             drafts = drafts,
             exporter = FakeEditorExport(),
             suggester = FrameSuggester(FakeFrameSubjectSource(), Dispatchers.Unconfined),
+            clipboard = EditClipboard(),
         )
 
     private fun render(dark: Boolean, vm: EditorViewModel, setup: (EditorSession) -> Unit) {
@@ -144,6 +151,41 @@ class EditorScreenTest {
         val s = (vm.ui as EditorUi.Ready).session
         assertTrue(s.history.canRedo)
         assertEquals(RatioPreset.Square, s.aspect.preset)
+    }
+
+    @Test
+    fun copyThenPasteIsOfferedFromTheEditingMenu() {
+        val vm = viewModel()
+        render(false, vm) { s ->
+            s.beginManipulation()
+            s.setAdjust(AdjustParam.Exposure, 0.3f)
+            s.endManipulation()
+        }
+        rule.onNodeWithContentDescription("More editing options").performClick()
+        rule.onNodeWithText("Copy edits").assertIsDisplayed()
+        rule.onNodeWithText("Copy edits").performClick()
+        assertTrue(vm.clipboard.hasEdits)
+
+        // The menu closes on use; reopening shows the other half of the pair, now enabled.
+        rule.onNodeWithContentDescription("More editing options").performClick()
+        rule.onNodeWithText("Paste edits").assertIsEnabled()
+    }
+
+    @Test
+    fun compareIsVisibleInAdjustAndLeavingTheToolRestoresEdits() {
+        val vm = viewModel()
+        render(false, vm) { s ->
+            vm.selectMode(EditorMode.Adjust)
+            s.beginManipulation()
+            s.setAdjust(AdjustParam.Exposure, 0.3f)
+            s.endManipulation()
+        }
+        rule.onNodeWithText("Compare").assertIsDisplayed().performClick()
+        val session = (vm.ui as EditorUi.Ready).session
+        rule.runOnIdle { assertTrue(session.comparing) }
+        rule.onNodeWithText("Show edits").assertIsDisplayed()
+        rule.onNodeWithText("Frame").performClick()
+        rule.runOnIdle { assertFalse(session.comparing) }
     }
 
     @Test
