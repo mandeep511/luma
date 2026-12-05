@@ -6,6 +6,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -87,7 +89,6 @@ class FoldersScreenTest {
                 folders = repo,
                 collections = cols,
                 trash = FakeTrash(RuntimeEnvironment.getApplication()),
-                media = FakeMedia(),
                 sync = sync,
                 thumbnails = FakePipeline(),
             )
@@ -265,7 +266,9 @@ class FoldersScreenTest {
 
         rule.onNodeWithText("Collections").performClick()
         rule.waitForIdle()
-        rule.onNode(hasScrollAction()).performScrollToIndex(50)
+        rule.onNode(
+            hasScrollAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)
+        ).performScrollToIndex(50)
         rule.waitForIdle()
         rule.onNodeWithText("Album 51").assertExists()
 

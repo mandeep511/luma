@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import app.luma.core.data.LibraryStatus
 import app.luma.core.imageloading.ThumbnailPipeline
 import app.luma.core.model.CollectionId
+import app.luma.core.model.CoverImage
 import app.luma.core.model.FolderId
 import app.luma.core.model.FolderSummary
 import app.luma.core.model.MediaCollection
@@ -70,7 +71,6 @@ import java.text.NumberFormat
 internal fun FoldersListDetail(
     state: FoldersUiState,
     library: LibraryStatus,
-    covers: CoverRefs,
     pipeline: ThumbnailPipeline,
     tab: Int,
     onTab: (Int) -> Unit,
@@ -89,7 +89,7 @@ internal fun FoldersListDetail(
 ) {
     val density = LocalDensity.current
     val rowCoverPx = remember(density) { with(density) { 52.dp.roundToPx() } }
-    val ctx = ctxOf(covers, pipeline, rowCoverPx, actions)
+    val ctx = ctxOf(pipeline, rowCoverPx, actions)
     // Scroll is per folder/collection: switching the detail source and coming back keeps the row
     // you left. The map lives with this screen (process death resets list-detail scroll, as it does
     // for any plain LazyGridState).
@@ -274,7 +274,7 @@ private fun FolderRow(
     ctx: GridContext,
 ) {
     val id = s.idValue
-    val coverId = s.folder.coverMediaId?.value ?: 0L
+    val cover = s.folder.cover
     val caption = rememberCaption(s, ambiguous, rememberCaptionBudget())
     val unavailable = rememberUnavailableText(s)
     val actions = ctx.actions
@@ -282,7 +282,7 @@ private fun FolderRow(
         key = id,
         name = s.label,
         caption = unavailable ?: caption,
-        coverId = coverId,
+        cover = cover,
         pinned = s.pinned,
         firstId = firstId,
         selected = selected,
@@ -314,7 +314,7 @@ private fun CollectionRow(
         key = -id,
         name = c.name,
         caption = caption,
-        coverId = c.coverMediaId?.value ?: 0L,
+        cover = c.cover,
         pinned = c.pinned,
         firstId = firstId,
         selected = selected,
@@ -333,7 +333,7 @@ private fun ListRow(
     key: Long,
     name: String,
     caption: String,
-    coverId: Long,
+    cover: CoverImage?,
     pinned: Boolean,
     firstId: Long,
     selected: MutableLongState,
@@ -341,7 +341,7 @@ private fun ListRow(
     onClick: () -> Unit,
     onOverflow: () -> Unit,
 ) {
-    val cover = rememberCover(coverId, ctx.covers)
+    val painter = rememberCoverPainter(cover)
     val wash = LumaTheme.colors.accentContainer
     Row(
         Modifier.fillMaxWidth()
@@ -361,9 +361,9 @@ private fun ListRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         LumaImage(
-            painter = cover.painter,
+            painter = painter,
             modifier =
-                Modifier.size(52.dp).coverThumbnail(ctx.pipeline, cover, coverId, ctx.coverPx),
+                Modifier.size(52.dp).coverThumbnail(ctx.pipeline, painter, cover, ctx.coverPx),
         )
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {

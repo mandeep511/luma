@@ -31,6 +31,13 @@ data class CollectionRow(
     val pinned: Boolean,
     @ColumnInfo(name = "cover_visible") val coverVisible: Boolean,
     @ColumnInfo(name = "auto_cover") val autoCover: Long?,
+    /** Coordinates of the effective cover, resolved here so the card draws on its first frame. */
+    @ColumnInfo(name = "cover_uri") val coverUri: String?,
+    @ColumnInfo(name = "cover_revision") val coverRevision: Long,
+    @ColumnInfo(name = "cover_orientation") val coverOrientation: Int,
+    @ColumnInfo(name = "auto_uri") val autoUri: String?,
+    @ColumnInfo(name = "auto_revision") val autoRevision: Long,
+    @ColumnInfo(name = "auto_orientation") val autoOrientation: Int,
 )
 
 data class TrashRow(
@@ -50,15 +57,25 @@ data class TrashRow(
 
 private const val COLLECTION_SELECT =
     """
-    SELECT c.id, c.kind, c.name, c.item_count, c.cover_media_id, c.cover_pinned, c.created_at,
-           c.updated_at, c.query_json, c.pinned,
-           EXISTS (SELECT 1 FROM media cm0 WHERE cm0.id = c.cover_media_id
-                   AND cm0.accessible = 1 AND cm0.hidden = 0) AS cover_visible,
-           (SELECT mm.media_id FROM collection_members mm
-              JOIN media m ON m.id = mm.media_id
-             WHERE mm.collection_id = c.id AND m.accessible = 1 AND m.hidden = 0
-             ORDER BY mm.sort_key DESC, mm.media_id DESC LIMIT 1) AS auto_cover
-    FROM collections c
+    SELECT cc.id, cc.kind, cc.name, cc.item_count, cc.cover_media_id, cc.cover_pinned,
+           cc.created_at, cc.updated_at, cc.query_json, cc.pinned, cc.cover_visible, cc.auto_cover,
+           cm.uri AS cover_uri, IFNULL(cm.revision, 0) AS cover_revision,
+           IFNULL(cm.orientation_degrees, 0) AS cover_orientation,
+           am.uri AS auto_uri, IFNULL(am.revision, 0) AS auto_revision,
+           IFNULL(am.orientation_degrees, 0) AS auto_orientation
+    FROM (
+        SELECT c.id, c.kind, c.name, c.item_count, c.cover_media_id, c.cover_pinned, c.created_at,
+               c.updated_at, c.query_json, c.pinned,
+               EXISTS (SELECT 1 FROM media cm0 WHERE cm0.id = c.cover_media_id
+                       AND cm0.accessible = 1 AND cm0.hidden = 0) AS cover_visible,
+               (SELECT mm.media_id FROM collection_members mm
+                  JOIN media m ON m.id = mm.media_id
+                 WHERE mm.collection_id = c.id AND m.accessible = 1 AND m.hidden = 0
+                 ORDER BY mm.sort_key DESC, mm.media_id DESC LIMIT 1) AS auto_cover
+        FROM collections c
+    ) cc
+    LEFT JOIN media cm ON cm.id = cc.cover_media_id
+    LEFT JOIN media am ON am.id = cc.auto_cover
     """
 
 @Dao
@@ -67,12 +84,13 @@ interface LibraryDao {
 
     /** Pinned first (by name), then most recently updated. */
     @Query(
-        "$COLLECTION_SELECT ORDER BY c.pinned DESC, " +
-            "CASE WHEN c.pinned = 1 THEN c.name END COLLATE NOCASE ASC, c.updated_at DESC, c.id DESC"
+        "$COLLECTION_SELECT ORDER BY cc.pinned DESC, " +
+            "CASE WHEN cc.pinned = 1 THEN cc.name END COLLATE NOCASE ASC, cc.updated_at DESC, " +
+            "cc.id DESC"
     )
     fun observeCollections(): Flow<List<CollectionRow>>
 
-    @Query("$COLLECTION_SELECT WHERE c.id = :id")
+    @Query("$COLLECTION_SELECT WHERE cc.id = :id")
     fun observeCollection(id: Long): Flow<CollectionRow?>
 
     @Query("SELECT * FROM collections WHERE id = :id")

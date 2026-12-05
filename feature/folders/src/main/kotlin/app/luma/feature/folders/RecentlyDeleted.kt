@@ -51,6 +51,7 @@ import app.luma.designsystem.component.LumaDialog
 import app.luma.designsystem.component.LumaLinkButton
 import app.luma.designsystem.component.LumaMediaBadges
 import app.luma.designsystem.component.LumaMediaTile
+import app.luma.designsystem.component.LumaSkeletonGrid
 import app.luma.designsystem.component.LumaSnackbarHost
 import app.luma.designsystem.component.LumaSnackbarHostState
 import app.luma.designsystem.component.LumaStateKind
@@ -267,7 +268,14 @@ public fun RecentlyDeletedScreen(
             }
             Box(Modifier.weight(1f).fillMaxWidth().onSizeChanged { widthPx = it.width }) {
                 when {
-                    !state.loaded -> Unit
+                    !state.loaded ->
+                        // The trash page is one read away: paint its grid shape instead of an
+                        // empty body that the first data frame immediately replaces.
+                        LumaSkeletonGrid(
+                            modifier = Modifier.fillMaxSize().padding(top = 8.dp),
+                            columns = geometry.columns,
+                            rows = 3,
+                        )
                     state.count == 0 ->
                         LumaStatePanel(
                             kind = LumaStateKind.Empty,

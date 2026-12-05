@@ -5,7 +5,6 @@ import androidx.lifecycle.viewModelScope
 import app.luma.core.common.Outcome
 import app.luma.core.data.LibraryStatus
 import app.luma.core.data.LibrarySync
-import app.luma.core.data.MediaRepository
 import app.luma.core.data.api.CollectionsRepository
 import app.luma.core.data.api.FoldersRepository
 import app.luma.core.data.api.TrashRepository
@@ -26,11 +25,11 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
@@ -48,12 +47,9 @@ public class FoldersViewModel(
     private val folders: FoldersRepository,
     private val collections: CollectionsRepository,
     trash: TrashRepository,
-    media: MediaRepository,
     private val sync: LibrarySync,
     public val thumbnails: ThumbnailPipeline,
 ) : ViewModel(), FolderMessageSource {
-    public val covers: CoverRefs = CoverRefs(media)
-
     private val catalogRetry = MutableStateFlow(0L)
 
     private val catalog =
@@ -61,23 +57,31 @@ public class FoldersViewModel(
             observeCatalog(catalogRetry) { folders.observeFolders() },
             observeCatalog(catalogRetry) { collections.observeCollections() },
         ) { all, cols ->
-            buildFoldersState(all.rows, cols.rows, trashCount = 0).copy(
-                loaded = all.loaded,
-                collectionsLoaded = cols.loaded,
-                foldersFailed = all.failed,
-                collectionsFailed = cols.failed,
-            )
+            buildFoldersState(all.rows, cols.rows, trashCount = 0)
+                .copy(
+                    loaded = all.loaded,
+                    collectionsLoaded = cols.loaded,
+                    foldersFailed = all.failed,
+                    collectionsFailed = cols.failed,
+                )
         }
 
     /**
      * The folder list must not wait for the optional trash badge. [catalog] renders as soon as the
-     * folders answer; collections and the count arrive independently. A
-     * count failure keeps the list usable instead of taking the whole screen down with it.
+     * folders answer; collections and the count arrive independently. A count failure keeps the
+     * list usable instead of taking the whole screen down with it.
      */
+    // The badge is part of the painted header, so a resubscription must replay the last real count
+    // instead of zero: a visible "(N)" that disappears and returns is a repaint of the whole bar.
+    private var lastTrashCount = 0
     public val state: StateFlow<FoldersUiState> =
         combine(
                 catalog,
-                trash.observeCount().onStart { emit(0) }.catch { emit(0) },
+                trash
+                    .observeCount()
+                    .onEach { lastTrashCount = it }
+                    .onStart { emit(lastTrashCount) }
+                    .catch { emit(lastTrashCount) },
             ) { base, trashed ->
                 base.copy(trashCount = trashed)
             }
@@ -177,9 +181,11 @@ private data class CatalogRead<T>(
 private fun <T> observeCatalog(
     retry: Flow<Long>,
     source: () -> Flow<List<T>>,
-): Flow<CatalogRead<T>> = flow {
+): Flow<CatalogRead<T>> {
+    // This belongs to the ViewModel's observation, not a cold collector. WhileSubscribed may
+    // stop the upstream after a child task; restarting it must not clear already rendered rows.
     var last = CatalogRead<T>()
-    emitAll(retry.flatMapLatest {
+    return retry.flatMapLatest {
         flow {
             emit(last.copy(failed = false))
             source()
@@ -190,5 +196,5 @@ private fun <T> observeCatalog(
                     emit(it)
                 }
         }
-    })
+    }
 }

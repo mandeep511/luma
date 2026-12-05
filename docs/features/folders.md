@@ -16,6 +16,14 @@ Public ViewModels: `FoldersViewModel`, `FolderDetailViewModel`, `RecentlyDeleted
 
 ## Local scope and root continuity
 
+**26 November 2026 visual polish:** Folders/Collections uses shared `LumaUnderlineTabs`: left-aligned
+text, a short 2dp selected rule, no enclosing track, and minimum 48dp targets. Large text and
+translated labels can scroll horizontally; direct entry and restoration reveal the selected tab.
+The first grid row has 16dp top clearance and subsequent rows 24dp spacing. Cover labels use the
+existing 16sp item-name and 12sp caption roles, retaining full overflow targets. Root header actions
+and saved grid/tab state keep their existing owners. All, Folders and Explore share the unified
+60dp `LumaRootDock` capsule, including its distinct Search action and readiness ring.
+
 `FoldersScope` (`Folders` = physical folders, `Collections` = virtual collections) is the route's
 explicit serializable intent. `FoldersScreen` seeds its tab from it once
 (`rememberSaveable { mutableIntStateOf(initialScope.tabIndex) }`), then the saved tab owns the
@@ -51,7 +59,7 @@ TrashCoordinator: WriteAttempt.NeedsConsent -> PendingConsent -> ConsentEffect -
   readiness/failure state. `FoldersViewModelTest` gates each source independently and exercises
   both failure/retry paths; physical frame-time qualification remains separate.
 - `GridItems`: loaded media, append-only; keys are media ids. `reload()` re-reads the loaded extent and swaps once.
-- `CoverRefs`: lazy cover id -> uri cache; cards resolve their own cover.
+- `CoverImage` on each folder/collection row: the cover's `uri`, `revision` and orientation arrive with the listing query, so a card binds its thumbnail in the first frame (D38). There is no separate cover-resolution pass.
 - `SelectionState` + `SelectionSnapshot`: by id, "select all" stored as exclusions so unloaded items count.
 - `FolderMessage` + `CollectMessages`: every outcome is a snackbar; Undo routes to `undo(message)`.
 - Chrome/insets: `FoldersScreen` composes `LumaRootScaffold`, which owns the dock (hidden at Expanded/rail), the dock clearance, the snackbar position and the safe horizontal/navigation insets. The header is a Column sibling above the grid; the grid pads with `LumaRootInsets.contentPadding` plus its own `coverGrid.outerInset`. List-detail consumes only the navigation inset plus 24dp. No screen code reads `WindowInsets.navigationBars` or `dock.contentClearance`.
@@ -77,7 +85,8 @@ TrashCoordinator: WriteAttempt.NeedsConsent -> PendingConsent -> ConsentEffect -
 - Opening Folders reads cached rows only; never walks storage. All repository calls are main-safe; partitioning runs on `Dispatchers.Default`.
 - Lazy grids have stable keys and `contentType`; item lambdas (`FolderGridActions`, `CellActions`) are one instance per screen; key/type lambdas are top-level vals.
 - Pinning/excluding one folder must not recompose other cards (`FolderProbe` test). Selection toggles recompose only the toggled cell and the count text.
-- Pixels arrive via `ThumbnailPainter` (read in draw). Cover `ref` flips once per card.
+- Pixels arrive via `ThumbnailPainter` (read in draw). A cover that exists but has not decoded yet draws the shared `lumaSkeleton` sweep, so a cold visit reads as loading rather than as an empty card.
+- The grid settles in with the shared `lumaPageArrival(tab)` over the whole page (the compact bar, Folders/Collections tabs and grid; opacity only - the final 8% over 160 ms, draw-phase, no translation). All deliberately has no entrance (it is the anchor); Folders and Explore are the spaces you enter.
 - Move progress is read only inside `MoveProgressLine` lambdas (<= ~4 Hz from the repo). Never read `progressDone` in a screen-level composable.
 - No I/O, hashing or JSON on main. The shared `DeviceStorageSource` measures free space on IO. No allocations in cell composition (no per-cell strings except `remember`ed captions).
 
@@ -97,7 +106,6 @@ TrashCoordinator: WriteAttempt.NeedsConsent -> PendingConsent -> ConsentEffect -
 
 ## Gotchas and TODOs
 
-- Cover cache is keyed by media id only; a changed cover revision is stale until the process restarts.
 - `hiddenByNoMedia` has no Gallery-side override API; "Show in Gallery" only clears exclusions.
 - Excluded destinations are hidden from the move picker; new folders are created under `Pictures`.
 - Cancelling a running move (Stop) leaves moved items moved; reload shows truth.
@@ -299,7 +307,50 @@ The bar above the grid morphs in place: the same `LumaTopAppBar`, the same subti
 the title and a close glyph leading. Entering selection therefore does not change the bar height or
 move a cell under the finger (`ChildScreensTest.enteringSelectionDoesNotMoveTheGrid`).
 
-Every selected photo carries the shared `LumaTileExpandButton`. It opens the viewer while the
-selection stays in the screen's saved state; the disc is 48dp in comfortable grids and 36dp in
-dense ones.
+Every photo carries the shared `LumaTileExpandButton` while the folder is selecting — chosen tiles
+at full strength, the rest subdued. It opens the viewer while the selection stays in the screen's
+saved state; the disc is 48dp in comfortable grids and 36dp in dense ones.
+
+## Returning pages, a calm tab, and quiet catalogs (25 November 2026)
+
+- **Pages stay warm.** A folder/collection detail, Recently deleted and Sources are in the
+  bounded 60s page cache (`rememberPageCache`), so Back and a re-open restore their ViewModel,
+  rows, paging window and saveable scroll instead of painting a skeleton from nothing. A warm page
+  is never composed offscreen.
+- **Warm is not awake.** `FolderDetailViewModel` now gates its header/catalog observer on
+  `onScreenVisible`/`onScreenHidden`. A cached page stops observing counts and never reloads its
+  grid behind the page the user is on. A header change is coalesced by 500ms
+  (`RELOAD_COALESCE_MS`) so a discovery burst causes one re-read, not one per commit.
+- **Folders ⇄ Collections is a focus arrival.** The list starts at 86% opacity, 6dp low, and
+  settles on the lens `focus` spring; only draw-phase reads, and the segment thumb is still the
+  travel. The old list is not kept composed: two grids in a crossfade cost more than the dissolve
+  is worth.
+- **The trash badge never flashes zero.** `FoldersViewModel` replays the last real count on
+  resubscription instead of `onStart { emit(0) }`.
+- **Recently deleted and People paint their shape while loading.** The skeleton is the real grid
+  geometry, so the first data frame does not change the layout.
+- **Sources distinguishes "loading" from "no recent activity".** `SourcesViewModel.activityLoaded`
+  flips on the first answer; before that the activity block shows a quiet skeleton row instead of
+  claiming there was no work. A resubscribe retains the last answer, so the copy does not flash.
+- **The viewer now flies from the folder tile (later 25 November).** `FolderDetailScreen` registers
+  a `LazyPhotoGridTarget` in the `LocalPhotoGridTarget` holder that `:app` creates for its
+  navigation entry: root rect by media id, one hole, `ensureVisible` through the loaded list. A
+  viewer opened over a folder or collection therefore opens and closes on the exact tile, not a
+  fade; the same target is what `viewer.md` calls the grid under the viewer.
+
+## Bounded detail refresh (26 November 2026)
+
+Header invalidations enter one fixed 500ms admission window. Later invalidations never restart
+that window or cancel an admitted read: one sequential reread finishes, with at most one trailing
+refresh. Initial and append loads share a mutex with rereads, so a header update cannot starve the
+first page or make a concurrent append duplicate rows. Changing the folder/collection resets the
+old header comparison before starting its first page. Explicit mutation refreshes still supersede
+stale reads immediately, preserving optimistic removal and undo behavior.
+
+Hiding the page cancels queued/running speculative refresh, retains the displayed rows and records
+the pending reconciliation. Returning restarts that refresh without a skeleton. A deliberate
+initial/append load may finish after hiding; speculative catalog work does not continue. The
+`FolderRefreshTest` regressions cover delayed source switches, sustained invalidations, both hide
+boundaries and paging concurrent with a refresh. These are behavioral bounds, not measured device
+frame-time claims.
 

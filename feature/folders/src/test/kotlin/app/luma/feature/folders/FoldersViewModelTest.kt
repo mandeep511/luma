@@ -1,21 +1,25 @@
 package app.luma.feature.folders
 
-import app.luma.core.model.MediaAccessLevel
 import app.luma.core.data.api.CollectionsRepository
 import app.luma.core.data.api.FoldersRepository
-import app.luma.core.model.MediaCollection
 import app.luma.core.model.FolderSummary
+import app.luma.core.model.MediaAccessLevel
+import app.luma.core.model.MediaCollection
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -55,7 +59,6 @@ class FoldersViewModelTest {
             folders = folderSource,
             collections = collectionSource,
             trash = trash,
-            media = FakeMedia(),
             sync = sync,
             thumbnails = FakePipeline(),
         )
@@ -88,12 +91,13 @@ class FoldersViewModelTest {
     fun physicalFoldersRenderWhileCollectionsAreStillLoading() = runBlocking {
         val gate = CompletableDeferred<Unit>()
         collections.all.value = listOf(mediaCollection(7, "Trip"))
-        val delayed = object : CollectionsRepository by collections {
-            override fun observeCollections(): Flow<List<MediaCollection>> = flow {
-                gate.await()
-                emitAll(collections.all)
+        val delayed =
+            object : CollectionsRepository by collections {
+                override fun observeCollections(): Flow<List<MediaCollection>> = flow {
+                    gate.await()
+                    emitAll(collections.all)
+                }
             }
-        }
         val vm = vm(collectionSource = delayed)
         val ready = vm.state.first { it.loaded }
         assertEquals(listOf(1L, 2L, 3L), ready.folders.map { it.idValue })
@@ -108,12 +112,13 @@ class FoldersViewModelTest {
     fun collectionsRenderWhilePhysicalFoldersAreStillLoading() = runBlocking {
         val gate = CompletableDeferred<Unit>()
         collections.all.value = listOf(mediaCollection(7, "Trip"))
-        val delayed = object : FoldersRepository by folders {
-            override fun observeFolders(): Flow<List<FolderSummary>> = flow {
-                gate.await()
-                emitAll(folders.all)
+        val delayed =
+            object : FoldersRepository by folders {
+                override fun observeFolders(): Flow<List<FolderSummary>> = flow {
+                    gate.await()
+                    emitAll(folders.all)
+                }
             }
-        }
         val vm = vm(folderSource = delayed)
         val ready = vm.state.first { it.collectionsLoaded }
         assertEquals(listOf(7L), ready.collections.map { it.id.value })
@@ -127,13 +132,14 @@ class FoldersViewModelTest {
         val retryGate = CompletableDeferred<Unit>()
         var attempts = 0
         collections.all.value = listOf(mediaCollection(7, "Trip"))
-        val failing = object : CollectionsRepository by collections {
-            override fun observeCollections(): Flow<List<MediaCollection>> = flow {
-                if (attempts++ == 0) throw IOException("catalog temporarily busy")
-                retryGate.await()
-                emitAll(collections.all)
+        val failing =
+            object : CollectionsRepository by collections {
+                override fun observeCollections(): Flow<List<MediaCollection>> = flow {
+                    if (attempts++ == 0) throw IOException("catalog temporarily busy")
+                    retryGate.await()
+                    emitAll(collections.all)
+                }
             }
-        }
         val vm = vm(collectionSource = failing)
         val failed = vm.state.first { it.collectionsFailed && it.loaded }
         assertTrue(!failed.collectionsLoaded)
@@ -149,18 +155,63 @@ class FoldersViewModelTest {
     @Test
     fun folderReadFailureIsTerminalAndCanBeRetried() = runBlocking {
         var attempts = 0
-        val failing = object : FoldersRepository by folders {
-            override fun observeFolders(): Flow<List<FolderSummary>> = flow {
-                if (attempts++ == 0) throw IOException("catalog temporarily busy")
-                emitAll(folders.all)
+        val failing =
+            object : FoldersRepository by folders {
+                override fun observeFolders(): Flow<List<FolderSummary>> = flow {
+                    if (attempts++ == 0) throw IOException("catalog temporarily busy")
+                    emitAll(folders.all)
+                }
             }
-        }
         val vm = vm(folderSource = failing)
         assertTrue(!vm.state.first { it.foldersFailed }.loaded)
         vm.retryCatalog()
         val restored = vm.state.first { it.loaded }
         assertTrue(!restored.foldersFailed)
         assertEquals(3, restored.visibleCount)
+    }
+
+    @Test
+    fun returningAfterObservationStopsKeepsLoadedRowsWhileTheFreshQueryWaits() = runTest {
+        val stopped = CompletableDeferred<Unit>()
+        val restarted = CompletableDeferred<Unit>()
+        val freshQuery = CompletableDeferred<Unit>()
+        var subscriptions = 0
+        val slowRestart =
+            object : FoldersRepository by folders {
+                override fun observeFolders(): Flow<List<FolderSummary>> = flow {
+                    val subscription = ++subscriptions
+                    try {
+                        if (subscription > 1) {
+                            restarted.complete(Unit)
+                            freshQuery.await()
+                        }
+                        emitAll(folders.all)
+                    } finally {
+                        if (subscription == 1) stopped.complete(Unit)
+                    }
+                }
+            }
+        collections.all.value = listOf(mediaCollection(7, "Trip"))
+        val trash = FakeTrash(org.robolectric.RuntimeEnvironment.getApplication())
+        val vm = vm(trash, folderSource = slowRestart)
+        val first = vm.state.first { it.loaded && it.collectionsLoaded }
+        assertEquals(3, first.visibleCount)
+
+        runCurrent()
+        advanceTimeBy(5_001)
+        runCurrent()
+        stopped.await()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect() }
+        restarted.await()
+        // A new optional update forces a publication from the restarted combine while the
+        // physical-folder query is still blocked. Merely checking replay would miss the bug.
+        trash.items.value = listOf(trashItem(8, 4, System.currentTimeMillis()))
+        val whileRefreshing = vm.state.first { it.trashCount == 1 }
+        assertTrue(whileRefreshing.loaded)
+        assertEquals(listOf(1L, 2L, 3L), whileRefreshing.folders.map { it.idValue })
+        assertTrue(whileRefreshing.collectionsLoaded)
+        assertEquals(7L, whileRefreshing.collections.single().id.value)
+        freshQuery.complete(Unit)
     }
 
     @Test

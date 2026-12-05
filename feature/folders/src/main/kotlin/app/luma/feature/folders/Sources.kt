@@ -8,7 +8,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
@@ -29,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -62,6 +65,7 @@ import app.luma.designsystem.component.LumaLinearProgress
 import app.luma.designsystem.component.LumaListRow
 import app.luma.designsystem.component.LumaSnackbarHost
 import app.luma.designsystem.component.LumaSnackbarHostState
+import app.luma.designsystem.component.LumaSkeletonLine
 import app.luma.designsystem.component.LumaSnackbarTone
 import app.luma.designsystem.component.LumaStatusRow
 import app.luma.designsystem.component.LumaStatusTone
@@ -81,6 +85,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -158,10 +163,16 @@ public class SourcesViewModel(
             .observeCoverage()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    private val activitySeen = kotlinx.coroutines.flow.MutableStateFlow(false)
+
     public val activity: StateFlow<List<FileActivity>> =
         activitySource
             .observeRecent(ACTIVITY_LIMIT)
+            .onEach { activitySeen.value = true }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** False before the first answer: "no recent activity" is a fact, not a loading state. */
+    public val activityLoaded: StateFlow<Boolean> = activitySeen
 
     /** The one device-storage fact Settings → Library reads too; never a second measurement. */
     public val storage: StateFlow<DeviceStorage?> = storageSource.storage
@@ -223,14 +234,18 @@ public fun SourcesScreen(
         onPauseOrDispose {}
     }
     val sources by vm.sources.collectAsStateWithLifecycle()
+    val activityLoaded by vm.activityLoaded.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    // Configuration-aware: a locale change while this screen is open must change the snackbar copy,
+    // and the effect restarts with the new resources (lint LocalContextGetResourceValueCall).
+    val resources = LocalResources.current
     val snackbar = remember { LumaSnackbarHostState() }
-    LaunchedEffect(vm, snackbar) {
+    LaunchedEffect(vm, snackbar, resources) {
         vm.indexingControlEvents.collect { event ->
             val failed = event == SourcesViewModel.IndexingControlEvent.Failed
             snackbar.show(
                 message =
-                    context.getString(
+                    resources.getString(
                         if (failed) R.string.folders_indexing_control_failed
                         else R.string.folders_indexing_resumed
                     ),
@@ -278,7 +293,7 @@ public fun SourcesScreen(
                         SectionLabel(stringResource(R.string.folders_recent_activity))
                     }
                     item(key = "activity", contentType = 5) {
-                        ActivityList(vm.activity, vm::finishActivity)
+                        ActivityList(vm.activity, activityLoaded, vm::finishActivity)
                     }
                     item(key = "trash-title", contentType = 4) {
                         SectionLabel(stringResource(R.string.folders_recently_deleted))
@@ -488,8 +503,22 @@ internal fun indexingHeadline(s: IndexingStatus): Int =
     }
 
 @Composable
-private fun ActivityList(source: StateFlow<List<FileActivity>>, onFinish: (Long) -> Unit) {
+private fun ActivityList(
+    source: StateFlow<List<FileActivity>>,
+    loaded: Boolean,
+    onFinish: (Long) -> Unit,
+) {
     val list by source.collectAsStateWithLifecycle()
+    if (!loaded) {
+        // The first file-activity answer is one read away; a skeleton row is honest, while the
+        // empty copy would be a claim the app cannot make yet.
+        Column(Modifier.padding(horizontal = 24.dp, vertical = 12.dp)) {
+            LumaSkeletonLine(width = 180.dp)
+            Spacer(Modifier.height(10.dp))
+            LumaSkeletonLine(width = 120.dp, height = 8.dp)
+        }
+        return
+    }
     if (list.isEmpty()) {
         LumaText(
             stringResource(R.string.folders_activity_empty),

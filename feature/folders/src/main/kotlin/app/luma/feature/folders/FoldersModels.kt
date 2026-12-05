@@ -123,8 +123,8 @@ internal fun compactSourceLabel(label: String, maxChars: Int = 9): String {
  * "Camera"s are told apart by storage and place, never by name alone.
  *
  * Over budget, whole tokens are dropped before a word is cut. The .nomedia note goes first, then
- * the count unit ("30,000 items" -> "30,000"). When the parent path is present (two folders share
- * a name), storage + place are the identity, so the count gives way before either of them; an
+ * the count unit ("30,000 items" -> "30,000"). When the parent path is present (two folders share a
+ * name), storage + place are the identity, so the count gives way before either of them; an
  * ordinary folder keeps its count and drops the source instead. The last resort cuts on a word
  * boundary and ends in an ellipsis, so the visible tail is always meaningful.
  */

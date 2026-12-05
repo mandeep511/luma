@@ -20,6 +20,10 @@ data class FolderSummaryRow(
     @ColumnInfo(name = "cover_media_id") val coverMediaId: Long?,
     @ColumnInfo(name = "latest_sort_time") val latestSortTimeMillis: Long?,
     @ColumnInfo(name = "has_nomedia") val hasNoMedia: Boolean,
+    /** Cover coordinates from the same query the list runs, so a returning page can draw at once. */
+    @ColumnInfo(name = "cover_uri") val coverUri: String?,
+    @ColumnInfo(name = "cover_revision") val coverRevision: Long,
+    @ColumnInfo(name = "cover_orientation") val coverOrientation: Int,
     val pinned: Boolean,
     @ColumnInfo(name = "pin_order") val pinOrder: Int,
     val excluded: Boolean,
@@ -46,8 +50,10 @@ interface FolderDao {
 
     /**
      * Folders that have visible items, plus folders of unavailable sources (listed as unavailable,
-     * never as deleted). Reads `folders`, `folder_prefs` and `sources` only (a few hundred rows);
-     * media writes do not invalidate it unless a trigger changed a folder row.
+     * never as deleted). Reads `folders`, `folder_prefs`, `sources` and the cover's `media` row (a
+     * few hundred rows); media writes do not invalidate it unless a trigger changed a folder row or
+     * the folder's cover changed. The cover join is what lets a card paint on its first frame
+     * instead of resolving its cover in a second catalog trip.
      */
     @Query(
         """
@@ -57,10 +63,13 @@ interface FolderDao {
                IFNULL(p.excluded, 0) AS excluded, p.custom_label,
                IFNULL(p.ai_indexed, 1) AS ai_indexed,
                s.kind AS source_kind, s.display_name AS source_label, s.access AS source_access,
-               s.last_sync_millis AS source_last_sync
+               s.last_sync_millis AS source_last_sync,
+               cm.uri AS cover_uri, IFNULL(cm.revision, 0) AS cover_revision,
+               IFNULL(cm.orientation_degrees, 0) AS cover_orientation
         FROM folders f
         JOIN sources s ON s.id = f.source_id
         LEFT JOIN folder_prefs p ON p.folder_id = f.id
+        LEFT JOIN media cm ON cm.id = f.cover_media_id
         WHERE f.item_count > 0 OR s.access >= 2 OR IFNULL(p.excluded, 0) = 1
         ORDER BY pinned DESC, pin_order ASC, f.latest_sort_time DESC, f.id DESC
         """
@@ -75,10 +84,13 @@ interface FolderDao {
                IFNULL(p.excluded, 0) AS excluded, p.custom_label,
                IFNULL(p.ai_indexed, 1) AS ai_indexed,
                s.kind AS source_kind, s.display_name AS source_label, s.access AS source_access,
-               s.last_sync_millis AS source_last_sync
+               s.last_sync_millis AS source_last_sync,
+               cm.uri AS cover_uri, IFNULL(cm.revision, 0) AS cover_revision,
+               IFNULL(cm.orientation_degrees, 0) AS cover_orientation
         FROM folders f
         JOIN sources s ON s.id = f.source_id
         LEFT JOIN folder_prefs p ON p.folder_id = f.id
+        LEFT JOIN media cm ON cm.id = f.cover_media_id
         WHERE f.id = :id
         """
     )

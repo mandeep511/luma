@@ -153,8 +153,10 @@ class FolderDetailViewModelTest {
     fun trashingTheOnlyPageReachesTheEndInsteadOfLeavingASkeleton() = runTest {
         folders.setMedia(2, 120)
         vm.load(GridSource.OfFolder(FolderId(2)))
+        advanceUntilIdle()
         val page = (1L..120L).map { 20_000L + it }
-        assertFalse(vm.items.endReached)
+        // The only page is fully loaded (and therefore at the end) before it is trashed.
+        assertTrue(vm.items.items.isNotEmpty())
         folders.removed += page
         vm.trash(
             SelectionSnapshot(allSelected = false, ids = page.toLongArray(), count = page.size)

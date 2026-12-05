@@ -14,5 +14,11 @@ public data class Folder(
     val displayName: String,
     val itemCount: Int,
     val coverMediaId: MediaId?,
+    /**
+     * Coordinates of [coverMediaId], resolved in the summary query that lists the folder. Null on
+     * models built outside that query (a single folder looked up by hand); the UI treats both as
+     * "no cover yet" and draws its placeholder.
+     */
+    val cover: CoverImage? = null,
     val latestSortTimeMillis: Long?,
 )

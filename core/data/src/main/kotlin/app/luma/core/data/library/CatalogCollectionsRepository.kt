@@ -20,6 +20,7 @@ import app.luma.core.database.model.CollectionEntity
 import app.luma.core.database.model.CollectionMemberEntity
 import app.luma.core.model.CollectionId
 import app.luma.core.model.CollectionKind
+import app.luma.core.model.CoverImage
 import app.luma.core.model.MediaCollection
 import app.luma.core.model.MediaId
 import app.luma.core.model.MediaSort
@@ -319,16 +320,26 @@ class CatalogCollectionsRepository(
         val liveKind = kind == CollectionKind.Live.ordinal
         val cover =
             when {
-                coverPinned && coverVisible -> coverMediaId
-                liveKind -> coverMediaId?.takeIf { coverVisible }
-                else -> autoCover
+                coverPinned && coverVisible ->
+                    coverMediaId?.let { id ->
+                        coverUri?.let { uri -> CoverImage(MediaId(id), uri, coverRevision, coverOrientation) }
+                    }
+                liveKind ->
+                    coverMediaId?.takeIf { coverVisible }?.let { id ->
+                        coverUri?.let { uri -> CoverImage(MediaId(id), uri, coverRevision, coverOrientation) }
+                    }
+                else ->
+                    autoCover?.let { id ->
+                        autoUri?.let { uri -> CoverImage(MediaId(id), uri, autoRevision, autoOrientation) }
+                    }
             }
         return MediaCollection(
             id = CollectionId(id),
             kind = if (liveKind) CollectionKind.Live else CollectionKind.Manual,
             name = name,
             itemCount = itemCount,
-            coverMediaId = cover?.let(::MediaId),
+            coverMediaId = cover?.mediaId,
+            cover = cover,
             coverPinned = coverPinned,
             createdAtMillis = createdAtMillis,
             updatedAtMillis = updatedAtMillis,

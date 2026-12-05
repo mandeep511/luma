@@ -4,6 +4,21 @@ package app.luma.core.model
  * A physical folder as Folders shows it: the catalog [Folder] plus the user's presentation
  * preferences and the source's availability. Preferences never move or rename files.
  */
+/**
+ * Everything the thumbnail pipeline needs to draw a cover, carried on the row that lists it.
+ *
+ * Folders and collections used to list only a cover id and resolve the rest lazily, one catalog
+ * round trip per card. A returning page therefore composed with no cover and painted empty cards
+ * for the frames until that trip landed. Resolving in the same query keeps the row authoritative
+ * (no stale cache) and lets the first frame ask the pipeline for pixels synchronously.
+ */
+public data class CoverImage(
+    val mediaId: MediaId,
+    val uri: String,
+    val revision: Long,
+    val rotationDegrees: Int,
+)
+
 public data class FolderSummary(
     val folder: Folder,
     val sourceKind: SourceKind,
@@ -52,6 +67,8 @@ public data class MediaCollection(
     val name: String,
     val itemCount: Int,
     val coverMediaId: MediaId?,
+    /** Coordinates of [coverMediaId], resolved in the listing query; null when there is no cover. */
+    val cover: CoverImage? = null,
     /** True when the user chose the cover (otherwise it follows the newest member). */
     val coverPinned: Boolean,
     val createdAtMillis: Long,

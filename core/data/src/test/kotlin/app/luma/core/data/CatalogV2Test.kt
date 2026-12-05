@@ -97,6 +97,18 @@ class CatalogV2Test {
     }
 
     @Test
+    fun folderSummaryCarriesTheCoverCoordinatesACardDrawsInItsFirstFrame() = runBlocking {
+        val source = catalog.seed(500)
+        val newest = source.itemAt(0)
+        val summary = folders.observeFolders().first().single()
+        val cover = requireNotNull(summary.folder.cover) { "the summary lost its cover coordinates" }
+        assertEquals(summary.folder.coverMediaId, cover.mediaId)
+        assertEquals(newest.uri, cover.uri)
+        assertEquals(newest.revision, cover.revision)
+        assertEquals(newest.orientationDegrees, cover.rotationDegrees)
+    }
+
+    @Test
     fun excludingAFolderHidesItsItemsButKeepsTheFolder() = runBlocking {
         catalog.seed(200)
         val id = FolderId(folderId())
@@ -165,6 +177,22 @@ class CatalogV2Test {
         assertEquals(setOf(MediaId(2)), favorites.observeFavoriteIds().first())
         assertEquals(0, count("SELECT COUNT(*) FROM trash"))
         assertEquals(0, count("SELECT COUNT(*) FROM media_fts WHERE rowid = 1"))
+    }
+
+    @Test
+    fun aThreeThousandPhotoCollectionWritesEveryMember() = runBlocking {
+        // Select-all hands the whole visible library to `createManual`. SQLite caps bound variables
+        // at 999, so this proves the chunked insert really writes 3,000 members in one transaction
+        // instead of truncating or throwing — which is what the Create sheet asks of it.
+        catalog.seed(3_000)
+        val id =
+            (collections.createManual("Everything", (1L..3_000L).map(::MediaId)) as Outcome.Success)
+                .value
+        assertEquals(3_000, collections.observeCollection(id).first()!!.itemCount)
+        assertEquals(
+            3_000,
+            count("SELECT COUNT(*) FROM collection_members WHERE collection_id = ${id.value}"),
+        )
     }
 
     @Test

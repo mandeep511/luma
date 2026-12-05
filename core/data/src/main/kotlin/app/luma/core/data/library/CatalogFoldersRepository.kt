@@ -19,6 +19,7 @@ import app.luma.core.database.model.MediaEntity
 import app.luma.core.media.MediaPaths
 import app.luma.core.media.mediastore.MediaStoreWriter
 import app.luma.core.model.Capabilities
+import app.luma.core.model.CoverImage
 import app.luma.core.model.Folder
 import app.luma.core.model.FolderId
 import app.luma.core.model.FolderSummary
@@ -271,6 +272,12 @@ class CatalogFoldersRepository(
     private fun FolderSummaryRow.toModel(): FolderSummary {
         val kind = SourceKind.entries.getOrElse(sourceKind) { SourceKind.MediaStore }
         val available = sourceAccess < SourceAccess.Revoked.ordinal
+        val cover =
+            coverMediaId?.let { id ->
+                coverUri?.let { uri ->
+                    CoverImage(MediaId(id), uri, coverRevision, coverOrientation)
+                }
+            }
         return FolderSummary(
             folder =
                 Folder(
@@ -280,6 +287,7 @@ class CatalogFoldersRepository(
                     displayName = displayName,
                     itemCount = itemCount,
                     coverMediaId = coverMediaId?.let(::MediaId),
+                    cover = cover,
                     latestSortTimeMillis = latestSortTimeMillis?.takeIf { it != Long.MIN_VALUE },
                 ),
             sourceKind = kind,

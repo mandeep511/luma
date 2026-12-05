@@ -5,6 +5,7 @@ import android.net.Uri
 import android.provider.Settings
 import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,7 +18,9 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import app.luma.designsystem.foundation.stationaryPageHeader
 import androidx.compose.runtime.Composable
+
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -32,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -58,10 +62,10 @@ import app.luma.designsystem.component.LumaDialog
 import app.luma.designsystem.component.LumaFolderCard
 import app.luma.designsystem.component.LumaIconButton
 import app.luma.designsystem.component.LumaLinkButton
-import app.luma.designsystem.component.LumaRootHeader
+import app.luma.designsystem.component.LumaRootBar
 import app.luma.designsystem.component.LumaRootInsets
 import app.luma.designsystem.component.LumaRootScaffold
-import app.luma.designsystem.component.LumaSegmentedControl
+import app.luma.designsystem.component.LumaUnderlineTabs
 import app.luma.designsystem.component.LumaSettingsAction
 import app.luma.designsystem.component.LumaSkeletonGrid
 import app.luma.designsystem.component.LumaSnackbarHostState
@@ -207,6 +211,8 @@ public fun FoldersScreen(
         // A sheet/dialog owns the surface; list-detail has two panes, so the gesture stays off
         // there.
         swipe = paging?.swipe(!expanded && !overlaysOpen, activeGrid.isScrollInProgress),
+        // A genuine scope change animates the body, while title and tabs stay at rest.
+        arrivalKey = tab,
         overlays = {
             FoldersOverlays(
                 state = state,
@@ -221,7 +227,6 @@ public fun FoldersScreen(
             FoldersListDetail(
                 state = state,
                 library = library,
-                covers = vm.covers,
                 pipeline = vm.thumbnails,
                 tab = tab,
                 onTab = onTab,
@@ -242,7 +247,6 @@ public fun FoldersScreen(
             FoldersGrid(
                 state = state,
                 library = library,
-                covers = vm.covers,
                 pipeline = vm.thumbnails,
                 tab = tab,
                 onTab = onTab,
@@ -331,7 +335,6 @@ private val FullSpan:
 private fun FoldersGrid(
     state: FoldersUiState,
     library: LibraryStatus,
-    covers: CoverRefs,
     pipeline: ThumbnailPipeline,
     tab: Int,
     onTab: (Int) -> Unit,
@@ -358,12 +361,13 @@ private fun FoldersGrid(
                         .roundToInt()
             }
         }
-    val grid = ctxOf(covers, pipeline, coverPx, actions)
+    val grid = ctxOf(pipeline, coverPx, actions)
     val padding =
         remember(spec, insets, bottomInset) {
             PaddingValues(
                 start = spec.outerInset + insets.start,
                 end = spec.outerInset + insets.end,
+                top = 16.dp,
                 bottom = bottomInset,
             )
         }
@@ -385,26 +389,30 @@ private fun FoldersGrid(
             onOpenAppSettings = onOpenAppSettings,
         )
         ScopeSwitch(tab, onTab, Modifier.padding(horizontal = spec.outerInset))
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(spec.columns),
-            state = lazy,
-            modifier =
-                Modifier.weight(1f)
-                    .fillMaxWidth()
-                    .lumaScrollIndicator(
-                        state = lazy,
-                        insetEnd = padding.calculateBottomPadding().coerceAtLeast(12.dp),
-                        labelAt = { index -> scrollLabels.getOrNull(index) },
-                    )
-                    .onSizeChanged { gridWidth = it.width },
-            contentPadding = padding,
-            horizontalArrangement = Arrangement.spacedBy(spec.gutter),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
-        ) {
-            if (tab == 0) {
-                foldersTab(state, library, grid, overlays, onOpenSettings)
-            } else {
-                collectionsTab(state, grid, overlays)
+        // One focus arrival per tab: the incoming list starts just out of focus and settles on the
+        // shared lens entrance, exactly like All and Explore. Only draw-phase reads, and only the
+        // paint this switch was going to do anyway - the segment thumb is the travel.
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(spec.columns),
+                state = lazy,
+                modifier =
+                    Modifier.fillMaxSize()
+                        .lumaScrollIndicator(
+                            state = lazy,
+                            insetEnd = padding.calculateBottomPadding().coerceAtLeast(12.dp),
+                            labelAt = { index -> scrollLabels.getOrNull(index) },
+                        )
+                        .onSizeChanged { gridWidth = it.width },
+                contentPadding = padding,
+                horizontalArrangement = Arrangement.spacedBy(spec.gutter),
+                verticalArrangement = Arrangement.spacedBy(24.dp),
+            ) {
+                if (tab == 0) {
+                    foldersTab(state, library, grid, overlays, onOpenSettings)
+                } else {
+                    collectionsTab(state, grid, overlays)
+                }
             }
         }
     }
@@ -412,7 +420,6 @@ private fun FoldersGrid(
 
 @Stable
 internal class GridContext(
-    val covers: CoverRefs,
     val pipeline: ThumbnailPipeline,
     val coverPx: Int,
     val actions: FolderGridActions,
@@ -420,12 +427,10 @@ internal class GridContext(
 
 @Composable
 internal fun ctxOf(
-    covers: CoverRefs,
     pipeline: ThumbnailPipeline,
     coverPx: Int,
     actions: FolderGridActions,
-): GridContext =
-    remember(covers, pipeline, coverPx, actions) { GridContext(covers, pipeline, coverPx, actions) }
+): GridContext = remember(pipeline, coverPx, actions) { GridContext(pipeline, coverPx, actions) }
 
 @Composable
 internal fun FoldersHeader(
@@ -452,9 +457,8 @@ internal fun FoldersHeader(
                 trashCount,
                 NumberFormat.getInstance().format(trashCount),
             )
-    LumaRootHeader(
-        title = stringResource(R.string.folders_title),
-        subtitle = subtitle,
+    LumaRootBar(
+        leading = subtitle,
         modifier = modifier,
         actions = {
             onOpenAppSettings?.let { LumaSettingsAction(it) }
@@ -473,11 +477,11 @@ internal fun ScopeSwitch(tab: Int, onTab: (Int) -> Unit, modifier: Modifier = Mo
     val folders = stringResource(R.string.folders_tab_folders)
     val collections = stringResource(R.string.folders_tab_collections)
     val labels = remember(folders, collections) { listOf(folders, collections) }
-    LumaSegmentedControl(
+    LumaUnderlineTabs(
         labels = labels,
         selectedIndex = tab,
         onSelect = onTab,
-        modifier = modifier.fillMaxWidth().padding(vertical = 4.dp),
+        modifier = modifier.stationaryPageHeader().fillMaxWidth().padding(top = 4.dp, bottom = 4.dp),
     )
 }
 
@@ -586,8 +590,8 @@ internal object FolderProbe {
 private fun FolderCardItem(summary: FolderSummary, ambiguous: Boolean, grid: GridContext) {
     val id = summary.idValue
     FolderProbe.onCardComposed?.invoke(id)
-    val coverId = summary.folder.coverMediaId?.value ?: 0L
-    val cover = rememberCover(coverId, grid.covers)
+    val cover = summary.folder.cover
+    val painter = rememberCoverPainter(cover)
     val caption = rememberCaption(summary, ambiguous, rememberCaptionBudget())
     val unavailable = rememberUnavailableText(summary)
     val actions = grid.actions
@@ -597,13 +601,14 @@ private fun FolderCardItem(summary: FolderSummary, ambiguous: Boolean, grid: Gri
     LumaFolderCard(
         name = summary.label,
         caption = caption,
-        cover = cover.painter,
+        cover = painter,
         onClick = onClick,
         onOverflow = onOverflow,
-        modifier = Modifier.coverThumbnail(grid.pipeline, cover, coverId, grid.coverPx),
+        modifier = Modifier.coverThumbnail(grid.pipeline, painter, cover, grid.coverPx),
         pinned = summary.pinned,
         onTogglePin = onPin,
         unavailableText = unavailable,
+        coverLoading = cover != null && !painter.hasImage && painter.failure == null,
     )
 }
 
@@ -841,8 +846,8 @@ internal fun FolderCatalogFailure(onRetry: () -> Unit) {
 @Composable
 private fun CollectionCardItem(c: MediaCollection, grid: GridContext) {
     val id = c.id.value
-    val coverId = c.coverMediaId?.value ?: 0L
-    val cover = rememberCover(coverId, grid.covers)
+    val cover = c.cover
+    val painter = rememberCoverPainter(cover)
     val res = LocalContext.current.resources
     val caption =
         remember(res, c.itemCount, c.kind) {
@@ -858,12 +863,13 @@ private fun CollectionCardItem(c: MediaCollection, grid: GridContext) {
     LumaFolderCard(
         name = c.name,
         caption = caption,
-        cover = cover.painter,
+        cover = painter,
         onClick = onClick,
         onOverflow = onOverflow,
-        modifier = Modifier.coverThumbnail(grid.pipeline, cover, coverId, grid.coverPx),
+        modifier = Modifier.coverThumbnail(grid.pipeline, painter, cover, grid.coverPx),
         pinned = c.pinned,
         onTogglePin = onOverflow,
+        coverLoading = cover != null && !painter.hasImage && painter.failure == null,
     )
 }
 

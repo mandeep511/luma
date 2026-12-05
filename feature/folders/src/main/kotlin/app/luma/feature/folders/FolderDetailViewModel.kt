@@ -30,11 +30,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
@@ -42,6 +44,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** What the detail grid is showing. Ids only, so it is trivially saveable. */
 public sealed interface GridSource {
@@ -109,6 +113,8 @@ public class FolderDetailViewModel(
     private val coordinator = TrashCoordinator(trash)
     private var loadJob: Job? = null
     private var reloadJob: Job? = null
+    private val pageMutex = Mutex()
+    private var refreshPending = false
 
     private val outbox = Channel<FolderMessage>(Channel.BUFFERED)
     override val messages: Flow<FolderMessage> = outbox.receiveAsFlow()
@@ -150,30 +156,62 @@ public class FolderDetailViewModel(
             .flowOn(Dispatchers.Default)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    /**
+     * True while a screen shows this page. Starts true so a detached ViewModel (a test, or the
+     * frame before the screen's first effect) still resolves its header; the screen clears it on
+     * dispose. A page kept warm by the entry cache is then silent: it must not keep observing
+     * catalog counts and reloading its grid behind the page the user is on.
+     */
+    private val visible = MutableStateFlow(true)
+    private var lastHeaderForReload: DetailHeader? = null
+
     init {
         viewModelScope.launch {
-            source
-                .flatMapLatest { src ->
-                    when (src) {
-                        null -> flowOf(DetailHeader.Loading)
-                        is GridSource.OfFolder ->
-                            folders.observeFolder(src.id).map { s ->
-                                if (s == null) DetailHeader.Missing else DetailHeader.OfFolder(s)
+            visible
+                .flatMapLatest { on ->
+                    if (!on) {
+                        emptyFlow()
+                    } else {
+                        source
+                            .flatMapLatest { src ->
+                                when (src) {
+                                    null -> flowOf(DetailHeader.Loading)
+                                    is GridSource.OfFolder ->
+                                        folders.observeFolder(src.id).map { s ->
+                                            if (s == null) DetailHeader.Missing
+                                            else DetailHeader.OfFolder(s)
+                                        }
+                                    is GridSource.OfCollection ->
+                                        collections.observeCollection(src.id).map { c ->
+                                            if (c == null) DetailHeader.Missing
+                                            else DetailHeader.OfCollection(c)
+                                        }
+                                }
                             }
-                        is GridSource.OfCollection ->
-                            collections.observeCollection(src.id).map { c ->
-                                if (c == null) DetailHeader.Missing
-                                else DetailHeader.OfCollection(c)
-                            }
+                            .distinctUntilChanged()
                     }
                 }
-                .distinctUntilChanged()
                 .collect { next ->
-                    val prev = headerState.value
+                    val prev = lastHeaderForReload ?: headerState.value
+                    lastHeaderForReload = next
                     headerState.value = next
-                    if (changedUnderUs(prev, next)) reload()
+                    // Discovery commits arrive in batches. A growing folder re-reads its whole
+                    // loaded extent; coalesce the burst instead of doing that at every tick.
+                    if (changedUnderUs(prev, next)) scheduleReload()
                 }
         }
+    }
+
+    public fun onScreenVisible() {
+        visible.value = true
+        if (refreshPending) startRefresh(coalesce = false)
+    }
+
+    public fun onScreenHidden() {
+        visible.value = false
+        if (reloadJob?.isActive == true) refreshPending = true
+        reloadJob?.cancel()
+        reloadJob = null
     }
 
     /** Points the screen at [next]. Idempotent; switching resets paging and pending retries. */
@@ -181,6 +219,9 @@ public class FolderDetailViewModel(
         if (source.value == next) return
         loadJob?.cancel()
         reloadJob?.cancel()
+        reloadJob = null
+        refreshPending = false
+        lastHeaderForReload = null
         headerState.value = DetailHeader.Loading
         items = GridItems.Empty
         // A kept selection from a failed move belongs to the previous folder; restoring those ids
@@ -195,6 +236,8 @@ public class FolderDetailViewModel(
         sort = next
         loadJob?.cancel()
         reloadJob?.cancel()
+        reloadJob = null
+        refreshPending = false
         items = GridItems.Empty
         loadMore()
     }
@@ -202,36 +245,63 @@ public class FolderDetailViewModel(
     /** Appends the next page. Called by the grid when the last visible index nears the end. */
     public fun loadMore() {
         val src = source.value ?: return
-        val current = items
-        if (current.endReached || loadJob?.isActive == true) return
+        if (items.endReached || loadJob?.isActive == true) return
         loadJob = viewModelScope.launch {
-            items = GridItems(current.items, current.endReached, loading = true)
-            val limit = if (current.items.isEmpty()) FIRST_PAGE else PAGE
-            val page = fetch(src, current.items.lastOrNull(), limit)
-            val latest = items
-            items = GridItems(latest.items.addAll(page), page.size < limit, loading = false)
+            pageMutex.withLock {
+                val current = items
+                if (current.endReached) return@withLock
+                items = GridItems(current.items, current.endReached, loading = true)
+                val limit = if (current.items.isEmpty()) FIRST_PAGE else PAGE
+                val page = fetch(src, current.items.lastOrNull(), limit)
+                val latest = items
+                items = GridItems(latest.items.addAll(page), page.size < limit, loading = false)
+            }
         }
     }
 
     /** Re-reads what is loaded after the catalog changed, swapping once so nothing flickers. */
     private fun reload() {
-        val src = source.value ?: return
+        // A user mutation supersedes stale reads immediately. Catalog notifications use the
+        // non-cancelling worker below so a busy catalog can never starve a first page or refresh.
         loadJob?.cancel()
         reloadJob?.cancel()
+        reloadJob = null
+        refreshPending = true
+        startRefresh(coalesce = false)
+    }
+
+    /** One fixed admission window, one running read and at most one trailing refresh. */
+    private fun scheduleReload() {
+        refreshPending = true
+        startRefresh(coalesce = true)
+    }
+
+    private fun startRefresh(coalesce: Boolean) {
+        if (!visible.value || reloadJob?.isActive == true) return
         reloadJob = viewModelScope.launch {
-            val want = maxOf(items.items.size, FIRST_PAGE)
-            val out = persistentListOf<TimelineItem>().builder()
-            var after: TimelineItem? = null
-            var end = false
-            while (out.size < want && !end) {
-                val limit = minOf(PAGE, want - out.size)
-                val page = fetch(src, after, limit)
-                out.addAll(page)
-                after = page.lastOrNull()
-                end = page.size < limit
+            if (coalesce) delay(RELOAD_COALESCE_MS)
+            while (visible.value && refreshPending) {
+                refreshPending = false
+                reReadLoaded()
+                if (refreshPending) delay(RELOAD_COALESCE_MS)
             }
-            items = GridItems(out.build(), end, loading = false)
         }
+    }
+
+    private suspend fun reReadLoaded() = pageMutex.withLock {
+        val src = source.value ?: return@withLock
+        val want = maxOf(items.items.size, FIRST_PAGE)
+        val out = persistentListOf<TimelineItem>().builder()
+        var after: TimelineItem? = null
+        var end = false
+        while (out.size < want && !end) {
+            val limit = minOf(PAGE, want - out.size)
+            val page = fetch(src, after, limit)
+            out.addAll(page)
+            after = page.lastOrNull()
+            end = page.size < limit
+        }
+        items = GridItems(out.build(), end, loading = false)
     }
 
     private suspend fun fetch(
@@ -255,10 +325,11 @@ public class FolderDetailViewModel(
                 current.endReached,
                 current.loading,
             )
+        // A read admitted before this mutation must not put removed photos back into the grid.
         // Trashing the last loaded item leaves an empty grid with a page still believed to
         // exist; without a grid there is no paging effect to fetch it, so the screen would sit on
         // a skeleton forever. Re-read the (now empty) extent so endReached becomes true.
-        if (items.items.isEmpty() && !items.endReached) reload()
+        if (reloadJob?.isActive == true || (items.items.isEmpty() && !items.endReached)) reload()
     }
 
     /** Concrete ids for a selection. An inverted "select all" pages the whole folder once. */
@@ -412,6 +483,9 @@ public class FolderDetailViewModel(
         const val FIRST_PAGE = 120
         const val PAGE = 256
         const val RESOLVE_PAGE = 1000
+
+        /** Fixed coalescing window; continuing writes never restart it or cancel an admitted read. */
+        const val RELOAD_COALESCE_MS = 500L
 
         /** Reload only when the folder's contents changed, not for every preference toggle. */
         fun changedUnderUs(prev: DetailHeader, next: DetailHeader): Boolean =
