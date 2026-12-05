@@ -4,13 +4,22 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.luma.core.common.Dispatcher
 import app.luma.core.common.LumaDispatcher
+import app.luma.core.common.Outcome
+import app.luma.core.data.MediaRepository
+import app.luma.core.data.action.PhotoActionOutcome
+import app.luma.core.data.action.PhotoActionSession
 import app.luma.core.data.api.FoldersRepository
 import app.luma.core.data.api.PeopleRepository
+import app.luma.core.data.api.ShareFacts
+import app.luma.core.data.api.ShareFactsRepository
+import app.luma.core.data.api.TrashRepository
+import app.luma.core.data.api.VaultRepository
 import app.luma.core.imageloading.ThumbnailPipeline
 import app.luma.core.model.MediaId
 import app.luma.core.model.NormBox
 import app.luma.core.model.PersonCorrection
 import app.luma.core.model.PersonId
+import app.luma.core.model.UndoToken
 import app.luma.feature.people.data.FaceImageLoader
 import app.luma.feature.people.data.PeopleIndexing
 import app.luma.feature.people.data.PersonCoverResolver
@@ -25,6 +34,8 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
 
 /**
  * One ViewModel for every People surface (root, person, review, "This is me", tag). Each Navigation
@@ -41,15 +52,54 @@ class PeopleViewModel(
     indexing: PeopleIndexing,
     val faces: FaceImageLoader,
     val thumbnails: ThumbnailPipeline,
+    trash: TrashRepository,
+    vault: VaultRepository,
+    shareFacts: ShareFactsRepository,
+    media: MediaRepository,
     @Dispatcher(LumaDispatcher.Default) private val cpu: CoroutineDispatcher,
 ) : ViewModel() {
     val commands = PeopleCommands(repo, viewModelScope)
+
+    /** The normal photo actions, shared with Search and All through [PhotoActionSession]. */
+    val mediaActions =
+        PhotoActionSession(trash, vault, shareFacts, media, viewModelScope)
 
     val root = PeopleRootModel(repo, folders, covers, indexing, commands, viewModelScope, cpu)
 
     // List-detail keeps the last few person pages warm so switching back is instant.
     private val details = LinkedHashMap<Long, PersonDetailModel>(MAX_DETAILS, 0.75f, true)
     private var review: ReviewModel? = null
+
+    init {
+        // A deleted or Locked photo is no longer this person's photo. Reload the loaded pages so
+        // the grid tells the truth immediately; the person's count and cover follow on their own.
+        viewModelScope.launch {
+            mediaActions.outcomes.collect { outcome ->
+                val changed =
+                    outcome is PhotoActionOutcome.Trashed ||
+                        outcome is PhotoActionOutcome.MovedToLocked
+                if (changed) details.values.forEach { it.photos.refresh() }
+            }
+        }
+    }
+
+    suspend fun shareFacts(ids: LongArray): ShareFacts = mediaActions.shareFacts(ids)
+
+    suspend fun shareUris(ids: LongArray): List<String> = mediaActions.shareUris(ids)
+
+    /** Undo returns the photo to the library; the visible page reloads when the write lands. */
+    suspend fun undoTrash(token: UndoToken): Outcome<Unit> {
+        val result = mediaActions.undoTrash(token)
+        details.values.forEach { it.photos.refresh() }
+        return result
+    }
+
+    /** Undo a Move to Locked: the photo returns to the library and the page re-reads it. */
+    suspend fun undoVault(token: UndoToken): Outcome<Unit> {
+        val result = mediaActions.undoVault(token)
+        details.values.forEach { it.photos.refresh() }
+        return result
+    }
 
     /** The page model for [id]; main thread only (called from composition via remember). */
     fun detail(id: PersonId): PersonDetailModel {

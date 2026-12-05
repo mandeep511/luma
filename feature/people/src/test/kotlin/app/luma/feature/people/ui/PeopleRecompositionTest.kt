@@ -2,6 +2,7 @@ package app.luma.feature.people.ui
 
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import app.luma.core.model.FaceGroupingConsent
 import app.luma.core.model.IndexingPhase
@@ -48,7 +49,7 @@ class PeopleRecompositionTest {
                     FaceGroupingConsent.Granted,
                     list,
                     4,
-                    mutableStateOf(false),
+                    remember { mutableStateOf(false) },
                     progress,
                     stages,
                     FakeFaceImageLoader(),

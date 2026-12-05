@@ -34,6 +34,9 @@
     <string name="people_cancel_selection">Cancel selection</string>
 <string name="people_open_in_viewer">Open in viewer</string>
 <string name="people_select_photos">Select photos</string>
+    <string name="people_select_all">Select all</string>
+    <string name="people_select_none">Deselect all</string>
+    <string name="people_selection_more">More selection actions</string>
     <string name="people_merge">Merge</string>
     <string name="people_hide">Hide</string>
     <string name="people_show">Show</string>
@@ -261,4 +264,5 @@
     <string name="people_msg_indexing_failed">Couldn\'t change indexing. Try again.</string>
     <string name="people_msg_indexing_resumed">Indexing resumed</string>
     <string name="people_msg_index_folders_failed">Couldn\'t update indexed folders</string>
+    <string name="people_collage">Collage</string>
 </resources>

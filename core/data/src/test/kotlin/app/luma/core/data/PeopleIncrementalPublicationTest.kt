@@ -2,11 +2,9 @@ package app.luma.core.data
 
 import app.luma.core.data.ml.UnavailableMlGateway
 import app.luma.core.data.people.CatalogPeopleRepository
-import app.luma.core.data.people.PeopleRebuildPolicy
 import app.luma.core.data.util.Clock
 import app.luma.core.data.util.UndoRegistry
 import app.luma.core.database.model.FaceEntity
-import app.luma.core.database.model.KvEntity
 import app.luma.core.preferences.InMemorySettingsSource
 import app.luma.core.preferences.SettingKeys
 import app.luma.core.preferences.SourceSettingsStore
@@ -79,10 +77,10 @@ class PeopleIncrementalPublicationTest {
                         initial.getValue(3).copy(embedding = ByteArray(512).also { it[1] = 127 })
                     )
                 )
-                catalog.db
-                    .searchDao()
-                    .putKv(KvEntity("${PeopleRebuildPolicy.GENERATION}.faces", "-50"))
-                assertTrue(people.rebuildAutomaticGroups())
+                // This replaces existing evidence rather than adding observations. A fabricated
+                // small count delta selects the attachment-only refresh, which deliberately
+                // retains existing assignments; force the clean replan this test is exercising.
+                assertTrue(people.rebuildAutomaticGroups(force = true))
                 val updated = dao.regroupFaces().associateBy { it.id }
                 assertNotNull(updated.getValue(3).personId)
                 assertEquals(updated.getValue(4).personId, updated.getValue(3).personId)

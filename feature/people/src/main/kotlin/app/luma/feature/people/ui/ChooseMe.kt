@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import app.luma.core.model.FaceGroupingConsent
 import app.luma.designsystem.component.LumaButton
 import app.luma.designsystem.component.LumaButtonStyle
+import app.luma.designsystem.component.LumaSkeletonGrid
 import app.luma.designsystem.component.LumaStateKind
 import app.luma.designsystem.component.LumaStatePanel
 import app.luma.designsystem.component.LumaStatePlacement
@@ -75,7 +76,15 @@ internal fun ChooseMeContent(
                 backContentDescription = stringResource(R.string.people_back),
             )
             when {
-                consent == null || !list.loaded && consent == FaceGroupingConsent.Granted -> Unit
+                consent == null || !list.loaded && consent == FaceGroupingConsent.Granted ->
+                    // The people answer / first page is one read away; paint the contact-sheet
+                    // shape rather than a blank body under the bar.
+                    LumaSkeletonGrid(
+                        modifier = Modifier.fillMaxSize().padding(top = 8.dp),
+                        columns = spec.columns,
+                        rows = 3,
+                        withLabels = true,
+                    )
                 consent != FaceGroupingConsent.Granted ->
                     LumaStatePanel(
                         kind = LumaStateKind.Empty,

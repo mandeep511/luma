@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
@@ -93,7 +94,7 @@ class PeopleScreenshotTest {
                     FaceGroupingConsent.Granted,
                     loaded,
                     4,
-                    mutableStateOf(false),
+                    remember { mutableStateOf(false) },
                     complete,
                     stagesOf(complete),
                     images,
@@ -115,7 +116,7 @@ class PeopleScreenshotTest {
                     FaceGroupingConsent.NotAsked,
                     empty,
                     0,
-                    mutableStateOf(false),
+                    remember { mutableStateOf(false) },
                     complete,
                     stagesOf(complete),
                     images,
@@ -127,7 +128,7 @@ class PeopleScreenshotTest {
                     FaceGroupingConsent.Granted,
                     loaded,
                     4,
-                    mutableStateOf(false),
+                    remember { mutableStateOf(false) },
                     clustering,
                     stagesOf(clustering),
                     images,
@@ -139,7 +140,7 @@ class PeopleScreenshotTest {
                     FaceGroupingConsent.Granted,
                     empty,
                     0,
-                    mutableStateOf(false),
+                    remember { mutableStateOf(false) },
                     clustering,
                     stagesOf(clustering),
                     images,
@@ -151,7 +152,7 @@ class PeopleScreenshotTest {
                     FaceGroupingConsent.Granted,
                     empty,
                     0,
-                    mutableStateOf(false),
+                    remember { mutableStateOf(false) },
                     complete,
                     stagesOf(complete),
                     images,
@@ -290,7 +291,7 @@ class PeopleScreenshotTest {
                         FaceGroupingConsent.Granted,
                         loaded,
                         4,
-                        mutableStateOf(false),
+                        remember { mutableStateOf(false) },
                         complete,
                         stagesOf(complete),
                         images,

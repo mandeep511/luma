@@ -53,6 +53,7 @@ import app.luma.designsystem.component.LumaIconButton
 import app.luma.designsystem.component.LumaLinkButton
 import app.luma.designsystem.component.LumaProgressTone
 import app.luma.designsystem.component.LumaSearchField
+import app.luma.designsystem.component.LumaSkeletonGrid
 import app.luma.designsystem.component.LumaStateKind
 import app.luma.designsystem.component.LumaStateMaterial
 import app.luma.designsystem.component.LumaStatePanel
@@ -289,7 +290,18 @@ internal fun PeopleRootContent(
             }
 
             when (consent) {
-                null -> Unit // First answer pending: draw nothing rather than flash the gate.
+                // The first answer is one read away. Paint the contact-sheet skeleton under the
+                // same bar; the gate or the grid then replaces it without a blank frame.
+                null ->
+                    LumaSkeletonGrid(
+                        modifier =
+                            Modifier.fillMaxSize()
+                                .padding(WindowInsets.navigationBars.asPaddingValues())
+                                .padding(top = 8.dp),
+                        columns = 2,
+                        rows = 3,
+                        withLabels = true,
+                    )
                 FaceGroupingConsent.Granted ->
                     if (list.loaded) {
                         PeopleGrid(
@@ -420,6 +432,19 @@ internal fun PeopleRootContent(
                             grouping,
                             Modifier.fillMaxSize()
                                 .padding(WindowInsets.navigationBars.asPaddingValues()),
+                        )
+                    } else {
+                        // The first page is one indexed read away. Show the contact-sheet shape it
+                        // will become instead of an empty surface, so the page has already painted
+                        // when the names land (no blank frame, no layout jump).
+                        LumaSkeletonGrid(
+                            modifier =
+                                Modifier.fillMaxSize()
+                                    .padding(WindowInsets.navigationBars.asPaddingValues())
+                                    .padding(top = 8.dp),
+                            columns = 2,
+                            rows = 3,
+                            withLabels = true,
                         )
                     }
                 else ->

@@ -9,6 +9,19 @@ Product/design contracts: [spec](../spec.md), [empty states](../design/empty-edg
 Current measured scope: [22 November investigation](../development/people-vector-refinement-2026-11-22.md).
 Coverage diagnosis and the path past 69 %: [coverage](people-coverage.md).
 
+## Membership and delivery — updated 4 December 2026
+
+Catalog triggers maintain counts/covers when media is deleted, source access changes, or a
+same-count visibility swap occurs. They retain named people and manual decisions and avoid
+rewriting unrelated summaries. `PeopleMediaLifecycleTest` verifies these paths against a real
+database. No grouping thresholds or model weights changed in this reliability pass.
+
+The runtime retires fingerprint work when its last owner leaves and refuses late ownerless
+callbacks. A newly discovered duplicate receives completed face/object evidence through a fresh
+publication cursor. Face result commits and automatic maintenance retry transient failures;
+transport disconnections reconnect instead of silently stopping the subscription. See
+[queue recovery](../development/queue-recovery-2026-12-04.md) for exact scope and remaining quality gates.
+
 ## Entry points
 
 - PeopleRoute/PersonRoute/PeopleReviewRoute/PeopleChooseMeRoute/PeopleTagRoute in PeopleNavigation.

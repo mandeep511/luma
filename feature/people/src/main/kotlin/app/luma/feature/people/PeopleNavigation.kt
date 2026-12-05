@@ -21,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -28,14 +29,25 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavKey
+import app.luma.core.common.Outcome
+import app.luma.core.data.action.PhotoActionOutcome
 import app.luma.core.model.MediaId
 import app.luma.core.model.PersonId
+import app.luma.core.model.UndoToken
+import app.luma.designsystem.component.LumaConsentEffect
+import app.luma.designsystem.component.LumaConsentRequest
+import app.luma.designsystem.component.LumaPhotoFeedback
+import app.luma.designsystem.component.LumaPhotoFeedbackEffect
 import app.luma.designsystem.component.LumaSnackbarHost
 import app.luma.designsystem.component.LumaSnackbarHostState
+import app.luma.designsystem.component.LumaSnackbarTone
+import app.luma.designsystem.photo.PhotoActionMessage
+import app.luma.designsystem.photo.photoActionErrorText
 import app.luma.designsystem.theme.LumaTheme
 import app.luma.feature.people.model.MessageKind
 import app.luma.feature.people.model.PeopleMessage
@@ -44,11 +56,15 @@ import app.luma.feature.people.ui.DetailActions
 import app.luma.feature.people.ui.PeopleMessagesEffect
 import app.luma.feature.people.ui.PeopleRootContent
 import app.luma.feature.people.ui.PersonDetailPane
+import app.luma.feature.people.ui.PersonMediaActions
 import app.luma.feature.people.ui.ReviewCommands
 import app.luma.feature.people.ui.ReviewContent
 import app.luma.feature.people.ui.RootActions
 import app.luma.feature.people.ui.TagFaceContent
 import dev.zacsweers.metrox.viewmodel.metroViewModel
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
 /** Navigation 3 keys. Ids are raw longs so the keys stay trivially serializable. */
@@ -131,9 +147,12 @@ fun PeopleScreen(
     onOpenSettings: () -> Unit = {},
     /** Nearby photos are display-only; hosts open them as single items, not a person pager. */
     onOpenNearbyMedia: ((MediaId, PersonId) -> Unit)? = null,
+    /** The first-use Locked explainer; the move runs only after it completes. */
+    beforeMoveToLocked: ((move: () -> Unit) -> Unit)? = null,
     viewModel: PeopleViewModel = metroViewModel(),
 ) {
     val vm = viewModel
+    val mediaActions = personMediaActions(vm, beforeMoveToLocked)
     var stack by rememberSaveable(stateSaver = PageStackSaver) { mutableStateOf(emptyList<Page>()) }
     var selectedId by rememberSaveable { mutableStateOf(NO_SELECTION) }
     val holder = rememberSaveableStateHolder()
@@ -232,6 +251,7 @@ fun PeopleScreen(
                                 onReview = { openReview(top.id) },
                                 onGone = pop,
                             ),
+                            mediaActions,
                         )
                     null ->
                         if (listDetail) {
@@ -274,6 +294,7 @@ fun PeopleScreen(
                                                 onReview = { openReview(shown) },
                                                 onGone = { selectedId = NO_SELECTION },
                                             ),
+                                            mediaActions,
                                         )
                                     }
                                 }
@@ -297,8 +318,14 @@ fun PersonScreen(
     onOpenReview: ((PersonId) -> Unit)? = null,
     /** Nearby photos are display-only; open them as single items, not a person pager. */
     onOpenNearbyMedia: ((MediaId, PersonId) -> Unit)? = null,
+    /** The first-use Locked explainer; the move runs only after it completes. */
+    beforeMoveToLocked: ((move: () -> Unit) -> Unit)? = null,
+    /** Collage from an explicit 2–9 photo selection on this page; null hides the action. */
+    onCreateCollage: ((List<Long>) -> Unit)? = null,
     viewModel: PeopleViewModel = metroViewModel(),
 ) {
+    val vm = viewModel
+    val mediaActions = personMediaActions(vm, beforeMoveToLocked)
     var reviewing by rememberSaveable { mutableStateOf(false) }
     BackHandler(enabled = reviewing) { reviewing = false }
     PeopleHost(viewModel, modifier) {
@@ -316,7 +343,9 @@ fun PersonScreen(
                     },
                     onReview = { onOpenReview?.invoke(personId) ?: run { reviewing = true } },
                     onGone = onBack,
+                    onCreateCollage = onCreateCollage,
                 ),
+                mediaActions,
             )
         }
     }
@@ -393,7 +422,34 @@ private fun PeopleHost(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val host = remember { LumaSnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val resources = LocalContext.current.resources
     PeopleMessagesEffect(vm.commands, host, onMessageClosed)
+    // The normal photo actions report through the same deck: one set of words for Share, Move to
+    // Locked and Trash on every surface.
+    LumaPhotoFeedbackEffect(
+        feedback = remember(vm) { vm.mediaActions.outcomes.mapNotNull { it.toFeedback() } },
+        snackbar = host,
+        onUndo = { token, vault ->
+            scope.launch {
+                val outcome = if (vault) vm.undoVault(token) else vm.undoTrash(token)
+                if (outcome is Outcome.Failure)
+                    host.show(
+                        photoActionErrorText(resources, outcome.error),
+                        tone = LumaSnackbarTone.Error,
+                    )
+            }
+        },
+    )
+    LumaConsentEffect(
+        requests =
+            remember(vm) {
+                vm.mediaActions.consentRequests.map {
+                    LumaConsentRequest(it.intentSender, it.ticket)
+                }
+            },
+        onResult = vm.mediaActions::onConsent,
+    )
     Box(modifier.fillMaxSize().background(LumaTheme.colors.canvas)) {
         content()
         LumaSnackbarHost(
@@ -437,10 +493,63 @@ private fun RootPane(
 }
 
 @Composable
-private fun PersonPane(vm: PeopleViewModel, id: Long, actions: DetailActions) {
+private fun PersonPane(
+    vm: PeopleViewModel,
+    id: Long,
+    actions: DetailActions,
+    media: PersonMediaActions,
+) {
     val model = remember(vm, id) { vm.detail(PersonId(id)) }
-    PersonDetailPane(model, vm.faces, vm.thumbnails, actions)
+    PersonDetailPane(model, vm.faces, vm.thumbnails, actions, media = media)
 }
+
+/** The page's normal actions, with the host's Locked first-use gate kept where it belongs. */
+@Composable
+private fun personMediaActions(
+    vm: PeopleViewModel,
+    beforeMoveToLocked: ((move: () -> Unit) -> Unit)?,
+): PersonMediaActions =
+    remember(vm, beforeMoveToLocked) {
+        PersonMediaActions(
+            shareFacts = vm::shareFacts,
+            shareUris = vm::shareUris,
+            trash = vm.mediaActions::trash,
+            moveToLocked = { ids ->
+                val move = { vm.mediaActions.moveToLocked(ids) }
+                beforeMoveToLocked?.invoke(move) ?: move()
+            },
+        )
+    }
+
+/** The runner's outcome in the design system's one feedback shape. */
+private fun PhotoActionOutcome.toFeedback(): LumaPhotoFeedback? =
+    when (this) {
+        is PhotoActionOutcome.Trashed ->
+            LumaPhotoFeedback(PhotoActionMessage.Trashed, count, undo)
+        is PhotoActionOutcome.MovedToLocked ->
+            when {
+                moved == 0 && skippedVideos > 0 ->
+                    LumaPhotoFeedback(PhotoActionMessage.VideosNotMoved)
+                moved == 0 -> LumaPhotoFeedback(PhotoActionMessage.NothingMoved)
+                else ->
+                    LumaPhotoFeedback(
+                        PhotoActionMessage.MovedToLocked,
+                        moved,
+                        undo,
+                        undoIsVault = true,
+                    )
+            }
+        is PhotoActionOutcome.MovedOutOfLocked ->
+            if (moved == 0) LumaPhotoFeedback(PhotoActionMessage.NothingMoved)
+            else LumaPhotoFeedback(PhotoActionMessage.MovedOutOfLocked, moved)
+        is PhotoActionOutcome.DeletedFromLocked ->
+            if (deleted == 0) LumaPhotoFeedback(PhotoActionMessage.NothingMoved)
+            else LumaPhotoFeedback(PhotoActionMessage.DeletedFromLocked, deleted)
+        PhotoActionOutcome.Declined -> LumaPhotoFeedback(PhotoActionMessage.NothingChanged)
+        is PhotoActionOutcome.MoveFailed -> LumaPhotoFeedback(error = error)
+        is PhotoActionOutcome.Failed -> LumaPhotoFeedback(error = error)
+        is PhotoActionOutcome.NeedsConsent -> null
+    }
 
 @Composable
 private fun ReviewPane(vm: PeopleViewModel, personId: Long, onBack: () -> Unit) {

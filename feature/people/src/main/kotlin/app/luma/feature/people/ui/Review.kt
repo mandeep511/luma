@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import app.luma.designsystem.component.LumaButton
 import app.luma.designsystem.component.LumaButtonStyle
+import app.luma.designsystem.component.LumaSkeletonGrid
 import app.luma.designsystem.component.LumaStateKind
 import app.luma.designsystem.component.LumaStatePanel
 import app.luma.designsystem.component.LumaTopAppBar
@@ -146,7 +147,14 @@ internal fun ReviewContent(
                 }
             }
             when {
-                !state.loaded -> Unit
+                !state.loaded ->
+                    // The first candidate is one read away: paint the two-photo comparison shape.
+                    LumaSkeletonGrid(
+                        modifier = Modifier.fillMaxSize().padding(16.dp),
+                        columns = 2,
+                        rows = 1,
+                        withLabels = true,
+                    )
                 item == null ->
                     LumaStatePanel(
                         kind = LumaStateKind.Empty,
