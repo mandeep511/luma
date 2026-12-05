@@ -229,6 +229,26 @@ regroup, the post-run coverage audit and the contact sheets could not run. Recon
 `app.luma.debug.REBUILD_PEOPLE_NOW -ez force true`, then re-run `tools/people/coverage_audit.py` on
 the fresh snapshot and sheet the new persons before trusting the 442.
 
+## Device diagnostics: two bugs only the device could show
+
+The first full device rebuild after enabling the pass reported `parkedCands=11167 parkedReal=10571`
+and then **zero groups**. The plan's rows are pre-persistence, so almost every face still has
+`personId == null`; filtering on that alone swept the whole library into one reciprocal component,
+which exceeded `maxFaces` and was discarded. Restricting candidates to faces whose ladder cluster
+has fewer than `minPhotos` photos - the clusters that cannot become a person - brought that to
+`parkedCands=4314 parkedReal=3854` and produced `parked=157/771`.
+
+But the persisted catalog did not move: `assigned` was identical before and after. The reason is in
+the promotion rule, `automaticPhotos` counts only **non-ambiguous** faces, and recovered rows kept
+the ladder's `ambiguous = true`. A recovered cluster therefore had too few promotable photos and
+stayed an unowned cluster. Recovered rows now clear that flag; the probe and centroid gates are the
+evidence that the grouping is confident.
+
+Both are covered by tests (cluster scope, ambiguity clearing, plus a probe-parity test against a
+real stored vector where Kotlin matches the fitted model to `.02`). The confirming device run is
+pending: the phone disconnected three times during this sequence, and the last attempt never reached
+`direct rebuild`.
+
 ## 4 December live state
 
 The catalog grew again (`439` persons / `436` visible, `19,436` faces, `13,406` assigned, `3,965`
