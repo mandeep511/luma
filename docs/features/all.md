@@ -34,7 +34,7 @@ All shows every photo and video Gallery can access in one stable, date-sectioned
 | `SelectionState` | `SelectionState.kt` | Id-based selection with inverted select-all, `sticky` mode for the viewer round trip, day holds ("the day closes"), saveable. |
 | `DayHold`, `DaySweep`, `heldDaySpans` | `DayPivot.kt` | The day-as-a-batch-unit scope: one day's ids plus the ordinal span they came from, and the one shared 160 ms sweep a whole day joins or leaves on. |
 | `ViewerReturnRequest`, `viewerReturnOrdinal` | `ViewerReturn.kt` | The continuity/jump request (`revealAlways` for Details > Show in All) and the pure "should the grid move, and where" rule. |
-| `LumaTileExpandButton` | `core/designsystem/.../component/LumaTileExpand.kt` | The selected tile's quiet expand affordance (bottom-end), shared with Folders and Person detail. |
+| `LumaTileExpandButton` | `core/designsystem/.../component/LumaTileExpand.kt` | The in-selection expand affordance (bottom-end) on every tile, subdued when unselected; shared with Folders, People and Search. |
 | `ViewOptionsSheet`, `DatePickerSheet` | `AllSheets.kt` | Density/sort sheet and month picker. |
 | `AllTitle`, `PermissionPanel`, `FloatingDatePill`, `DensityReadout`… | `AllStates.kt` | Title and state panels, the header-replacing date pill, the live pinch readout. |
 | `DateLabels` | `DateLabels.kt` | Cached, localized day, month and year strings. |
@@ -74,6 +74,9 @@ LazyVerticalGrid: [title] [header d0][cells d0…][header d1]…   (grid index =
     previous tick is omitted rather than smeared into a comb. Year landmarks are drawn as small
     surface pills with collision culling (the Google `DateScrubberView` grammar), so the rail reads
     as a labeled index instead of a ruler. The stride grows if a library has more years than fit.
+    A label is also faded by its distance from the thumb (full within ~5% of the rail, gone beyond
+    ~23%), so the years around the current place lead and distant ones do not read as permanent
+    chrome.
   - **At rest it is a mark.** A 2dp pill with a 1dp canvas edge sits at the current place in the
     library, using the same two-tone grammar as the list scroll thumb. It is ink, not a control:
     the 48dp finger strip exists only while the rail is really up, so it never eats a photo's tap.
@@ -93,7 +96,9 @@ LazyVerticalGrid: [title] [header d0][cells d0…][header d1]…   (grid index =
     below 400dp/s, never per row.
   - A cancelled gesture restores the previous viewport. A drag of 120 items or more offers "Back to
     where you were". A tap on the mark (or a no-move press on the visible rail) opens the date
-    picker. The rail's semantics live on its own 48dp node, never the width of the grid.
+    picker. The rail's semantics live on its own 48dp node, never the width of the grid; the
+    full-size drawing layer carries no semantics at all (D40, guarded by
+    `AllScreenTest.noWideSilentSemanticsNodeCoversThePhotoGrid`).
 - **Floating day pill.** Once the real day header has scrolled off (first visible item is media, or a
   header dragged past 28dp), a sand pill at the top centre says the full day and opens the date
   picker. It stays while the header is gone instead of fading after scroll, and yields to the "New
@@ -102,7 +107,7 @@ LazyVerticalGrid: [title] [header d0][cells d0…][header d1]…   (grid index =
 - **Density readout.** A pinch names the stop it is on ("4 per row") in a leaf pill over the grid,
   with one `Detent` tick per committed stop. `PinchState.previewColumns` changes only on commit;
   the readout is not chrome and is absent when the fingers are.
-- **Selection.** Long press (Initial pass, consumed only once recognized) starts it, selecting exactly the pressed photo. Extending the range — and the 72dp edge auto-scroll that moves content under the finger — waits for a real drag past touch slop, so a still press can never sweep the row and the row below. Dragging applies a range relative to the press, and leaving the range restores each cell's prior state. Selection is by stable `MediaId`; select-all is stored inverted (all minus exclusions), so the count covers the whole snapshot including unloaded blocks. The top bar shows the live count, Select all / Deselect all, and Back or the close control exits selection. Tapping a selected tile toggles it off; a selection that reaches zero exits unless it is `sticky`.
+- **Selection.** Long press (Initial pass, consumed only once recognized) starts it, selecting exactly the pressed photo. Extending the range — and the 72dp edge auto-scroll that moves content under the finger — waits for a real drag past touch slop, so a still press can never sweep the row and the row below. Dragging applies a range relative to the press, and leaving the range restores each cell's prior state. Selection is by stable `MediaId`; select-all is stored inverted (all minus exclusions), so the count covers the whole snapshot including unloaded blocks. The top bar says “Select” and owns Select all / Deselect all and the close control; the **live count and the actions live in `SelectionActionSheet`** at the bottom (see [create.md](create.md)). That sheet is a non-modal card: Create, Open (one photo), Share, Add to collection, Move to Locked and Trash in a horizontally scrolling rail, with Create's Collection/Collage tray opening in place. The order photos were picked is kept (`SelectionState.explicitIds`), so a collage and a share receipt read in the owner's order. Tapping a selected tile toggles it off; a selection that reaches zero exits unless it is `sticky`.
 - **The day is a batch unit (the header pivot).** A day header is a handle for its own day. From a
   cold grid, a **long press** on the header opens selection mode (`SelectionState.begin()`, so Back
   and the close control are live while ids resolve) and takes the day; while selecting, a tap does
@@ -116,7 +121,7 @@ LazyVerticalGrid: [title] [header d0][cells d0…][header d1]…   (grid index =
   instrument and marks that day's interval on its photo-count scale. Leaving selection mode restores
   the plain date. Nothing outside the tapped day is ever touched, and select-all semantics are
   unchanged (it still clears holds). See [the day pivot](#16-november-2026--the-day-pivot) below.
-- **Expand into the viewer (`onOpenMediaInSelection`).** Two entry points share one contract. Every selected tile carries a quiet on-media expand disc at its bottom-end (arrival on `LumaMotion.arrive`): a 26dp disc with a 48dp target in cells at least 96dp wide, and a 24dp disc with a 36dp target in denser cells. Independently of density, the selection bar leads with a full-size **Open** action (`LumaIcons.FitScreen`) whenever exactly one photo is selected (and never on picker tasks). Either path marks the selection `sticky` and opens `ViewerRoute(selecting = true)`, which shows a persistent Select / Deselect pill. Back from the viewer returns to this same selection — count, select-all and tap-to-toggle intact, even with nothing selected — and the next Back or the cross leaves selection mode. The selection itself is hoisted to `:app` (`AllScreen(selection = …)`) so the viewer overlay can read and toggle it without features depending on each other, and it is saveable across process death.
+- **Expand into the viewer (`onOpenMediaInSelection`).** Two entry points share one contract. Every tile in the grid carries a quiet on-media expand disc at its bottom-end while selection is active — the chosen photos at full strength, the rest subdued — so any photo can be read without dropping the selection. It is a 26dp disc with a 48dp target in cells at least 96dp wide, and a 24dp disc with a 36dp target in denser cells. Independently of density, the selection bar leads with a full-size **Open** action (`LumaIcons.FitScreen`) whenever exactly one photo is selected (and never on picker tasks). Either path marks the selection `sticky` and opens `ViewerRoute(selecting = true)`, which shows a persistent Select / Deselect pill. Back from the viewer returns to this same selection — count, select-all and tap-to-toggle intact, even with nothing selected — and the next Back or the cross leaves selection mode. The selection itself is hoisted to `:app` (`AllScreen(selection = …)`) so the viewer overlay can read and toggle it without features depending on each other, and it is saveable across process death.
 - **Return to the photo last read (`viewerReturn`).** `:app` records the viewer's settled photo per entry (`onCurrentChanged`) and hands it back only when the close animation starts (`onCloseStarted`), so the grid is positioned once, while the viewer's fade still covers it. `AllViewModel.revealOnReturn` resolves the id through the current `TimelineLayout` — one indexed row read for its day/sort key, then its rank inside that day (`TimelineRepository.ordinalOf`) — and calls `requestScrollToItem` once. The offset is `viewerReturnScrollOffset(statusBar, one gutter)`: the settled row's top is one gutter below the status bar and the previous row ends exactly at the bar edge, so no clipped sliver leaks below it (14 November 2026). The viewer only flies when the tile is already at that resting line (or is the opened photo); otherwise it fades and this path scrolls under the fade, so a fast swipe-and-close is deterministic. Nothing scrolls on a swipe, nothing composes the hidden grid per page, and no catalog scan happens. If the id is gone (trashed or deleted elsewhere) the grid stays put rather than jumping to the top; if it is the photo the viewer opened at, no scroll is needed. The shared-element flight now uses the same id: `:app` passes a `ViewerReturnTarget` over this bridge, so the close lands in the tile (see below).
 - **Show in All (`revealAlways`, 25 November 2026).** Details > When is a deliberate jump, not a close: the viewer may sit over a folder, person or search result, so `:app` trims to the All root and sends a `ViewerReturnRequest` with `revealAlways = true`. All waits out Loading/Discovering instead of dropping the request, resolves the id, and verifies the ordinal really holds that media before moving (a one-row block read) — `ordinalOf` otherwise falls back to a neighbour, which would land on a stranger. The landed tile wears a 2dp accent `RevealHalo` for about a second (one cell composes it, read in `graphicsLayer`), and the floating day pill names the section. A hidden, deleted, permission-blocked or absent target shows `all_reveal_missing`; it never jumps to index 0. Full contract and edges: [Show in All](#25-november-2026--show-in-all).
 - **Grid-follow while the viewer is open (`followSettled`).** The same machinery runs once per
@@ -138,7 +143,8 @@ LazyVerticalGrid: [title] [header d0][cells d0…][header d1]…   (grid index =
 - **Trash.** The selection bar's Trash asks first ("Move N items to Trash?") and then calls `AllViewModel.trashSelection(SelectionSnapshot)`. The ViewModel resolves the snapshot against the exact timeline layout: explicit ids directly, or a bounded 1,000-row keyset walk for an inverted select-all. `core:data`'s `PhotoActionRunner` calls the existing `TrashRepository`; MediaStore sources raise the system consent dialog through `AllConsentEffect`, everything else completes immediately. Nothing is permanently deleted here - the result carries the repository's `UndoToken`. On success the timeline re-snapshots at the current anchor (so rows leave without a jump) and a snackbar says "N items moved to Trash" with **Undo**; Undo restores the same token and re-snapshots. A declined dialog or a failure never claims success; failures use the same plain-language `LumaError` copy as Folders. A failed vault move is the one move-specific line, `AllMessage.MoveFailed` — “Couldn't move this photo.” or “Not enough space to move this photo.” — because `PhotoActionRunner` catches a thrown or starved writer and names it instead of letting it escape. The same runner and the same words are used by the viewer's More sheet, so the two surfaces cannot drift.
 - **Recently deleted entry.** View options offers "Recently deleted" in the places group above the display settings, which pushes `RecentlyDeletedRoute` above the All entry. The back stack keeps All's scroll, sort and anchor, so Back returns to exactly the same place. The screen itself (restore, Delete forever, Empty, expiry groups, empty state, consent) lives in `:feature:folders`; All does not duplicate it.
 - **Restore.** `ScreenMemory`'s saver computes the anchor at save time. `onScreenStart` lands on it after the first layout. In-process returns use the saveable `LazyGridState`.
-- **Chrome and insets.** `AllScreen` composes `LumaRootScaffold`, which owns the root dock, its clearance and the window insets. The grid pads with `LumaRootInsets.contentPadding(OUTER_INSET)`; the date rail and Return pill use `LumaRootInsets.contentBottom`. The root header is the grid's title item (it scrolls); the picker's bar is a Column sibling above the grid, while the selection bar floats over the grid without changing its viewport or scroll offset (see 25 November below), and `dockVisible = false` in both modes. All never reads `dock.contentClearance` or applies status-bar padding itself. Since 14 November 2026 the scaffold also hosts the All/Folders/Explore swipe (`paging?.swipe(…)`, gated by `RootPageGesture`) and the active-tab reselect (`reselectToken` → `animateScrollToItem(0)`), both suppressed by a sheet, dialog, picker task or batch selection. See [interaction polish](../development/interaction-polish-2026-11-14.md).
+- **Chrome and insets.** `AllScreen` composes `LumaRootScaffold`, which owns the root dock, its clearance and the window insets. The grid pads with `LumaRootInsets.contentPadding(OUTER_INSET)`; the date rail and Return pill use `LumaRootInsets.contentBottom`. The root bar is the grid's title item (it scrolls); it carries the real count and View options, never the word "All" — the dock already names the page. The picker's bar is a Column sibling above the grid, while the selection bar floats over the grid without changing its viewport or scroll offset (see 25 November below), and `dockVisible = false` in both modes. All never reads `dock.contentClearance` or applies status-bar padding itself. Since 14 November 2026 the scaffold also hosts the All/Folders/Explore swipe (`paging?.swipe(…)`, gated by `RootPageGesture`) and the active-tab reselect (`reselectToken` → `animateScrollToItem(0)`), both suppressed by a sheet, dialog, picker task or batch selection. See [interaction polish](../development/interaction-polish-2026-11-14.md).
+- **Arrival (26 November 2026).** All deliberately has no page entrance: it is the anchor you return to, the dock pill is that travel, and the grid is simply there. Folders and Explore use the shared `Modifier.lumaPageArrival()` (opacity only: the final 8% over 160 ms, draw-phase; the page never translates, so the title, tabs and their selection rule stay put; reduced motion uses the short fade) because they are spaces you enter and their content can load or replace.
 
 ## 4. Decisions and why
 
@@ -150,7 +156,7 @@ LazyVerticalGrid: [title] [header d0][cells d0…][header d1]…   (grid index =
 | Rows ordered by `(day, key, id)` | Row order is identical to bucket order by construction, even across time-zone changes. |
 | Gestures in the Initial pass | A tap still reaches the tile and a drag still scrolls; a recognized long press or pinch consumes, so no stray click or scroll. |
 | Drag-select starts only past touch slop | The press alone selects one tile. Auto-scroll moving content under a still finger was selecting the rest of the row and the row below (reported). |
-| Expand affordance on every selected photo | Selection is a mode, not one disc. Cells ≥ 96dp use the full 48dp target; denser cells use a 36dp target and a 24dp disc so the affordance never disappears. The selection bar's **Open** action remains the full-size path at every density. |
+| Expand affordance on every photo while selecting | Selection is a mode, not one disc. Chosen tiles use the full 48dp target; unselected tiles keep the same target but a subdued disc, so any photo can be opened without leaving the mode. Denser cells use a 36dp target and a 24dp disc so the affordance never disappears. The selection bar's **Open** action remains the full-size path at every density. |
 | Selection hoisted to `:app` | The viewer overlay reads and toggles the same selection while features stay independent; saveable with the back stack. |
 | Return scroll once, at close, never per swipe | Swiping is reading, not grid navigation; moving the hidden grid per settle would recompose it and could fight the pager. The close hook runs while the viewer still covers the grid, so the user never sees the reposition. The id is resolved through the layout (two indexed reads), not by scanning. Rejected: a per-swipe `ensureVisible`, and jumping to index 0 when the photo is gone. |
 | Follow the settled tile once, for the close flight | The shared-element flight needs the tile laid out at close time; one scroll per settle, behind an opaque viewer, is invisible and cheaper than resolving bounds at close (which may not be laid out yet). Rejected: scrolling on every drag frame, or composing the covered grid per page. |
@@ -427,3 +433,39 @@ Edge cases, all deliberate:
 - **Repeat tap**: impossible once the viewer is gone; `onViewerReturnHandled` clears any late request.
 
 Tests: `ViewerReturnTest` (explicit opened-photo reveal, missing ordinal), `DetailsRevealTest` (library / loading / Locked / hidden folder), `:feature:all:testDebugUnitTest`, `:feature:viewer:testDebugUnitTest`, `:app:compileDebugKotlin`. Design contract: [viewer-details.md §5.3](../design/viewer-details.md#53-when); viewer hand-off: [viewer.md](viewer.md#3-how-it-works).
+
+## Covered by a viewer: no work behind the glass (25 November 2026)
+
+- **Inserts wait.** `AllViewModel`'s catalog collector used to publish (reload three timeline
+  blocks, swap the layout, scroll) when All was detached behind the viewer, up to 4×/s during
+  indexing. Pure inserts while `controller == null` now only set `newItemsPending`; `attach()`
+  publishes once at the detached anchor. Mutations (a photo left, a day changed) still settle
+  under the viewer, because the covered grid must be right when it returns.
+- **The first-viewport sampler stops.** `AllFirstGrid.sample` used to poll visible tiles at 5 Hz
+  for the life of the screen. It now stops as soon as `viewportCompletedAtMs` is set.
+- **The opening rect is read on the tap event**, not from grid layout state during the viewer's
+  composition (`PendingOpening` in `LumaNavDisplay`). A restored entry falls back to one live
+  `boundsOf` read.
+- **A scrub survives a relayout.** The date rail's pointer input is keyed on `motion`/`scrub` only;
+  it refreshes the current layout's month/year landmarks from a plain holder on each pointer event.
+  Discovery publishing a new layout no longer restarts the gesture and cancels a finger mid-scrub.
+
+
+## 3 December 2026 freshness and navigation amendment
+
+Explicit dock switches use the root body arrival; launch, child return and reselect do not replay
+it. The scrolling All bar stays outside that drawing transform, while retaining its lazy-grid
+position. Root swipes do not add a second arrival. The three roots no longer repeat their dock label
+in display type: the bar carries the real count (All, Folders) or actions only (Explore).
+
+The photographic header is not a paging surface. A horizontal drag that begins on the All title, on
+the Memories shelf or in the gap between them is claimed by that region (`rootSwipeGuard`) and never
+changes All ↔ Folders ↔ Explore; a drag beginning on the timeline still pages. This is separate from
+the shelf's own horizontal scroll, which the guard does not interrupt.
+
+New catalog rows publish with the current photo/offset anchor when All is visible and idle,
+instead of waiting indefinitely for a return to the top. Inserts during scrolling or pinch wait
+for idle; a final publication guard also covers a gesture beginning during async block reads.
+Covered grids still defer insert-only work until attach. Mutations such as removal keep their
+immediate publication path. Verification and physical timing evidence are recorded by the parent
+integration pass; these rules alone do not establish measured latency.

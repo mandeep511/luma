@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -16,6 +17,7 @@ import app.luma.core.model.FolderSummary
 import app.luma.designsystem.component.LumaBottomSheet
 import app.luma.designsystem.component.LumaListRow
 import app.luma.designsystem.component.LumaSwitch
+import app.luma.designsystem.component.lumaScrollIndicator
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.theme.LumaTheme
 import app.luma.feature.people.R
@@ -45,7 +47,11 @@ internal fun IndexedFoldersSheet(
         // The list owns scrolling; a nested scrollable body would fight it.
         scrollableBody = false,
     ) {
-        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 468.dp)) {
+        val listState = rememberLazyListState()
+        LazyColumn(
+            Modifier.fillMaxWidth().heightIn(max = 468.dp).lumaScrollIndicator(listState),
+            state = listState,
+        ) {
             item(key = KEY_INDEX_SCOPE_INTRO, contentType = TYPE_INDEX_SCOPE_TEXT) {
                 Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
                     LumaText(

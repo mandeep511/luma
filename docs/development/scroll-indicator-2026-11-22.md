@@ -20,7 +20,7 @@ grammar, reduced to what any list can honestly say.
 
 - Content shorter than **two viewports** draws nothing: a thumb on a short page is noise.
 - The strip is inert while the thumb is hidden, so it never steals a photo tap.
-- It appears while a drag or fling moves, lingers **1200ms** after motion stops, then fades.
+- It appears while a drag or fling moves, lingers **1800ms** after motion stops, then fades.
 - `labelAt` is optional and page-owned. People names the person; Person detail names the date;
   Search and Folders fall back to an honest `412 / 2,000`. With no label the scrubbing pill states
   the same position instead of inventing a section.
@@ -56,7 +56,7 @@ no halo, no shadow and no full-width scrim. The edge is local to the thumb and 1
 | Event | Value | Easing |
 |---|---|---|
 | Appear | `120ms` | `LumaEasing.Decelerate` |
-| Linger after motion stops | `1200ms` | - |
+| Linger after motion stops | `1800ms` | - |
 | Fade out | `240ms` | `LumaEasing.Accelerate` |
 
 The values live in `LumaDurations.SCROLLBAR_FADE_IN`, `SCROLLBAR_LINGER` and `SCROLLBAR_FADE_OUT`
@@ -82,7 +82,7 @@ there; without the cache that formatting ran on every frame of a scroll.
 
 ### Reduced motion
 
-`LumaTheme.motion.reduced` swaps both fades for `snap()` but keeps the 1200ms linger. The thumb is
+`LumaTheme.motion.reduced` swaps both fades for `snap()` but keeps the 1800ms linger. The thumb is
 shown and hidden instantly; it still does not flash on a stationary list, and it still leaves after
 the same pause. No travel, scale or fade is added by this component, so the reduced path is the same
 information with the ramp removed.
@@ -106,17 +106,14 @@ the finger-down state: one signal for "you are holding it", not a second decorat
 Nothing in the indicator uses text or sp-based geometry. It reads identically at font scale 2.0
 because its width, length and insets are all dp.
 
-### Position model
+### Position model (superseded 4 December 2026)
 
-`ScrollState` gives an exact range. Lazy lists and grids expose item-sized layout facts rather than a
-pixel content length, so the reader takes the visible span, derives the local item pitch, and maps
-`firstIndex × pitch + offset` onto the range. This is monotonic and smooth on the uniform rows and
-photo grids this app scrolls; it is an orientation cue, not a draggable scrubber. The minimum length
-means the thumb never degenerates to a dot in a large library.
-
-`canScrollBackward || canScrollForward` is the authority for "there is a range"; a layout estimate
-never invents a thumb when the content fits. `ScrollState.maxValue` is the authority for plain
-scrollers.
+The original reader took the visible span, derived a local item pitch and mapped
+`firstIndex × pitch + offset` onto an estimated content length. That estimate wobbled when a header
+entered the viewport and jumped when a page appended. The 4 December section below replaces it
+with an item fraction over an expected total and a frame-time spring. `ScrollState` still reports an
+exact range and `canScrollBackward || canScrollForward` is still the authority for "there is a
+range"; `ScrollState.maxValue` is still the plain-scroller authority.
 
 ## The label pill (25 November 2026)
 
@@ -130,6 +127,99 @@ Only the All date rail shows a mark at idle. List thumbs stay transient: time is
 library must never hide, but a permanent thumb on Settings, a sheet or a picker is chrome with no
 job. The label remains page-owned (`labelAt`); pages with no honest section name stay quiet and use
 the position only while scrubbing.
+
+## Position and motion rework (4 December 2026)
+
+The 22 November model estimated a lazy page's content length as `totalItems × local pitch` and
+eased the drawn thumb toward the resulting pixel fraction with `42% of the gap per frame`. Two
+things aged badly on paged surfaces:
+
+1. **The pitch was a viewport fact, not a content fact.** A day header entering a grid changed the
+   average pitch, so the estimator moved even without the user touching the list.
+2. **A page append changed the denominator in one step.** On Folders a page is 256 items; against
+   1,024 loaded items the thumb travelled a quarter of its track in a single frame. The 42%
+   per-frame ease was frame-rate dependent (twice as fast at 120 Hz) and visually read as a snap.
+
+Google's `DateScrubberView` was re-read as the reference. Its `algy`/`algp` pair derives the thumb
+position from a section index — `(indexOfKey + 1) / (sections + 1)` — not from a pixel offset, and
+only enables the scrubber at 100+ items and 12+ sections. Its travel is a clean `(height - thumb) ×
+fraction`, and its states are separate 100 ms / 150 ms width reveals. That is the same split this
+pass adopts: an index-derived fraction, a separate drawn length, and spring-backed transitions.
+
+The current model is:
+
+- **Position is an item fraction, not a pixel offset.** `firstVisibleItemIndex` plus the fraction of
+  that item scrolled past (`firstVisibleItemScrollOffset / itemHeight`), divided by the expected
+  item count. Item indices do not wobble when a header or a shorter row enters the viewport.
+- **A known total is the denominator.** `lumaScrollIndicator(..., expectedItemCount = …)` maps the
+  thumb against the whole folder/person from the first page. Folder detail passes
+  `FolderSummary.folder.itemCount` (or a collection's `itemCount`) plus the footer row while more
+  pages exist; a person page passes `PersonCard.photoCount` plus loaded nearby suggestions. When
+  the total is unknown, the loaded count remains the estimate and the spring below absorbs the
+  append.
+- **The end of the loaded region is not the end of the track.** A reader forces fraction `1` only
+  when `canScrollForward` is false **and** the expected count has been reached; otherwise it keeps
+  the ratio to the expected total. That removes the "thumb parks at the bottom, then jumps up on
+  the next page" loop.
+- **A frame-time spring replaces the per-frame lerp.** `LumaScrollSpring` integrates in seconds
+  (sub-stepped at 120 Hz), so 60 Hz and 120 Hz settle identically. Position is very slightly
+  under-damped (ζ ≈ 0.86) for one soft settle; thumb length uses a softer, near-critically damped
+  spring so a growing denominator reads as breathing rather than a one-frame shrink.
+- **The follow loop lives through the linger.** A page that lands just after the finger stops still
+  settles while the thumb is visible. A new gesture snaps to the measured position first, so a
+  scroll never begins with a glide from a previous session.
+- **The grab is relative.** The point of the thumb under the finger is preserved
+  (`grabOffset`), so grabbing an edge no longer teleports the thumb centre to the finger. The list
+  is only asked to move when the mapped index changes, instead of once per pointer event.
+- **A scrub cannot promise unloaded items.** A paged grid can draw the thumb against the whole
+  library but cannot move past its last loaded item. The drag therefore stops at the loaded edge
+  with a 24dp elastic give (`ScrollIndicatorDefaults.ScrubGive`), and each event at that stop asks
+  for the last loaded item so the page effect fetches the next page. On release the thumb travels
+  at most that give back, never the hundreds of pixels a full-track drag used to glide. This is the
+  honest physical stop; the alternative — drawing the thumb at the finger and snapping back — was
+  the visible failure the owner reported.
+- **The thumb answers the hand.** It firms and stretches with scrub speed (`scrubSpeed`, bounded to
+  22%) and springs back on release. This is the only new decoration; it is bounded so it never
+  reads as a rubber toy.
+
+Verification is host-side and pure: `ScrollIndicatorGeometryTest` covers the item fraction, the
+page-append stability with a known total, the loaded-edge guard, the intra-item clamp, the
+spring's no-teleport rule, 60/120 Hz equivalence and settle. The Robolectric pixel test now also
+pins the append end to end: a 100-row list inside a known 200-row surface, scrolled to row 40, then
+the second page lands — the drawn thumb top does not move (within 2 px). Its control, the same
+append without a known total, asserts the thumb visibly moves up, so the measurement has teeth.
+A third pixel test drags the thumb beyond a loaded 100-item page inside a known 200-item surface:
+the thumb is not drawn at the unreachable bottom, and release moves it at most the elastic give.
+The existing pixel tests prove the thumb draws only while visible, hides after the linger, and
+moves a real list when grabbed. Build: `:core:designsystem:testDebugUnitTest` green (6/6 in
+`LumaScrollIndicatorTest`); `:feature:folders` and `:feature:people` tests green against the new
+parameter.
+
+The All date rail is unchanged except for its year labels: annotations are now faded by their
+distance from the thumb (full inside ~5% of the rail, gone beyond ~23%), so the rail reads as a
+local index of the years around the current place instead of a permanent list of every year. The
+thumb, geometry, detents and scrub gesture on the main page are untouched.
+
+### Device qualification (4 December 2026)
+
+A 600-item folder was seeded on the emulator and opened through `luma://folder/3`. Three screen
+recordings of repeated flings produced 285 frames with the thumb detected in the trailing margin:
+
+| Run | Thumb top first→last | Net | Largest upward step |
+|---|---|---|---|
+| 1 | 306 → 433 px | +127 px | 1 px |
+| 2 | 458 → 511 px (20.4% of the track ≈ 122 items) | +53 px | 1 px |
+| 3 | 598 → 673 px (28.2% ≈ 169 items) | +75 px | 1 px |
+
+Run 2 crosses the 120-item first-page boundary; run 3 is only reachable after the 256-item append
+landed. The thumb never moved up beyond 1 px of sampling jitter.
+
+A deliberate scrub was then recorded on the same build. The active thumb showed the **400 / 601**
+pill, its top was 1389 px before release, and 1339 px after the spring settled: **50 px = 19 dp**,
+inside the 24 dp give. The old behavior would have been a full-track glide from the bottom. The
+thumb then faded after the 1800 ms linger. The emulator's system process later ANR'd (it is a
+resource-starved shared emulator, not the app); the host tests and these recordings are the
+qualification evidence.
 
 ## Files
 
@@ -174,6 +264,14 @@ the position only while scrubbing.
 | Choose-me | `feature/people/.../ChooseMe.kt:108` |
 | People review | `feature/people/.../Review.kt:266` |
 | Tag face | `feature/people/.../TagFace.kt:164` |
+| People whole-group merge sheet (capped inner list) | `feature/people/.../PeopleSheets.kt` (`MergeSheet`) |
+| People AI folder-scope sheet (capped inner list) | `feature/people/.../IndexedFoldersSheet.kt` |
+| Organize collection/destination sheets (capped inner lists) | `feature/folders/.../OrganizeSheets.kt` |
+| Search idle and no-result panels | `feature/search/.../SearchStates.kt` |
+| Wardrobe setup | `feature/wardrobe/.../SetupContent.kt` |
+| Editor and video-editor control panels | `feature/editor/.../EditorRoot.kt`, `.../VideoEditorRoot.kt` |
+| Collage tool controls | `feature/all/.../create/CollageScreen.kt` |
+| Diagnostics | `feature/diagnostics/.../DiagnosticsNavigation.kt` |
 | Settings root | `feature/settings/.../RootPage.kt:110` |
 | Settings child pages | `feature/settings/.../SettingsPage.kt:134` |
 | Viewer details sheet | `feature/viewer/.../DetailsSheet.kt:307` |
@@ -197,15 +295,9 @@ deliberately left alone (outfit builder, wardrobe review).
 | Surface | Reason |
 |---|---|
 | All / Locked / selection grid when the date rail is eligible (`TimelineGrid.kt:132`) | The interactive date rail is already the position indicator on the trailing edge, and it appears on the same scroll/fling trigger. A second 3dp thumb at the same edge would overlap the rail, compete with an instrument the owner can actually use, and break one-owner-per-system. The photo picker, and a library below `MIN_ITEMS_FOR_RAIL` (where the rail is absent), opt into the quiet thumb (`AllNavigation.kt`, `DateRail.kt:381`). |
-| Editor and video-editor rails (`EditorRoot.kt:315`, `VideoEditorRoot.kt:219`, `:254`) | These are tool rails beside a photo canvas, not reading scrolls. The canvas is the focus; a second position cue adds chrome. |
-| Wardrobe setup (`SetupContent.kt:69`) | A short two-section setup form; it fits on the target phone and is not a browsing surface. |
-| Search empty/error panels (`SearchStates.kt:70`, `:381`) | Short explanations, not lists. |
 | Invitation callout (`InvitationCallout.kt:153`) | A short callout, not a scroll surface. |
 | Add provider (`AddProviderSheet.kt:227`) | A short credential form inside a sheet/dialog. |
-| Organize sheets (`OrganizeSheets.kt:134`, `:216`) | Capped 360dp picker lists inside sheets: deliberately short, nested secondary scrollers. |
-| `PeopleSheets.kt:370` | File is owned by the concurrent People/person-picker work. The default sheet body still gets the automatic thumb; the capped inner list is not opted in to avoid a conflicting edit. |
 | Nested grids in `OutfitBuilderContent.kt:381` and `ReviewContent.kt:232` | Nested inside an outer scroller that already carries the thumb. One thumb per viewport. |
-| Diagnostics (`DiagnosticsNavigation.kt:131`) | Developer diagnostics, not part of the owner-facing scroll grammar. |
 | Horizontal rails (`LazyRow`, `horizontalScroll`, mark-up/adjust panels) | Horizontal, out of scope for a vertical indicator. |
 | Anything in `app/src/main` | No vertical scroll surface lives there; screens are assembled in feature modules. |
 
@@ -214,6 +306,11 @@ deliberately left alone (outfit builder, wardrobe review).
 - `core/designsystem/src/test/kotlin/app/luma/designsystem/ScrollIndicatorGeometryTest.kt` — pure
   geometry: zero range hides, insets clamp, 44dp floor at a 23k-item size, linear offset, RTL
   mirroring, visibility requires both range and reveal.
+- `core/designsystem/src/test/kotlin/app/luma/designsystem/ScrollSurfaceCoverageTest.kt` - scans
+  every production `src/main/kotlin` file for `LazyColumn`, `LazyVerticalGrid` or `verticalScroll`
+  and fails if the file does not apply `lumaScrollIndicator`. The only allowlist entries are the
+  developer component catalog and a KDoc mention. This is the guard against the class of miss the
+  owner reported: top-level pages wired, child pages and sheets forgotten.
 - `core/designsystem/src/test/kotlin/app/luma/designsystem/component/LumaScrollIndicatorTest.kt` -
   Robolectric native-graphics capture: a 100-row list draws a non-canvas pixel in the trailing strip
   while it animates and none after linger+fade; a 3-row list draws none. A second test puts a real

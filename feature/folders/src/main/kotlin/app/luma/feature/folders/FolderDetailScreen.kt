@@ -22,17 +22,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -73,7 +77,9 @@ import app.luma.designsystem.component.LumaTileState
 import app.luma.designsystem.component.LumaToolbarAction
 import app.luma.designsystem.component.LumaTopAppBar
 import app.luma.designsystem.icons.LumaIcons
+import app.luma.designsystem.photo.LocalPhotoGridTarget
 import app.luma.designsystem.photo.photoActionLabel
+import app.luma.designsystem.photo.rememberLazyPhotoGridTarget
 import app.luma.designsystem.theme.LumaHapticEvent
 import app.luma.designsystem.theme.LumaTheme
 import dev.zacsweers.metrox.viewmodel.metroViewModel
@@ -103,6 +109,11 @@ public fun FolderDetailScreen(
     onMoveToLocked: (LongArray) -> Unit = {},
     onAddPhotosHere: ((FolderId) -> Unit)? = null,
     onOpenMediaWithSort: ((MediaId, MediaSort) -> Unit)? = null,
+    /**
+     * Makes a collage from an explicit 2–9 photo selection. Folder album creation already lives in
+     * Organize ("New album"); this is the one creation Folders lacked. Null hides the action.
+     */
+    onCreateCollage: ((List<Long>) -> Unit)? = null,
     viewModel: FolderDetailViewModel = metroViewModel(),
     grid: LazyGridState = rememberLazyGridState(),
 ) {
@@ -116,6 +127,7 @@ public fun FolderDetailScreen(
         },
         onOpenSources = onOpenSources,
         onAddPhotosHere = onAddPhotosHere?.let { add -> { add(folderId) } },
+        onCreateCollage = onCreateCollage,
         modifier = modifier,
         vm = viewModel,
         grid = grid,
@@ -130,6 +142,8 @@ public fun CollectionScreen(
     onOpenMedia: (MediaId) -> Unit,
     modifier: Modifier = Modifier,
     onOpenMediaWithSort: ((MediaId, MediaSort) -> Unit)? = null,
+    /** Makes a collage from an explicit 2–9 photo selection; null hides the action. */
+    onCreateCollage: ((List<Long>) -> Unit)? = null,
     viewModel: FolderDetailViewModel = metroViewModel(),
     grid: LazyGridState = rememberLazyGridState(),
 ) {
@@ -143,6 +157,7 @@ public fun CollectionScreen(
         },
         onOpenSources = {},
         onAddPhotosHere = null,
+        onCreateCollage = onCreateCollage,
         modifier = modifier,
         vm = viewModel,
         grid = grid,
@@ -157,11 +172,17 @@ private fun MediaGridScreen(
     onOpenSources: () -> Unit,
     onMoveToLocked: (LongArray) -> Unit,
     onAddPhotosHere: (() -> Unit)?,
+    onCreateCollage: ((List<Long>) -> Unit)?,
     modifier: Modifier,
     vm: FolderDetailViewModel,
     grid: LazyGridState,
 ) {
     LaunchedEffect(vm, source) { vm.load(source) }
+    // A warm cached page must not keep observing the catalog while another page is on screen.
+    DisposableEffect(vm) {
+        vm.onScreenVisible()
+        onDispose { vm.onScreenHidden() }
+    }
     val header by vm.header.collectAsStateWithLifecycle()
     val gridItems = vm.items
     // Sort changes the order under the same keys; keeping the scroll row would anchor to a
@@ -235,6 +256,26 @@ private fun MediaGridScreen(
             )
         }
 
+    // The viewer's shared-element hand-off for this grid. The holder is scoped to this navigation
+    // entry by `:app`; the target only answers while the grid is actually laid out.
+    val hiddenMediaId = remember { mutableStateOf<Long?>(null) }
+    val currentItems by rememberUpdatedState(gridItems.items)
+    val indexOfMedia = remember {
+        { id: Long -> currentItems.indexOfFirst { it.id.value == id }.takeIf { it >= 0 } }
+    }
+    val gridTarget =
+        rememberLazyPhotoGridTarget(
+            grid = grid,
+            contentPadding = contentPadding,
+            indexOf = indexOfMedia,
+            hidden = hiddenMediaId,
+        )
+    val gridTargetHolder = LocalPhotoGridTarget.current
+    DisposableEffect(gridTargetHolder, gridTarget) {
+        gridTargetHolder?.target = gridTarget
+        onDispose { if (gridTargetHolder?.target === gridTarget) gridTargetHolder.target = null }
+    }
+
     val photoLabel = stringResource(R.string.folders_photo)
     val videoLabel = stringResource(R.string.folders_video)
     val ghost = (header as? DetailHeader.OfFolder)?.summary?.takeIf { !it.available }
@@ -290,12 +331,32 @@ private fun MediaGridScreen(
             // shorter contextual bar moved every cell under the finger and could turn a still
             // long-press into a range.
             if (selection.active) {
-                SelectionBar(header, selection)
+                SelectionBar(
+                    header = header,
+                    selection = selection,
+                    onCollage =
+                        onCreateCollage?.let { create ->
+                            if (collageSelection(selection.snapshot()) != null) {
+                                {
+                                    val ids = collageSelection(selection.snapshot())
+                                    if (ids != null) {
+                                        selection.clear()
+                                        create(ids)
+                                    }
+                                }
+                            } else null
+                        },
+                )
             } else {
                 DetailTopBar(header, onBack, onMore = { showMore = true })
             }
             if (ghost != null) UnavailableLine(ghost, total, onOpenSources)
-            Box(Modifier.weight(1f).fillMaxWidth().onSizeChanged { widthPx = it.width }) {
+            Box(
+                Modifier.weight(1f)
+                    .fillMaxWidth()
+                    .onSizeChanged { widthPx = it.width }
+                    .onGloballyPositioned { gridTarget.rootOffset = it.positionInRoot() }
+            ) {
                 DetailContent(
                     header = header,
                     items = gridItems,
@@ -304,6 +365,7 @@ private fun MediaGridScreen(
                     cellPx = cellPx,
                     actions = actions,
                     contentPadding = contentPadding,
+                    hiddenMediaId = hiddenMediaId,
                     onNearEnd = vm::loadMore,
                     onBack = onBack,
                     onOpenSources = onOpenSources,
@@ -488,7 +550,11 @@ private fun detailSubtitle(header: DetailHeader): String? {
  * the subtitle, so entering selection does not resize the chrome above the grid.
  */
 @Composable
-private fun SelectionBar(header: DetailHeader, selection: SelectionState) {
+private fun SelectionBar(
+    header: DetailHeader,
+    selection: SelectionState,
+    onCollage: (() -> Unit)? = null,
+) {
     val numbers = remember { NumberFormat.getIntegerInstance() }
     val count = selection.count
     val title =
@@ -501,6 +567,17 @@ private fun SelectionBar(header: DetailHeader, selection: SelectionState) {
         backContentDescription = stringResource(R.string.folders_cancel_selection),
         navigationIcon = LumaIcons.Close,
         actions = {
+            if (onCollage != null) {
+                // Contextual: it appears exactly when a collage is possible (2–9 explicit photos),
+                // so the bar never carries a dead control and never explains a limit in a place
+                // with no room for the sentence. A whole-folder select-all stays out: a collage is
+                // an arrangement of chosen photos, not a scope.
+                LumaLinkButton(
+                    stringResource(R.string.folders_collage),
+                    onClick = onCollage,
+                    modifier = Modifier.padding(end = 4.dp),
+                )
+            }
             Box(Modifier.padding(end = 8.dp)) {
                 LumaLinkButton(
                     stringResource(R.string.folders_select_all),
@@ -509,6 +586,17 @@ private fun SelectionBar(header: DetailHeader, selection: SelectionState) {
             }
         },
     )
+}
+
+/**
+ * The exact photos a collage may use, or null when this selection cannot make one. Select-all is a
+ * scope, not an arrangement, so it never becomes a collage; the editor itself holds 2–9.
+ */
+internal fun collageSelection(snapshot: SelectionSnapshot): List<Long>? {
+    if (snapshot.allSelected) return null
+    if (snapshot.count !in 2..9) return null
+    if (snapshot.ids.isEmpty()) return null
+    return snapshot.ids.toList()
 }
 
 @Composable
@@ -600,6 +688,7 @@ private fun DetailContent(
     cellPx: Int,
     actions: CellActions,
     contentPadding: PaddingValues,
+    hiddenMediaId: State<Long?>? = null,
     onNearEnd: () -> Unit,
     onBack: (() -> Unit)?,
     onOpenSources: () -> Unit,
@@ -609,6 +698,18 @@ private fun DetailContent(
 ) {
     val frames = remember(geometry.columns) { LumaStateMaterial.Frames(cells = 9, columns = 3) }
     val centered = Modifier.fillMaxSize().padding(top = 16.dp)
+    // The header already knows the folder's real extent. Fold that into the thumb's denominator
+    // (plus the footer row while more pages exist) so an append cannot shift the position.
+    val expectedItems =
+        remember(header, items.endReached) {
+            val media =
+                when (header) {
+                    is DetailHeader.OfFolder -> header.summary.folder.itemCount
+                    is DetailHeader.OfCollection -> header.collection.itemCount
+                    else -> 0
+                }
+            (media + if (items.endReached) 0 else 1).coerceAtLeast(0)
+        }
     when {
         header is DetailHeader.Missing ->
             LumaStatePanel(
@@ -636,7 +737,9 @@ private fun DetailContent(
                 cellPx = cellPx,
                 actions = actions,
                 contentPadding = contentPadding,
+                hiddenMediaId = hiddenMediaId,
                 onNearEnd = onNearEnd,
+                expectedItemCount = expectedItems,
                 modifier = Modifier.fillMaxSize(),
             )
         !items.endReached || items.loading -> LumaSkeletonGrid(columns = geometry.columns, rows = 4)

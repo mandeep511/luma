@@ -36,6 +36,7 @@ import app.luma.designsystem.component.LumaStateKind
 import app.luma.designsystem.component.LumaStateMaterial
 import app.luma.designsystem.component.LumaStatePanel
 import app.luma.designsystem.component.LumaStatePlacement
+import app.luma.designsystem.component.lumaScrollIndicator
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.theme.LumaTheme
@@ -65,9 +66,11 @@ internal const val SEARCH_STATE_TAG = "search-state"
 @Composable
 internal fun IdlePanel(controller: SearchController, contentPadding: PaddingValues) {
     val recent = controller.recent
+    val scroll = rememberScrollState()
     Column(
         Modifier.fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scroll)
+            .lumaScrollIndicator(scroll)
             .padding(contentPadding)
             .padding(horizontal = LumaTheme.spacing.screenMargin, vertical = 8.dp)
     ) {
@@ -160,16 +163,26 @@ private fun SectionLabel(text: String, modifier: Modifier = Modifier) {
  * changes; results append below without reflow when they arrive.
  */
 @Composable
-internal fun NotReadyPanel(controller: SearchController, contentPadding: PaddingValues) {
+internal fun NotReadyPanel(
+    controller: SearchController,
+    contentPadding: PaddingValues,
+    onOpenSettings: (() -> Unit)? = null,
+) {
     val formatter = rememberCountFormat()
     val titleFormat = stringResource(R.string.search_not_ready_title)
     val bodyFormat = stringResource(R.string.search_not_ready_body)
     val generic = stringResource(R.string.search_no_results_generic)
     val off = stringResource(R.string.search_coverage_off)
+    val disabledTitle = stringResource(R.string.search_coverage_status_consent_off)
+    val disabledBody = stringResource(R.string.search_understanding_off_body)
     val preparing = stringResource(R.string.search_coverage_preparing)
+    val loadingBody = stringResource(R.string.search_visual_loading_body)
     val restarting = stringResource(R.string.search_coverage_restarting)
     val throttled = stringResource(R.string.search_coverage_throttled)
     val failed = stringResource(R.string.search_coverage_failed)
+    val runtimeFailed = stringResource(R.string.search_coverage_runtime_failed)
+    val busyTitle = stringResource(R.string.search_visual_busy_title)
+    val busyBody = stringResource(R.string.search_visual_busy_body)
     val rebuilding = stringResource(R.string.search_coverage_rebuilding)
     val similarTitle = stringResource(R.string.search_similar_none_title)
     val similarBody = stringResource(R.string.search_similar_none_body)
@@ -185,10 +198,16 @@ internal fun NotReadyPanel(controller: SearchController, contentPadding: Padding
             bodyFormat,
             generic,
             off,
+            disabledTitle,
+            disabledBody,
             preparing,
+            loadingBody,
             restarting,
             throttled,
             failed,
+            runtimeFailed,
+            busyTitle,
+            busyBody,
             rebuilding,
             similarTitle,
             similarBody,
@@ -201,6 +220,12 @@ internal fun NotReadyPanel(controller: SearchController, contentPadding: Padding
                 val c = controller.coverage
                 val similar = controller.image != null && controller.text.isBlank()
                 when {
+                    !c.space(app.luma.core.model.IndexSpace.Visual).consented ->
+                        disabledTitle to disabledBody
+                    // A cold model is a load, not a failed search. Keep the calm preparing copy
+                    // even when the gateway's short request budget already expired.
+                    isLoadingVisual(controller.unavailableNow, controller.encoderReady) ->
+                        preparing to loadingBody
                     // A technical reason outranks the "no similar photos yet" copy: saying that
                     // while the encoder is loading (or the source is unreadable) is a lie.
                     controller.unavailable == SearchUnavailable.ReferenceUnavailable ->
@@ -214,6 +239,10 @@ internal fun NotReadyPanel(controller: SearchController, contentPadding: Padding
                     controller.unavailableNow == SearchUnavailable.Restarting -> restarting to off
                     controller.unavailableNow == SearchUnavailable.Throttled -> throttled to off
                     controller.unavailableNow == SearchUnavailable.RuntimeFailure -> failed to off
+                    controller.unavailableNow == SearchUnavailable.RuntimeError ->
+                        runtimeFailed to off
+                    controller.unavailableNow == SearchUnavailable.RuntimeBusy ->
+                        busyTitle to busyBody
                     // The corpus is being rebuilt into another space (or is paused): visual ranking
                     // is withheld on purpose, so this is never "no matching photo".
                     controller.unavailableNow == SearchUnavailable.Rebuilding -> rebuilding to off
@@ -233,10 +262,38 @@ internal fun NotReadyPanel(controller: SearchController, contentPadding: Padding
         material = SEARCH_STATE_MATERIAL,
         placement = LumaStatePlacement.LowerStart,
         action = {
-            LumaLinkButton(
-                stringResource(R.string.search_coverage),
-                onClick = { controller.coverageOpen = true },
-            )
+            if (
+                !controller.coverage.space(app.luma.core.model.IndexSpace.Visual).consented &&
+                    onOpenSettings != null
+            ) {
+                LumaLinkButton(
+                    stringResource(R.string.search_coverage_open_settings),
+                    onOpenSettings,
+                )
+            } else if (isLoadingVisual(controller.unavailableNow, controller.encoderReady)) {
+                // The model is still coming up; retrying now just adds another cold request.
+                LumaLinkButton(
+                    stringResource(R.string.search_visual_details),
+                    onClick = { controller.coverageOpen = true },
+                )
+            } else if (
+                when (controller.unavailableNow) {
+                    SearchUnavailable.Preparing,
+                    SearchUnavailable.TimedOut,
+                    SearchUnavailable.Restarting,
+                    SearchUnavailable.RuntimeBusy,
+                    SearchUnavailable.RuntimeFailure,
+                    SearchUnavailable.RuntimeError -> true
+                    else -> false
+                }
+            ) {
+                LumaLinkButton(stringResource(R.string.search_retry), controller::refreshCurrent)
+            } else {
+                LumaLinkButton(
+                    stringResource(R.string.search_coverage),
+                    onClick = { controller.coverageOpen = true },
+                )
+            }
         },
     )
 }
@@ -264,7 +321,7 @@ internal fun DocumentsEmptyPanel(
             controller.image == null &&
             controller.scope == SearchScope(hasText = true)
     if (!browsing) {
-        if (mode == SearchMode.NotReady) NotReadyPanel(controller, contentPadding)
+        if (mode == SearchMode.NotReady) NotReadyPanel(controller, contentPadding, onOpenSettings)
         else NoResultsPanel(controller, actions, cellPx, contentPadding)
         return
     }
@@ -376,9 +433,11 @@ internal fun NoResultsPanel(
     val done = controller.reformulated
     val formatter = rememberCountFormat()
     val locale = LocalConfiguration.current.locales[0]
+    val scroll = rememberScrollState()
     Column(
         Modifier.fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scroll)
+            .lumaScrollIndicator(scroll)
             .padding(contentPadding)
             .padding(top = 24.dp, bottom = 24.dp)
     ) {

@@ -613,6 +613,6 @@ class SettingsConsentRoutingTest {
         val controller = SettingsController(env, scope)
         controller.applyDeepLinkChange("ai.understand_enabled", "true")
         assertEquals(listOf(true to false), port.calls)
-        controller.snackbar.current?.dismiss()
+        controller.snackbar.current.lastOrNull()?.dismiss()
     }
 }

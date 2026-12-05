@@ -38,6 +38,7 @@ import app.luma.designsystem.component.LumaButton
 import app.luma.designsystem.component.LumaButtonSize
 import app.luma.designsystem.component.LumaButtonStyle
 import app.luma.designsystem.component.LumaTopAppBar
+import app.luma.designsystem.component.lumaScrollIndicator
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.theme.LumaTheme
 import app.luma.feature.diagnostics.model.DiagTab
@@ -130,7 +131,10 @@ fun DiagnosticsContent(controller: DiagnosticsController, onBack: () -> Unit) {
                 RangeChips(state.range, controller::selectRange, Modifier.padding(bottom = 4.dp))
             LazyColumn(
                 state = listState,
-                modifier = Modifier.weight(1f).navigationBarsPadding(),
+                modifier =
+                    Modifier.weight(1f)
+                        .navigationBarsPadding()
+                        .lumaScrollIndicator(listState),
             ) {
                 when (tab) {
                     DiagTab.Overview -> overviewTab(state, onChangeLevel)

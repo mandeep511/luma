@@ -42,6 +42,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.luma.designsystem.component.LumaBottomSheet
+import app.luma.designsystem.component.lumaScrollIndicator
 import app.luma.designsystem.component.LumaButton
 import app.luma.designsystem.component.LumaButtonStyle
 import app.luma.designsystem.component.LumaIconWell
@@ -348,7 +349,11 @@ internal fun MergeSheet(
         visible = visible,
         onDismissRequest = onDismiss,
         title = pluralStringResource(R.plurals.people_merge_title, people.size, people.size),
+        // The group list owns scrolling; apply the indicator to it rather than drawing a second
+        // thumb on the sheet body.
+        scrollableBody = false,
     ) {
+        val listState = rememberLazyListState()
         // Default target: a named person (most photos first), else the biggest group.
         val default =
             remember(people) {
@@ -364,7 +369,10 @@ internal fun MergeSheet(
             modifier = Modifier.padding(horizontal = 20.dp),
         )
         Spacer(Modifier.height(8.dp))
-        LazyColumn(Modifier.heightIn(max = 360.dp)) {
+        LazyColumn(
+            Modifier.heightIn(max = 360.dp).lumaScrollIndicator(listState),
+            state = listState,
+        ) {
             items(people, key = { it.key }, contentType = { MERGE_ROW }) { p ->
                 Row(
                     Modifier.fillMaxWidth()

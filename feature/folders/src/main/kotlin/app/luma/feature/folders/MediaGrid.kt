@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -26,7 +27,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.luma.core.imageloading.LoadPriority
-import app.luma.core.imageloading.PrefetchHandle
+import app.luma.core.imageloading.ViewportPrefetch
 import app.luma.core.imageloading.ThumbnailKey
 import app.luma.core.imageloading.ThumbnailPipeline
 import app.luma.core.imageloading.ThumbnailRequest
@@ -52,7 +53,6 @@ public const val FOLDER_GRID_TEST_TAG: String = "folder_grid"
 private const val T_MEDIA = 0
 private const val T_FOOTER = 1
 private const val K_FOOTER = -1L
-private const val PREFETCH_ROWS = 3
 private const val LOAD_AHEAD_ROWS = 6
 
 /**
@@ -114,6 +114,14 @@ internal fun MediaGrid(
     contentPadding: PaddingValues,
     onNearEnd: () -> Unit,
     modifier: Modifier = Modifier,
+    /** The viewer's shared-element hole: one tile draws nothing while its photo is in flight. */
+    hiddenMediaId: State<Long?>? = null,
+    /**
+     * The folder's real media count, when the header already knows it. Passing it keeps the thumb
+     * mapped to the whole folder instead of the loaded pages, so a 256-item append no longer pulls
+     * the thumb toward the start of the track.
+     */
+    expectedItemCount: Int? = null,
 ) {
     // Long-press + drag-to-select, the same gesture as All. The lambdas are refreshed every
     // composition; the handler itself is remembered so a selection change cannot restart the
@@ -138,6 +146,7 @@ internal fun MediaGrid(
                 .lumaScrollIndicator(
                     state = state,
                     insetEnd = contentPadding.calculateBottomPadding().coerceAtLeast(12.dp),
+                    expectedItemCount = expectedItemCount,
                 )
                 .lumaGridGestures(state, gesture)
                 .testTag(FOLDER_GRID_TEST_TAG),
@@ -146,7 +155,7 @@ internal fun MediaGrid(
         verticalArrangement = Arrangement.spacedBy(geometry.gutter),
     ) {
         items(items = items.items, key = ItemKey, contentType = ItemType) { item ->
-            MediaCell(item, cellPx, actions)
+            MediaCell(item, cellPx, actions, hiddenMediaId)
         }
         if (!items.endReached) {
             item(key = K_FOOTER, span = { GridItemSpan(maxLineSpan) }, contentType = T_FOOTER) {
@@ -159,10 +168,20 @@ internal fun MediaGrid(
 }
 
 @Composable
-private fun MediaCell(item: TimelineItem, cellPx: Int, actions: CellActions) {
+private fun MediaCell(
+    item: TimelineItem,
+    cellPx: Int,
+    actions: CellActions,
+    hiddenMediaId: State<Long?>?,
+) {
     val binding = remember { CellBinding(actions) }
     binding.item = item
     val id = item.id.value
+    // Observe this cell's own answer, not the shared id: opening a hole must not recompose every
+    // visible cell. The tile node reads the lambda in draw; the keyed value is the explicit edge.
+    val isHidden by
+        remember(id, hiddenMediaId) { derivedStateOf { hiddenMediaId?.value == id } }
+    val hidden = remember(id, isHidden) { { isHidden } }
     val selection = actions.selection
     val selected by remember(id) { derivedStateOf { selection.isSelected(id) } }
     val tileSelection =
@@ -180,12 +199,13 @@ private fun MediaCell(item: TimelineItem, cellPx: Int, actions: CellActions) {
                 failure == ThumbnailResult.Failed.Reason.AccessRevoked ||
                     failure == ThumbnailResult.Failed.Reason.SourceUnavailable,
         )
-    val expandable = selection.active && selected && cellPx > 0
+    val expandable = selection.active && cellPx > 0
     val compact = cellPx < with(LocalDensity.current) { 96.dp.toPx() }
     Box(Modifier.fillMaxWidth()) {
         LumaMediaTile(
             painter = binding.painter,
             onClick = binding.onClick,
+            hidden = hidden,
             modifier =
                 Modifier.thumbnail(
                     pipeline = actions.pipeline,
@@ -208,6 +228,7 @@ private fun MediaCell(item: TimelineItem, cellPx: Int, actions: CellActions) {
             contentDescription = stringResource(R.string.folders_open_in_viewer),
             onClick = { actions.onOpen(item) },
             compact = compact,
+            subdued = !selected,
             modifier = Modifier.align(Alignment.BottomEnd),
         )
     }
@@ -242,33 +263,25 @@ private fun PrefetchEffect(
 ) {
     LaunchedEffect(state, items, columns, cellPx, pipeline) {
         if (cellPx <= 0) return@LaunchedEffect
-        var handle: PrefetchHandle? = null
+        val prefetch = ViewportPrefetch(pipeline, columns) { index ->
+            items.items.getOrNull(index)?.let { item ->
+                ThumbnailRequest(
+                    ThumbnailKey(item.id, item.revision, 0),
+                    item.uri,
+                    cellPx,
+                    cellPx,
+                    LoadPriority.Prefetch,
+                )
+            }
+        }
         try {
             snapshotFlow { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
                 .distinctUntilChanged()
                 .collect { last ->
-                    if (last < 0) return@collect
-                    val list = items.items
-                    val from = last + 1
-                    val to = minOf(list.size - 1, last + PREFETCH_ROWS * columns)
-                    if (to < from) return@collect
-                    val requests = ArrayList<ThumbnailRequest>(to - from + 1)
-                    for (i in from..to) {
-                        val m = list[i]
-                        requests +=
-                            ThumbnailRequest(
-                                ThumbnailKey(m.id, m.revision, 0),
-                                m.uri,
-                                cellPx,
-                                cellPx,
-                                LoadPriority.Prefetch,
-                            )
-                    }
-                    handle?.cancel()
-                    handle = pipeline.prefetch(requests)
+                    prefetch.update(state.firstVisibleItemIndex, last, items.items.size)
                 }
         } finally {
-            handle?.cancel()
+            prefetch.cancel()
         }
     }
 }

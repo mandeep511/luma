@@ -1,5 +1,8 @@
 package app.luma.feature.people.ui
 
+import android.content.ClipData
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,13 +25,16 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -36,25 +42,40 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.luma.core.data.api.ShareFacts
+import app.luma.core.imageloading.LoadPriority
+import app.luma.core.imageloading.ThumbnailKey
 import app.luma.core.imageloading.ThumbnailPipeline
+import app.luma.core.imageloading.ThumbnailRequest
+import app.luma.core.imageloading.ViewportPrefetch
 import app.luma.core.imageloading.compose.ThumbnailPainter
 import app.luma.core.imageloading.compose.thumbnail
 import app.luma.core.model.MediaId
 import app.luma.core.model.PersonPhoto
+import app.luma.core.model.PhotoAction
+import app.luma.core.model.PhotoSpace
 import app.luma.designsystem.component.LumaActionBar
 import app.luma.designsystem.component.LumaBanner
 import app.luma.designsystem.component.LumaButton
 import app.luma.designsystem.component.LumaButtonSize
 import app.luma.designsystem.component.LumaButtonStyle
+import app.luma.designsystem.component.LumaDialog
 import app.luma.designsystem.component.LumaIconButton
+import app.luma.designsystem.component.LumaLinkButton
 import app.luma.designsystem.component.LumaMediaBadges
 import app.luma.designsystem.component.LumaMediaTile
+import app.luma.designsystem.component.LumaShareFacts
+import app.luma.designsystem.component.LumaShareReceiptSheet
+import app.luma.designsystem.component.LumaSkeletonGrid
 import app.luma.designsystem.component.LumaStateKind
 import app.luma.designsystem.component.LumaStatePanel
 import app.luma.designsystem.component.LumaTileExpandButton
@@ -68,6 +89,12 @@ import app.luma.designsystem.gesture.lumaGridGestures
 import app.luma.designsystem.foundation.LumaSurface
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.icons.LumaIcons
+import app.luma.designsystem.photo.LocalPhotoGridTarget
+import app.luma.designsystem.photo.photoActionConfirmBody
+import app.luma.designsystem.photo.photoActionConfirmLabel
+import app.luma.designsystem.photo.photoActionConfirmTitle
+import app.luma.designsystem.photo.photoActionLabel
+import app.luma.designsystem.photo.rememberLazyPhotoGridTarget
 import app.luma.designsystem.theme.LumaTheme
 import app.luma.feature.people.R
 import app.luma.feature.people.data.FaceImageLoader
@@ -86,6 +113,7 @@ import kotlinx.collections.immutable.persistentSetOf
 import kotlinx.collections.immutable.toPersistentSet
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.launch
 
 /** What a person page can ask of its host. */
 @Immutable
@@ -101,6 +129,11 @@ internal class DetailActions(
      * single item instead of a broken person pager; the face plates keep [onOpenMedia].
      */
     val onOpenNearby: (MediaId) -> Unit = onOpenMedia,
+    /**
+     * Collage from an explicit 2–9 photo selection on this person's page. Null hides the action;
+     * the host owns the route, exactly like Folders and All.
+     */
+    val onCreateCollage: ((List<Long>) -> Unit)? = null,
 )
 
 /** Every person-page command, so the stateless body stays testable. */
@@ -121,6 +154,29 @@ internal class DetailCommands(
 )
 
 /**
+ * The normal photo actions available on a person page. The write itself lives in the host's
+ * `PhotoActionSession`; this is only the seam the stateless body calls, so the page can be tested
+ * without a catalog. [None] keeps screenshot and isolation tests honest.
+ */
+@Immutable
+internal class PersonMediaActions(
+    val shareFacts: suspend (LongArray) -> ShareFacts,
+    val shareUris: suspend (LongArray) -> List<String>,
+    val trash: (LongArray) -> Unit,
+    val moveToLocked: (LongArray) -> Unit,
+) {
+    companion object {
+        val None: PersonMediaActions =
+            PersonMediaActions(
+                shareFacts = { ShareFacts(0, 0, 0, 0) },
+                shareUris = { emptyList() },
+                trash = {},
+                moveToLocked = {},
+            )
+    }
+}
+
+/**
  * A person page bound to its model. The whole page is one keyed composition per person: the
  * collected header, suggestions and "others" start from this model's state, and the page's own
  * selection/sheets/scroll are not shared with the person shown before. The key is also what keeps a
@@ -133,9 +189,10 @@ internal fun PersonDetailPane(
     thumbnails: ThumbnailPipeline,
     actions: DetailActions,
     modifier: Modifier = Modifier,
+    media: PersonMediaActions = PersonMediaActions.None,
 ) {
     key(model.id.value) {
-        PersonDetailContent(model, images, thumbnails, actions, modifier)
+        PersonDetailContent(model, images, thumbnails, actions, modifier, media)
     }
 }
 
@@ -146,6 +203,7 @@ private fun PersonDetailContent(
     thumbnails: ThumbnailPipeline,
     actions: DetailActions,
     modifier: Modifier = Modifier,
+    media: PersonMediaActions = PersonMediaActions.None,
 ) {
     val header by model.header.collectAsStateWithLifecycle()
     val suggestions by model.suggestions.collectAsStateWithLifecycle()
@@ -186,6 +244,7 @@ private fun PersonDetailContent(
         actions = actions,
         commands = commands,
         grid = grid,
+        media = media,
         modifier = modifier,
     )
 }
@@ -235,17 +294,23 @@ internal fun PersonDetailBody(
     commands: DetailCommands,
     modifier: Modifier = Modifier,
     grid: LazyGridState = rememberLazyGridState(),
+    media: PersonMediaActions = PersonMediaActions.None,
 ) {
     val card = header.card
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var selection by
         rememberSaveable(stateSaver = MediaSelectionSaver) {
             mutableStateOf(persistentSetOf<Long>())
         }
     var menuOpen by rememberSaveable { mutableStateOf(false) }
+    var selectionMenuOpen by rememberSaveable { mutableStateOf(false) }
     var nameOpen by rememberSaveable { mutableStateOf(false) }
     var mergePickOpen by rememberSaveable { mutableStateOf(false) }
     var mergeWith by rememberSaveable { mutableStateOf(NO_ID) }
     var movePickOpen by rememberSaveable { mutableStateOf(false) }
+    var pendingTrash by remember { mutableStateOf<LongArray?>(null) }
+    var shareRequest by remember { mutableStateOf<ShareRequest?>(null) }
     // Armed selection (entered from the menu) has no photos yet; it is still a mode, so Back and
     // the bar work before the first tap.
     var selecting by rememberSaveable { mutableStateOf(false) }
@@ -255,6 +320,13 @@ internal fun PersonDetailBody(
         selection = persistentSetOf()
     }
     BackHandler(enabled = selectionMode) { endSelection() }
+    LaunchedEffect(selectionMode) {
+        if (!selectionMode) {
+            selectionMenuOpen = false
+            pendingTrash = null
+            shareRequest = null
+        }
+    }
 
     Box(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
@@ -262,6 +334,10 @@ internal fun PersonDetailBody(
             if (selectionMode) {
                 // The same bar, voice changed: the count replaces the name and the photo count
                 // stays as the subtitle. Nothing above the grid changes height.
+                val allSelected =
+                    photos.isNotEmpty() && photos.all { it.item.id.value in selection }
+                val hasFace =
+                    photos.any { !it.nearby && it.item.id.value in selection }
                 LumaTopAppBar(
                     title =
                         if (selection.isEmpty() && selecting) {
@@ -277,7 +353,41 @@ internal fun PersonDetailBody(
                     subtitle = personSubtitle(card, nearbyCount),
                     backContentDescription = stringResource(R.string.people_cancel_selection),
                     navigationIcon = LumaIcons.Close,
-                )
+                ) {
+                    // Same rule as Folders: a collage is an arrangement of 2–9 chosen photos, so
+                    // the link appears exactly then. Select-all is a scope and stays out of it, and
+                    // the bar keeps its five-action width rather than squeezing a sixth control.
+                    val collageIds = personCollageSelection(selection, allSelected)
+                    if (collageIds != null && actions.onCreateCollage != null) {
+                        LumaLinkButton(
+                            stringResource(R.string.people_collage),
+                            onClick = {
+                                endSelection()
+                                actions.onCreateCollage(collageIds)
+                            },
+                            modifier = Modifier.padding(end = 4.dp),
+                        )
+                    }
+                    LumaLinkButton(
+                        stringResource(
+                            if (allSelected) R.string.people_select_none
+                            else R.string.people_select_all
+                        ),
+                        onClick = {
+                            if (allSelected) endSelection()
+                            else
+                                selection =
+                                    photos.map { it.item.id.value }.toPersistentSet()
+                        },
+                    )
+                    if (hasFace) {
+                        LumaIconButton(
+                            LumaIcons.MoreVert,
+                            stringResource(R.string.people_selection_more),
+                            onClick = { selectionMenuOpen = true },
+                        )
+                    }
+                }
             } else {
                 val you = stringResource(R.string.people_you)
                 LumaTopAppBar(
@@ -300,7 +410,13 @@ internal fun PersonDetailBody(
                 }
             }
             when {
-                !header.loaded -> Unit
+                !header.loaded ->
+                    // The name and cover are one indexed read away; paint the grid's shape now.
+                    LumaSkeletonGrid(
+                        modifier = Modifier.fillMaxSize(),
+                        columns = LumaTheme.layout.photoGrid.columns,
+                        rows = 4,
+                    )
                 header.gone || card == null ->
                     LumaStatePanel(
                         kind = LumaStateKind.Unavailable,
@@ -312,6 +428,7 @@ internal fun PersonDetailBody(
                     PhotoGrid(
                         card = card,
                         photos = photos,
+                        nearbyCount = nearbyCount,
                         endReached = endReached,
                         started = started,
                         suggestions = suggestions,
@@ -343,6 +460,18 @@ internal fun PersonDetailBody(
             SelectionBar(
                 card = card,
                 faceActions = faceSelection,
+                enabled = selection.isNotEmpty(),
+                onShare = {
+                    val ids = selection.toLongArray()
+                    scope.launch {
+                        if (ids.isEmpty()) return@launch
+                        shareRequest = ShareRequest(ids, media.shareFacts(ids))
+                    }
+                },
+                onMoveToLocked = {
+                    if (selection.isNotEmpty()) media.moveToLocked(selection.toLongArray())
+                    endSelection()
+                },
                 onSplit = {
                     if (faceSelection) commands.splitOff(selection)
                     endSelection()
@@ -351,12 +480,32 @@ internal fun PersonDetailBody(
                     commands.removeFrom(selection)
                     endSelection()
                 },
-                onMove = { if (faceSelection) movePickOpen = true },
+                onTrash = { pendingTrash = selection.toLongArray() },
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
 
         if (card != null) {
+            MenuSheet(
+                visible = selectionMenuOpen,
+                onDismiss = { selectionMenuOpen = false },
+            ) {
+                val faceSelection =
+                    remember(photos, selection) {
+                        photos.any { !it.nearby && it.item.id.value in selection }
+                    }
+                if (faceSelection) {
+                    SheetRow(
+                        stringResource(R.string.people_move_to),
+                        onClick = {
+                            selectionMenuOpen = false
+                            movePickOpen = true
+                        },
+                        icon = LumaIcons.Person,
+                    )
+                }
+            }
+
             MenuSheet(visible = menuOpen, onDismiss = { menuOpen = false }) {
                 // The accessible entry into selection: the grid gesture owns long-press, so a
                 // TalkBack user gets the same mode from here instead of a dead gesture.
@@ -484,6 +633,57 @@ internal fun PersonDetailBody(
                 },
                 onDismiss = { movePickOpen = false },
             )
+
+            pendingTrash?.let { ids ->
+                if (ids.isEmpty()) {
+                    pendingTrash = null
+                } else {
+                    LumaDialog(
+                        title =
+                            photoActionConfirmTitle(
+                                PhotoAction.Delete,
+                                PhotoSpace.Library,
+                                ids.size,
+                            ) ?: return@let,
+                        body = photoActionConfirmBody(PhotoAction.Delete, PhotoSpace.Library),
+                        confirmLabel =
+                            photoActionConfirmLabel(PhotoAction.Delete, PhotoSpace.Library)
+                                .orEmpty(),
+                        dismissLabel = stringResource(R.string.people_cancel),
+                        icon = LumaIcons.Trash,
+                        destructive = true,
+                        onConfirm = {
+                            pendingTrash = null
+                            media.trash(ids)
+                            endSelection()
+                        },
+                        onDismissRequest = { pendingTrash = null },
+                    )
+                }
+            }
+
+            shareRequest?.let { request ->
+                val facts = request.facts
+                LumaShareReceiptSheet(
+                    visible = true,
+                    facts =
+                        LumaShareFacts(
+                            count = facts.count,
+                            bytes = facts.bytes,
+                            withLocation = facts.withLocation,
+                            locationUnknown = facts.locationUnknown,
+                        ),
+                    locked = false,
+                    onConfirm = {
+                        shareRequest = null
+                        scope.launch {
+                            val uris = media.shareUris(request.ids)
+                            if (uris.isNotEmpty()) context.share(uris)
+                        }
+                    },
+                    onDismiss = { shareRequest = null },
+                )
+            }
         }
     }
 }
@@ -492,6 +692,7 @@ internal fun PersonDetailBody(
 private fun PhotoGrid(
     card: PersonCard,
     photos: ImmutableList<PersonPhoto>,
+    nearbyCount: Int,
     endReached: Boolean,
     started: Boolean,
     suggestions: ImmutableList<MergeSuggestion>,
@@ -531,6 +732,67 @@ private fun PhotoGrid(
             (if (!card.named) 1 else 0) +
                 suggestions.size +
                 (if (card.pendingReview > 0) 1 else 0)
+        // The card knows the person's real photo count, and the nearby list arrives whole, so the
+        // thumb maps to the whole person instead of the loaded keyset pages.
+        val expectedItems = headerCount + card.photoCount + nearbyCount
+        LaunchedEffect(grid, photos, headerCount, spec.columns, cellPx, thumbnails) {
+            if (cellPx <= 0) return@LaunchedEffect
+            val prefetch = ViewportPrefetch(thumbnails, spec.columns) { gridIndex ->
+                photos.getOrNull(gridIndex - headerCount)?.item?.let { item ->
+                    ThumbnailRequest(
+                        ThumbnailKey(item.id, item.revision, 0),
+                        item.uri,
+                        cellPx,
+                        cellPx,
+                        LoadPriority.Prefetch,
+                    )
+                }
+            }
+            try {
+                snapshotFlow { grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
+                    .distinctUntilChanged()
+                    .collect { last ->
+                        prefetch.update(grid.firstVisibleItemIndex, last, headerCount + photos.size)
+                    }
+            } finally {
+                prefetch.cancel()
+            }
+        }
+        val contentPadding =
+            PaddingValues(
+                start = spec.outerInset,
+                end = spec.outerInset,
+                top = 4.dp,
+                bottom = bottom + 96.dp,
+            )
+        // Shared-element hand-off for the person's photo grid. `:app` provides a holder per
+        // navigation entry, so a viewer opened from this page flies from this tile, never from the
+        // hidden People root behind it.
+        val hiddenMediaId = remember { mutableStateOf<Long?>(null) }
+        val currentPhotos by rememberUpdatedState(photos)
+        val currentHeaderCount by rememberUpdatedState(headerCount)
+        val indexOfMedia = remember {
+            { id: Long ->
+                currentPhotos
+                    .indexOfFirst { it.item.id.value == id }
+                    .takeIf { it >= 0 }
+                    ?.plus(currentHeaderCount)
+            }
+        }
+        val gridTarget =
+            rememberLazyPhotoGridTarget(
+                grid = grid,
+                contentPadding = contentPadding,
+                indexOf = indexOfMedia,
+                hidden = hiddenMediaId,
+            )
+        val gridTargetHolder = LocalPhotoGridTarget.current
+        DisposableEffect(gridTargetHolder, gridTarget) {
+            gridTargetHolder?.target = gridTarget
+            onDispose {
+                if (gridTargetHolder?.target === gridTarget) gridTargetHolder.target = null
+            }
+        }
         // The same long-press + drag-to-select as All and the folder grids. Header rows map to
         // null, so the range pauses over them instead of selecting a banner.
         val drag = remember { LumaGridDragSelection() }
@@ -558,8 +820,10 @@ private fun PhotoGrid(
                                     .getOrNull()
                             }
                         },
+                        expectedItemCount = expectedItems,
                     )
                     .lumaGridGestures(state = grid, handler = gesture)
+                    .onGloballyPositioned { gridTarget.rootOffset = it.positionInRoot() }
                     .onSizeChanged { size ->
                         val gutters =
                             with(density) {
@@ -568,13 +832,7 @@ private fun PhotoGrid(
                         val px = ((size.width - gutters) / spec.columns).coerceAtLeast(0)
                         if (px != cellPx) cellPx = px
                     },
-            contentPadding =
-                PaddingValues(
-                    start = spec.outerInset,
-                    end = spec.outerInset,
-                    top = 4.dp,
-                    bottom = bottom + 96.dp,
-                ),
+            contentPadding = contentPadding,
             horizontalArrangement = Arrangement.spacedBy(spec.gutter),
             verticalArrangement = Arrangement.spacedBy(spec.gutter),
         ) {
@@ -624,11 +882,15 @@ private fun PhotoGrid(
                 val painter = remember { ThumbnailPainter() }
                 val item = photo.item
                 val id = item.id.value
+                val isHidden by
+                    remember(id, hiddenMediaId) { derivedStateOf { hiddenMediaId.value == id } }
+                val hidden = remember(id, isHidden) { { isHidden } }
                 val selected = selectionMode && id in selection
                 val compact = cellPx < with(density) { 96.dp.toPx() }
                 Box(Modifier.fillMaxWidth()) {
                     LumaMediaTile(
                         painter = painter,
+                        hidden = hidden,
                         onClick = {
                             if (selectionMode) onToggle(id) else onOpen(id, photo.nearby)
                         },
@@ -655,10 +917,11 @@ private fun PhotoGrid(
                             },
                     )
                     LumaTileExpandButton(
-                        visible = selected,
+                        visible = selectionMode,
                         contentDescription = stringResource(R.string.people_open_in_viewer),
                         onClick = { onOpen(id, photo.nearby) },
                         compact = compact,
+                        subdued = !selected,
                         modifier = Modifier.align(Alignment.BottomEnd),
                     )
                 }
@@ -767,25 +1030,44 @@ private fun SameMaybeCard(
     }
 }
 
-/** Selected photos: Split off, Not {name}, Move to… (face-level; the rest of each photo stays). */
+/** Selected photos: Share, Move to Locked, Split off, Not {name}, Trash. */
 @Composable
 private fun SelectionBar(
     card: PersonCard,
     faceActions: Boolean,
+    enabled: Boolean,
+    onShare: () -> Unit,
+    onMoveToLocked: () -> Unit,
     onSplit: () -> Unit,
     onRemove: () -> Unit,
-    onMove: () -> Unit,
+    onTrash: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     LumaActionBar(
         modifier =
             modifier.padding(WindowInsets.navigationBars.asPaddingValues()).padding(bottom = 12.dp)
     ) {
+        LumaToolbarAction(
+            LumaIcons.Share,
+            photoActionLabel(PhotoAction.Share, PhotoSpace.Library),
+            onShare,
+            enabled = enabled,
+            modifier = Modifier.weight(1f),
+        )
+        LumaToolbarAction(
+            LumaIcons.Lock,
+            photoActionLabel(PhotoAction.MoveToLocked, PhotoSpace.Library),
+            onMoveToLocked,
+            enabled = enabled,
+            modifier = Modifier.weight(1f),
+        )
         if (faceActions) {
             LumaToolbarAction(
                 LumaIcons.Swap,
                 stringResource(R.string.people_split_off),
                 onSplit,
+                enabled = enabled,
+                modifier = Modifier.weight(1f),
             )
         }
         LumaToolbarAction(
@@ -793,19 +1075,56 @@ private fun SelectionBar(
             card.name?.let { stringResource(R.string.people_not_named, it) }
                 ?: stringResource(R.string.people_not_this_person),
             onRemove,
+            enabled = enabled,
+            modifier = Modifier.weight(1f),
         )
-        if (faceActions) {
-            LumaToolbarAction(
-                LumaIcons.Person,
-                stringResource(R.string.people_move_to),
-                onMove,
-            )
-        }
+        // Move to… is the rarer face action; it stays one tap away in the selection bar's More
+        // sheet so the five actions above fit a 360dp phone without truncating the destructive one.
+        LumaToolbarAction(
+            LumaIcons.Trash,
+            photoActionLabel(PhotoAction.Delete, PhotoSpace.Library),
+            onTrash,
+            enabled = enabled,
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 
 private fun PersistentSet<Long>.toggleId(id: Long): PersistentSet<Long> =
     if (id in this) remove(id) else add(id)
+
+/**
+ * The exact photos a collage may use from a person page, or null when this selection cannot make
+ * one. Select-all is a scope, not an arrangement of chosen photos; the editor itself holds 2–9.
+ */
+internal fun personCollageSelection(selection: Set<Long>, allSelected: Boolean): List<Long>? {
+    if (allSelected) return null
+    if (selection.size !in 2..9) return null
+    return selection.toList()
+}
+
+/** The ids and receipt facts pinned when Share was tapped, before the chooser opens. */
+private class ShareRequest(val ids: LongArray, val facts: ShareFacts)
+
+/** The library's share chooser. One attachment uses SEND; several use SEND_MULTIPLE. */
+private fun android.content.Context.share(uris: List<String>) {
+    val parsed = uris.map(Uri::parse)
+    if (parsed.isEmpty()) return
+    val intent =
+        if (parsed.size == 1) {
+            Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, parsed[0])
+        } else {
+            Intent(Intent.ACTION_SEND_MULTIPLE)
+                .putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(parsed))
+        }
+    intent.type = "*/*"
+    intent.clipData =
+        ClipData.newRawUri(null, parsed[0]).apply {
+            parsed.drop(1).forEach { addItem(ClipData.Item(it)) }
+        }
+    intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    startActivity(Intent.createChooser(intent, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+}
 
 private val MediaSelectionSaver: Saver<PersistentSet<Long>, LongArray> =
     Saver(save = { it.toLongArray() }, restore = { it.toList().toPersistentSet() })

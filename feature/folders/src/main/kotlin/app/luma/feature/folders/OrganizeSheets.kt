@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -19,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -40,6 +42,7 @@ import app.luma.designsystem.component.LumaProgressRing
 import app.luma.designsystem.component.LumaSearchField
 import app.luma.designsystem.component.LumaStatusLead
 import app.luma.designsystem.component.LumaStatusLine
+import app.luma.designsystem.component.lumaScrollIndicator
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.theme.LumaTheme
@@ -123,7 +126,10 @@ private fun CollectionChooserSheet(
                 count,
                 NumberFormat.getInstance().format(count),
             ),
+        // The capped list owns scrolling; its thumb must not be doubled by the sheet body.
+        scrollableBody = false,
     ) {
+        val listState = rememberLazyListState()
         SheetRow(
             icon = LumaIcons.Plus,
             title = stringResource(R.string.folders_new_collection),
@@ -131,7 +137,12 @@ private fun CollectionChooserSheet(
             onClick = { creating = true },
         )
         LumaDivider(inset = 24.dp)
-        LazyColumn(Modifier.heightIn(max = 360.dp).navigationBarsPadding()) {
+        LazyColumn(
+            Modifier.heightIn(max = 360.dp)
+                .navigationBarsPadding()
+                .lumaScrollIndicator(listState),
+            state = listState,
+        ) {
             items(collections, key = { it.id.value }, contentType = { 0 }) { c ->
                 CollectionChoice(c) { controller.addTo(c) }
             }
@@ -191,7 +202,9 @@ private fun DestinationSheet(
         title =
             if (copy) pluralStringResource(R.plurals.folders_copy_to_title, count, formatted)
             else pluralStringResource(R.plurals.folders_move_to_title, count, formatted),
+        scrollableBody = false,
     ) {
+        val listState = rememberLazyListState()
         LumaSearchField(
             value = query,
             onValueChange = { query = it },
@@ -213,7 +226,13 @@ private fun DestinationSheet(
                 modifier = Modifier.padding(24.dp),
             )
         } else {
-            LazyColumn(Modifier.heightIn(max = 360.dp).navigationBarsPadding()) {
+            LazyColumn(
+                Modifier.heightIn(max = 360.dp)
+                    .navigationBarsPadding()
+                    .lumaScrollIndicator(listState)
+                    .testTag(DESTINATION_LIST_TEST_TAG),
+                state = listState,
+            ) {
                 items(choices, key = { it.idValue }, contentType = { 0 }) { f ->
                     DestinationRow(f) {
                         controller.pickDestination(
@@ -243,6 +262,9 @@ private fun DestinationSheet(
 
 /** New physical folders are created under Pictures (the MediaStore-sanctioned root for photos). */
 private const val NEW_FOLDER_ROOT = "Pictures"
+
+/** Test tag for the capped destination list, so a UI test can scroll it before choosing. */
+internal const val DESTINATION_LIST_TEST_TAG = "folders_destination_list"
 
 @Composable
 private fun DestinationRow(f: FolderSummary, onClick: () -> Unit) {

@@ -3,14 +3,17 @@ package app.luma.feature.folders
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import app.luma.core.data.api.DeviceStorage
 import app.luma.core.model.CollectionId
@@ -173,6 +176,9 @@ class FolderDetailScreenTest {
         rule.onNodeWithText("Keep photos where they are").assertIsDisplayed()
         rule.onNodeWithText("Move to folder").performClick()
         rule.waitUntil(5_000) { vm.organize.stage is OrganizeStage.ChooseDestination }
+        // The destination list is its own capped scroller (it owns the scroll indicator), so the
+        // second folder may start below the fold. Scroll the list the way a user would.
+        rule.onNodeWithTag(DESTINATION_LIST_TEST_TAG).performScrollToNode(hasText("Goa"))
         rule.onNodeWithText("Goa").performClick()
         rule.waitUntil(5_000) { vm.organize.stage is OrganizeStage.Review }
         rule.waitForIdle()

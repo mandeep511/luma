@@ -1,8 +1,12 @@
 package app.luma.designsystem
 
+import app.luma.designsystem.component.LumaScrollSpring
 import app.luma.designsystem.component.computeScrollIndicatorGeometry
+import app.luma.designsystem.component.intraItemFraction
 import app.luma.designsystem.component.isScrollIndicatorVisible
+import app.luma.designsystem.component.lazyScrollFraction
 import app.luma.designsystem.component.scrollIndicatorLeft
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -19,8 +23,8 @@ class ScrollIndicatorGeometryTest {
         val geometry =
             computeScrollIndicatorGeometry(
                 viewportLength = 1_000f,
-                contentLength = 1_000f,
-                scrollOffset = 0f,
+                visibleShare = 1f,
+                fraction = 0f,
                 startInset = 12f,
                 endInset = 12f,
                 minThumbLength = 44f,
@@ -36,8 +40,8 @@ class ScrollIndicatorGeometryTest {
         val geometry =
             computeScrollIndicatorGeometry(
                 viewportLength = 0f,
-                contentLength = 10_000f,
-                scrollOffset = 0f,
+                visibleShare = 0.01f,
+                fraction = 0f,
                 startInset = 12f,
                 endInset = 12f,
                 minThumbLength = 44f,
@@ -57,8 +61,8 @@ class ScrollIndicatorGeometryTest {
         val top =
             computeScrollIndicatorGeometry(
                 viewportLength = viewport,
-                contentLength = 10_000f,
-                scrollOffset = 0f,
+                visibleShare = 0.1f,
+                fraction = 0f,
                 startInset = start,
                 endInset = end,
                 minThumbLength = 44f,
@@ -66,8 +70,8 @@ class ScrollIndicatorGeometryTest {
         val bottom =
             computeScrollIndicatorGeometry(
                 viewportLength = viewport,
-                contentLength = 10_000f,
-                scrollOffset = 9_000f,
+                visibleShare = 0.1f,
+                fraction = 1f,
                 startInset = start,
                 endInset = end,
                 minThumbLength = 44f,
@@ -85,8 +89,8 @@ class ScrollIndicatorGeometryTest {
         val geometry =
             computeScrollIndicatorGeometry(
                 viewportLength = 2_400f,
-                contentLength = 2_990_000f,
-                scrollOffset = 1_495_000f,
+                visibleShare = 0.000_8f,
+                fraction = 0.5f,
                 startInset = 12f,
                 endInset = 12f,
                 minThumbLength = 44f,
@@ -94,16 +98,16 @@ class ScrollIndicatorGeometryTest {
 
         assertTrue(geometry.hasRange)
         assertEquals(44f, geometry.thumbLength, 0.01f)
-        assertEquals(0.5f, geometry.fraction, 0.02f)
+        assertEquals(0.5f, geometry.fraction, 0.001f)
     }
 
     @Test
-    fun theOffsetMapsLinearlyAcrossTheRemainingTrack() {
+    fun theFractionMapsLinearlyAcrossTheRemainingTrack() {
         val geometry =
             computeScrollIndicatorGeometry(
                 viewportLength = 1_000f,
-                contentLength = 2_000f,
-                scrollOffset = 500f,
+                visibleShare = 0.5f,
+                fraction = 0.5f,
                 startInset = 12f,
                 endInset = 12f,
                 minThumbLength = 44f,
@@ -111,7 +115,7 @@ class ScrollIndicatorGeometryTest {
 
         val thumb = (1_000f - 24f) / 2f
         assertEquals(thumb, geometry.thumbLength, 0.01f)
-        // The track is 976 px (1,000 - 12 - 12), not 988: the offset is half the free space
+        // The track is 976 px (1,000 - 12 - 12), not 988: the thumb travels half the free space
         // after the thumb, measured from the track start.
         assertEquals(12f + (976f - thumb) / 2f, geometry.thumbOffset, 0.01f)
     }
@@ -121,8 +125,8 @@ class ScrollIndicatorGeometryTest {
         val geometry =
             computeScrollIndicatorGeometry(
                 viewportLength = 100f,
-                contentLength = 1_000f,
-                scrollOffset = 0f,
+                visibleShare = 0.1f,
+                fraction = 0f,
                 startInset = 200f,
                 endInset = 200f,
                 minThumbLength = 44f,
@@ -142,5 +146,89 @@ class ScrollIndicatorGeometryTest {
         assertTrue(isScrollIndicatorVisible(hasScrollRange = true, revealAlpha = 1f))
         assertFalse(isScrollIndicatorVisible(hasScrollRange = false, revealAlpha = 1f))
         assertFalse(isScrollIndicatorVisible(hasScrollRange = true, revealAlpha = 0f))
+    }
+
+    @Test
+    fun aKnownTotalKeepsTheThumbStillWhenAPageAppends() {
+        // Same viewport, same first item; only the loaded count grew (1024 -> 1280). With the
+        // folder's real 5,000-item total both frames describe the same place.
+        val before =
+            lazyScrollFraction(
+                firstIndex = 1_000,
+                intra = 0.4f,
+                loaded = 1_024,
+                expected = 5_000,
+                canScrollBackward = true,
+                canScrollForward = true,
+            )
+        val after =
+            lazyScrollFraction(
+                firstIndex = 1_000,
+                intra = 0.4f,
+                loaded = 1_280,
+                expected = 5_000,
+                canScrollBackward = true,
+                canScrollForward = true,
+            )
+        assertEquals(before, after, 0f)
+    }
+
+    @Test
+    fun theLoadedEdgeOfAPagedListIsNotTheEndOfTheTrack() {
+        val fraction =
+            lazyScrollFraction(
+                firstIndex = 1_279,
+                intra = 0f,
+                loaded = 1_280,
+                expected = 5_000,
+                canScrollBackward = true,
+                canScrollForward = false,
+            )
+
+        assertTrue("a loaded page edge must not park the thumb at the bottom", fraction < 0.5f)
+    }
+
+    @Test
+    fun withinItemProgressStaysInsideOneItem() {
+        assertEquals(0.5f, intraItemFraction(offset = 50, itemSize = 100), 0.001f)
+        assertEquals(1f, intraItemFraction(offset = 400, itemSize = 100), 0.001f)
+        assertEquals(0f, intraItemFraction(offset = 20, itemSize = 0), 0.001f)
+    }
+
+    @Test
+    fun theFirstFrameSnapsButLaterFramesNeverTeleport() {
+        val spring = LumaScrollSpring(stiffness = 760f, damping = 47f)
+        spring.snapTo(0f)
+        // One late frame is long, but the thumb only moves part of the way.
+        val afterOneFrame = spring.advance(target = 1f, dtSeconds = 1f / 30f)
+        assertTrue("moved from the start", afterOneFrame > 0f)
+        assertTrue("did not teleport on one frame", afterOneFrame < 0.9f)
+    }
+
+    @Test
+    fun sixtyHertzAndOneTwentyHertzSettleTheSameWithinAHair() {
+        fun run(stepsPerSecond: Int): Float {
+            val spring = LumaScrollSpring(stiffness = 760f, damping = 47f)
+            spring.snapTo(0f)
+            val dt = 1f / stepsPerSecond
+            repeat(stepsPerSecond / 4) { spring.advance(target = 1f, dtSeconds = dt) }
+            return spring.value
+        }
+
+        val sixty = run(60)
+        val oneTwenty = run(120)
+        assertTrue(
+            "60 Hz=$sixty and 120 Hz=$oneTwenty should be within a percent",
+            abs(sixty - oneTwenty) < 0.01f,
+        )
+    }
+
+    @Test
+    fun aSettledSpringDoesNotKeepDrifting() {
+        val spring = LumaScrollSpring(stiffness = 760f, damping = 47f)
+        spring.snapTo(0f)
+        repeat(120) { spring.advance(target = 1f, dtSeconds = 1f / 60f) }
+        assertEquals(1f, spring.value, 0.002f)
+        assertTrue(spring.isSettled)
     }
 }

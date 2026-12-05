@@ -46,6 +46,7 @@ import app.luma.designsystem.theme.LumaDurations
 import app.luma.designsystem.theme.LumaEasing
 import app.luma.designsystem.theme.LumaElevationLevel
 import app.luma.designsystem.theme.LumaTheme
+import app.luma.designsystem.component.lumaScrollIndicator
 import app.luma.designsystem.theme.lumaShadow
 import app.luma.feature.onboarding.R
 import kotlin.math.sqrt
@@ -109,6 +110,7 @@ fun InvitationCallout(
     val originX = 1f - pointerFromEnd.value / InvitationCalloutDefaults.Width.value
     // Font scale 1.3 to 2: the callout grows, up to 60% of the screen, then scrolls (§14).
     val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.6f).dp
+    val bodyScroll = rememberScrollState()
 
     BackHandler(onBack = onNotNow)
     LaunchedEffect(Unit) {
@@ -150,7 +152,8 @@ fun InvitationCallout(
             color = colors.content,
             modifier =
                 Modifier.weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(bodyScroll)
+                    .lumaScrollIndicator(bodyScroll)
                     .padding(end = 8.dp),
         )
         Row(

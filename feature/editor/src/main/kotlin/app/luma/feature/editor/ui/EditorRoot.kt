@@ -1,12 +1,14 @@
 package app.luma.feature.editor.ui
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -31,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -51,26 +54,31 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.luma.core.model.MediaId
+import app.luma.designsystem.component.LumaBottomSheet
 import app.luma.designsystem.component.LumaButton
 import app.luma.designsystem.component.LumaButtonSize
 import app.luma.designsystem.component.LumaButtonStyle
 import app.luma.designsystem.component.LumaDialog
 import app.luma.designsystem.component.LumaIconButton
-import app.luma.designsystem.component.LumaSegment
-import app.luma.designsystem.component.LumaSegmentedControl
+import app.luma.designsystem.component.LumaListRow
 import app.luma.designsystem.component.LumaSnackbarHost
 import app.luma.designsystem.component.LumaSnackbarHostState
 import app.luma.designsystem.component.LumaStateKind
 import app.luma.designsystem.component.LumaStatePanel
+import app.luma.designsystem.component.LumaTool
+import app.luma.designsystem.component.LumaToolRail
+import app.luma.designsystem.component.lumaScrollIndicator
 import app.luma.designsystem.foundation.LumaSurface
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.icons.LumaIcons
@@ -82,6 +90,7 @@ import app.luma.feature.editor.EditorViewModel
 import app.luma.feature.editor.ExportUi
 import app.luma.feature.editor.crop.CanvasTransform
 import app.luma.feature.editor.crop.CropCanvas
+import app.luma.feature.editor.look.LookPanel
 import app.luma.feature.editor.markup.LiveMarkup
 import app.luma.feature.editor.markup.MarkupOverlay
 import app.luma.feature.editor.markup.MarkupPanel
@@ -96,6 +105,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.launch
 
 /** Loads the photo and hosts the editor. */
 @Composable
@@ -155,6 +165,9 @@ internal fun EditorContent(ui: EditorUi.Ready, viewModel: EditorViewModel, onExi
     }
     var sheet by rememberSaveable { mutableStateOf(EditorSheet.None) }
     var confirmDiscard by rememberSaveable { mutableStateOf(false) }
+    var confirmCancelExport by rememberSaveable { mutableStateOf(false) }
+    var copyOpenError by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
     val snackbar = remember { LumaSnackbarHostState() }
     val (base, included) = rememberPreviewBase(ui.preview, session)
     val painter = rememberEditorPainter(base.value.bitmap, session)
@@ -169,22 +182,37 @@ internal fun EditorContent(ui: EditorUi.Ready, viewModel: EditorViewModel, onExi
     val focus = remember { FocusRequester() }
 
     fun cancel() {
-        if (session.hasChanges) confirmDiscard = true else viewModel.discard(onExit)
-    }
-    BackHandler(enabled = sheet == EditorSheet.None && tools.textRequest == null) { cancel() }
-
-    LaunchedEffect(viewModel.export) {
-        val e = viewModel.export
-        if (e is ExportUi.Done) {
-            sheet = EditorSheet.None
-            viewModel.clearExportResult()
-            snackbar.show("Saved copy · ${e.displayName}")
+        when {
+            viewModel.export is ExportUi.Running -> confirmCancelExport = true
+            session.hasChanges -> confirmDiscard = true
+            else -> viewModel.discard(onExit)
         }
     }
-    LaunchedEffect(viewModel.message) {
-        val m = viewModel.message ?: return@LaunchedEffect
-        viewModel.messageShown()
-        snackbar.show(m)
+    BackHandler(
+        enabled =
+            sheet == EditorSheet.None &&
+                tools.textRequest == null &&
+                !confirmDiscard &&
+                !confirmCancelExport
+    ) {
+        cancel()
+    }
+
+    fun showEdits(action: () -> Unit) {
+        session.comparing = false
+        action()
+    }
+    LaunchedEffect(viewModel) {
+        snapshotFlow { viewModel.message }
+            .collect { message ->
+                if (message != null) {
+                    viewModel.messageShown()
+                    launch { snackbar.show(message) }
+                }
+            }
+    }
+    LaunchedEffect(viewModel.export) {
+        if (viewModel.export !is ExportUi.Running) confirmCancelExport = false
     }
     LaunchedEffect(ui) {
         focus.requestFocus()
@@ -200,13 +228,14 @@ internal fun EditorContent(ui: EditorUi.Ready, viewModel: EditorViewModel, onExi
         Modifier.focusRequester(focus).focusable().onPreviewKeyEvent { e ->
             val down = e.type == KeyEventType.KeyDown
             when {
-                e.key == Key.Backslash && mode == EditorMode.Adjust -> {
+                e.key == Key.Backslash &&
+                    (mode == EditorMode.Adjust || mode == EditorMode.Look) -> {
                     session.comparing = down
                     true
                 }
                 !down -> false
                 e.isCtrlPressed && e.key == Key.Z -> {
-                    if (e.isShiftPressed) session.redo() else session.undo()
+                    showEdits { if (e.isShiftPressed) session.redo() else session.undo() }
                     true
                 }
                 mode != EditorMode.Frame -> false
@@ -240,7 +269,8 @@ internal fun EditorContent(ui: EditorUi.Ready, viewModel: EditorViewModel, onExi
                 transform = transform,
                 modifier =
                     when (mode) {
-                        EditorMode.Adjust -> Modifier.compareOnHold(session)
+                        EditorMode.Adjust,
+                        EditorMode.Look -> Modifier.compareOnHold(session)
                         EditorMode.Markup ->
                             Modifier.markupInput(session, tools, live, renderer, transform)
                         EditorMode.Frame -> Modifier
@@ -252,6 +282,12 @@ internal fun EditorContent(ui: EditorUi.Ready, viewModel: EditorViewModel, onExi
                 visibleInFrame = mode == EditorMode.Frame,
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
             )
+            if (mode == EditorMode.Look || mode == EditorMode.Adjust) {
+                PhotoCompareButton(
+                    session = session,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
+                )
+            }
             LumaSnackbarHost(
                 snackbar,
                 Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
@@ -272,32 +308,50 @@ internal fun EditorContent(ui: EditorUi.Ready, viewModel: EditorViewModel, onExi
                         },
                         grid = wide,
                     )
+                EditorMode.Look ->
+                    LookPanel(
+                        session = session,
+                        auto = viewModel.autoLook,
+                        previews = viewModel.lookPreviews,
+                        loading = viewModel.looksLoading,
+                        onApply = { look -> showEdits { viewModel.applyLook(look) } },
+                    )
                 EditorMode.Adjust -> EditorAdjustPanel(session)
                 EditorMode.Markup -> MarkupPanel(session, tools)
             }
         }
     }
-    val modes = remember {
-        listOf(
-            LumaSegment("Frame", LumaIcons.Crop),
-            LumaSegment("Adjust", LumaIcons.Adjust),
-            LumaSegment("Markup", LumaIcons.Markup),
-        )
-    }
+    val adjustmentsEdited by
+        remember(session) { derivedStateOf { !session.adjustmentsSnapshot().isNeutral } }
+    val markupPresent by remember(session) { derivedStateOf { session.markup.isNotEmpty() } }
+    val modes =
+        remember(adjustmentsEdited, markupPresent) {
+            listOf(
+                LumaTool("Frame", LumaIcons.Crop),
+                LumaTool("Look", LumaIcons.Filter),
+                LumaTool("Adjust", LumaIcons.Adjust, badge = adjustmentsEdited),
+                LumaTool("Markup", LumaIcons.Markup, badge = markupPresent),
+            )
+        }
     val modeSwitch: @Composable () -> Unit = {
-        LumaSegmentedControl(
-            segments = modes,
+        LumaToolRail(
+            tools = modes,
             selectedIndex = mode.ordinal,
             onSelect = {
                 tools.selected = null
-                viewModel.selectMode(EditorMode.entries[it])
+                showEdits { viewModel.selectMode(EditorMode.entries[it]) }
             },
             modifier = Modifier.fillMaxWidth(),
         )
     }
+    LaunchedEffect(mode) {
+        if (mode == EditorMode.Look) viewModel.prepareLooks()
+    }
 
     BoxWithConstraints(Modifier.fillMaxSize().then(keys)) {
         val wide = maxWidth > maxHeight && maxWidth >= 600.dp
+        val stageHeight = maxHeight
+        val narrow = maxWidth < 360.dp
         if (wide) {
             val panel: Dp = if (maxWidth >= 840.dp) 380.dp else 320.dp
             Row(Modifier.fillMaxSize()) {
@@ -312,33 +366,52 @@ internal fun EditorContent(ui: EditorUi.Ready, viewModel: EditorViewModel, onExi
                         Modifier.fillMaxSize()
                             .windowInsetsPadding(WindowInsets.statusBars)
                             .windowInsetsPadding(WindowInsets.navigationBars)
-                            .verticalScroll(rememberScrollState())
                             .padding(horizontal = 16.dp, vertical = 8.dp)
                     ) {
                         EditorTopBar(
-                            mode,
+                            mode = mode,
+                            canUndo = session.history.canUndo,
+                            canRedo = session.history.canRedo,
                             onCancel = ::cancel,
+                            onUndo = { showEdits(session::undo) },
+                            onRedo = { showEdits(session::redo) },
+                            onMenu = { sheet = EditorSheet.Menu },
                             onDone = { viewModel.done(onExit) },
                             insets = false,
+                            compact = true,
                         )
-                        HistoryStrip(session, onExport = { sheet = EditorSheet.Export })
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(4.dp))
                         modeSwitch()
                         Spacer(Modifier.height(16.dp))
-                        toolsContent(true)
+                        key(mode) {
+                            val toolsScroll = rememberScrollState()
+                            Column(
+                                Modifier.fillMaxWidth()
+                                    .weight(1f)
+                                    .verticalScroll(toolsScroll)
+                                    .lumaScrollIndicator(toolsScroll)
+                            ) {
+                                toolsContent(true)
+                            }
+                        }
                     }
                 }
             }
         } else {
             Column(Modifier.fillMaxSize()) {
                 EditorTopBar(
-                    mode,
+                    mode = mode,
+                    canUndo = session.history.canUndo,
+                    canRedo = session.history.canRedo,
                     onCancel = ::cancel,
+                    onUndo = { showEdits(session::undo) },
+                    onRedo = { showEdits(session::redo) },
+                    onMenu = { sheet = EditorSheet.Menu },
                     onDone = { viewModel.done(onExit) },
                     insets = true,
+                    compact = narrow,
                 )
                 canvas(Modifier.weight(1f).fillMaxWidth())
-                HistoryStrip(session, onExport = { sheet = EditorSheet.Export })
                 LumaSurface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = LumaTheme.shapes.sheet,
@@ -349,11 +422,28 @@ internal fun EditorContent(ui: EditorUi.Ready, viewModel: EditorViewModel, onExi
                             .widthIn(max = 640.dp)
                             .align(Alignment.TopCenter)
                             .windowInsetsPadding(WindowInsets.navigationBars)
-                            .padding(horizontal = 16.dp, vertical = 16.dp)
+                            .padding(vertical = 8.dp)
                     ) {
                         modeSwitch()
-                        Spacer(Modifier.height(16.dp))
-                        toolsContent(false)
+                        Spacer(Modifier.height(6.dp))
+                        // The rail stays put; only the active tool's controls scroll. A long Adjust
+                        // list can no longer push the photo off the screen. The viewport follows
+                        // the
+                        // stage so the Frame tool's ratio, straighten and action rows all fit on a
+                        // normal phone instead of leaving a half-cut row at the edge; small screens
+                        // cap lower rather than starving the photo.
+                        val toolsHeight = (stageHeight * 0.33f).coerceIn(220.dp, 300.dp)
+                        key(mode) {
+                            val toolsScroll = rememberScrollState()
+                            Column(
+                                Modifier.fillMaxWidth()
+                                    .heightIn(max = toolsHeight)
+                                    .verticalScroll(toolsScroll)
+                                    .lumaScrollIndicator(toolsScroll)
+                            ) {
+                                toolsContent(false)
+                            }
+                        }
                     }
                 }
             }
@@ -409,6 +499,107 @@ internal fun EditorContent(ui: EditorUi.Ready, viewModel: EditorViewModel, onExi
         },
         onDismiss = { sheet = EditorSheet.None },
     )
+    if (sheet == EditorSheet.Menu) {
+        LumaBottomSheet(
+            visible = true,
+            onDismissRequest = { sheet = EditorSheet.None },
+            title = "Editing options",
+        ) {
+            LumaListRow(
+                title = "Export a copy",
+                supporting = "Write a new image; the original and this edit stay untouched",
+                leading = {
+                    app.luma.designsystem.component.LumaIconWell(
+                        icon = EditorGlyphs.Export,
+                        size = 40.dp,
+                    )
+                },
+                onClick = {
+                    sheet = EditorSheet.Export
+                },
+            )
+            LumaListRow(
+                title = if (session.comparing) "Showing original" else "Compare with original",
+                supporting = "Compare light, colour and detail in Look or Adjust",
+                leading = {
+                    app.luma.designsystem.component.LumaIconWell(
+                        icon = LumaIcons.Compare,
+                        size = 40.dp,
+                    )
+                },
+                onClick = {
+                    session.comparing = !session.comparing
+                    if (mode != EditorMode.Look && mode != EditorMode.Adjust) {
+                        viewModel.selectMode(EditorMode.Adjust)
+                    }
+                    sheet = EditorSheet.None
+                },
+            )
+            // Copy/Paste: the batch workflow a photographer expects from a Look, carried across
+            // photos without carrying a crop that belongs to the photo it was drawn on. The copy
+            // is read here, when the sheet opens, not per frame.
+            val currentEdits = session.adjustmentsSnapshot()
+            LumaListRow(
+                title = "Copy edits",
+                supporting =
+                    if (currentEdits.isNeutral) "Adjust this photo or add a look first"
+                    else "Light, colour and detail from this photo",
+                leading = {
+                    app.luma.designsystem.component.LumaIconWell(
+                        icon = LumaIcons.Copy,
+                        size = 40.dp,
+                    )
+                },
+                enabled = !currentEdits.isNeutral,
+                onClick =
+                    if (currentEdits.isNeutral) null
+                    else {
+                        {
+                            viewModel.copyEdits()
+                            sheet = EditorSheet.None
+                        }
+                    },
+            )
+            val clipboard = viewModel.clipboard
+            LumaListRow(
+                title = "Paste edits",
+                supporting =
+                    if (!clipboard.hasEdits) "Copy edits from another photo first"
+                    else
+                        clipboard.sourceName?.let { "Light, colour and detail from $it" }
+                            ?: "Light, colour and detail",
+                leading = {
+                    app.luma.designsystem.component.LumaIconWell(
+                        icon = EditorGlyphs.Paste,
+                        size = 40.dp,
+                    )
+                },
+                enabled = clipboard.hasEdits,
+                onClick =
+                    if (!clipboard.hasEdits) null
+                    else {
+                        {
+                            viewModel.pasteEdits()
+                            sheet = EditorSheet.None
+                        }
+                    },
+            )
+            LumaListRow(
+                title = "Reset all adjustments",
+                supporting = "Frame, crop and markup are not changed",
+                leading = {
+                    app.luma.designsystem.component.LumaIconWell(
+                        icon = LumaIcons.Reset,
+                        size = 40.dp,
+                    )
+                },
+                onClick = {
+                    session.resetAllAdjust()
+                    sheet = EditorSheet.None
+                },
+            )
+        }
+    }
     if (sheet == EditorSheet.Export) {
         ExportSheet(
             visible = true,
@@ -420,9 +611,34 @@ internal fun EditorContent(ui: EditorUi.Ready, viewModel: EditorViewModel, onExi
             state = viewModel.export,
             onExport = viewModel::exportCopy,
             onCancelExport = viewModel::cancelExport,
+            openError = copyOpenError,
+            onOpenCopy = {
+                copyOpenError = null
+                val saved = viewModel.export as? ExportUi.Done
+                if (saved != null && saved.uri.isNotEmpty()) {
+                    try {
+                        context.startActivity(
+                            Intent(Intent.ACTION_VIEW)
+                                .setDataAndType(Uri.parse(saved.uri), "image/*")
+                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        )
+                    } catch (_: ActivityNotFoundException) {
+                        copyOpenError =
+                            "No app is available to open this copy. It is saved in your library."
+                    } catch (_: SecurityException) {
+                        copyOpenError =
+                            "This copy can no longer be opened. Check that its storage is available."
+                    }
+                }
+            },
             onDismiss = {
-                if (viewModel.export !is ExportUi.Running) viewModel.clearExportResult()
-                sheet = EditorSheet.None
+                if (viewModel.export is ExportUi.Running) {
+                    confirmCancelExport = true
+                } else {
+                    viewModel.clearExportResult()
+                    copyOpenError = null
+                    sheet = EditorSheet.None
+                }
             },
         )
     }
@@ -473,6 +689,37 @@ internal fun EditorContent(ui: EditorUi.Ready, viewModel: EditorViewModel, onExi
             onDismissRequest = { confirmDiscard = false },
         )
     }
+    if (confirmCancelExport && viewModel.export is ExportUi.Running) {
+        LumaDialog(
+            title = "Cancel this export?",
+            body = "The unfinished copy will be removed. Your edit stays here.",
+            confirmLabel = "Cancel export",
+            destructive = true,
+            dismissLabel = "Keep exporting",
+            onConfirm = {
+                confirmCancelExport = false
+                if (viewModel.export is ExportUi.Running) viewModel.cancelExport()
+            },
+            onDismissRequest = { confirmCancelExport = false },
+        )
+    }
+}
+
+/** Comparison belongs beside the pixels, with the same accessible route as the hold gesture. */
+@Composable
+private fun PhotoCompareButton(session: EditorSession, modifier: Modifier = Modifier) {
+    val comparing = session.comparing
+    LumaButton(
+        text = if (comparing) "Show edits" else "Compare",
+        onClick = { session.comparing = !session.comparing },
+        leadingIcon = LumaIcons.Compare,
+        style = if (comparing) LumaButtonStyle.Primary else LumaButtonStyle.Secondary,
+        size = LumaButtonSize.Compact,
+        modifier =
+            modifier.semantics {
+                stateDescription = if (comparing) "Original adjustments" else "Edited adjustments"
+            },
+    )
 }
 
 internal enum class EditorSheet {
@@ -481,54 +728,56 @@ internal enum class EditorSheet {
     CustomRatio,
     Straighten,
     Suggest,
+    Menu,
     Export,
 }
 
-/** Cancel / mode title (serif, as mock 10) / Done. */
+/**
+ * Close / mode title / undo / redo / overflow / Done. One row instead of a title row plus a history
+ * row: the canvas gets that height back, and every control is still a 48 dp target.
+ */
 @Composable
 private fun EditorTopBar(
     mode: EditorMode,
+    canUndo: Boolean,
+    canRedo: Boolean,
     onCancel: () -> Unit,
+    onUndo: () -> Unit,
+    onRedo: () -> Unit,
+    onMenu: () -> Unit,
     onDone: () -> Unit,
     insets: Boolean,
+    compact: Boolean = false,
 ) {
     Row(
         Modifier.fillMaxWidth()
             .then(if (insets) Modifier.windowInsetsPadding(WindowInsets.statusBars) else Modifier)
-            .heightIn(min = 64.dp)
-            .padding(horizontal = if (insets) 8.dp else 0.dp),
+            .heightIn(min = 60.dp)
+            .padding(horizontal = if (insets) 4.dp else 0.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        LumaButton("Cancel", onClick = onCancel, style = LumaButtonStyle.Text)
-        LumaText(
-            mode.label,
-            style = LumaTheme.typography.headline,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.weight(1f).semantics { heading() },
-        )
-        LumaButton("Done", onClick = onDone, size = LumaButtonSize.Compact)
-        if (insets) Spacer(Modifier.width(8.dp))
-    }
-}
-
-/** Undo / redo on the left, Export copy on the right, between the canvas and the controls. */
-@Composable
-private fun HistoryStrip(session: EditorSession, onExport: () -> Unit) {
-    val canUndo by remember(session) { derivedStateOf { session.history.canUndo } }
-    val canRedo by remember(session) { derivedStateOf { session.history.canRedo } }
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        LumaIconButton(LumaIcons.Undo, "Undo", onClick = session::undo, enabled = canUndo)
-        LumaIconButton(LumaIcons.Redo, "Redo", onClick = session::redo, enabled = canRedo)
-        Spacer(Modifier.weight(1f))
+        LumaIconButton(LumaIcons.Close, "Close editor", onClick = onCancel)
+        if (compact) {
+            // The mode rail directly below already names the mode. On a 320 dp phone the duplicate
+            // title would shrink to "F..." between four icon buttons and Done.
+            Spacer(Modifier.weight(1f))
+        } else {
+            LumaText(
+                mode.label,
+                style = LumaTheme.typography.headline,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.weight(1f).semantics { heading() },
+                maxLines = 1,
+            )
+        }
+        LumaIconButton(LumaIcons.Undo, "Undo", onClick = onUndo, enabled = canUndo)
+        LumaIconButton(LumaIcons.Redo, "Redo", onClick = onRedo, enabled = canRedo)
+        LumaIconButton(LumaIcons.MoreVert, "More editing options", onClick = onMenu)
         LumaButton(
-            "Export copy",
-            onClick = onExport,
-            style = LumaButtonStyle.Text,
-            leadingIcon = EditorGlyphs.Export,
+            "Done",
+            onClick = onDone,
+            size = LumaButtonSize.Compact,
+            modifier = Modifier.padding(end = if (insets) 8.dp else 0.dp),
         )
     }
 }

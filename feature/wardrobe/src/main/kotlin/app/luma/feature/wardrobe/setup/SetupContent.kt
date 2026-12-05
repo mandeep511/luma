@@ -34,6 +34,7 @@ import app.luma.designsystem.component.LumaListRow
 import app.luma.designsystem.component.LumaReferenceChip
 import app.luma.designsystem.component.LumaReferenceStatus
 import app.luma.designsystem.component.LumaReferenceVariant
+import app.luma.designsystem.component.lumaScrollIndicator
 import app.luma.designsystem.foundation.LumaIcon
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.foundation.lumaClickable
@@ -66,7 +67,12 @@ fun SetupContent(c: SetupController, nav: WardrobeNavigator, modifier: Modifier 
             )
         },
     ) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+        val scroll = rememberScrollState()
+        Column(
+            Modifier.fillMaxWidth()
+                .verticalScroll(scroll)
+                .lumaScrollIndicator(scroll)
+        ) {
             LumaText(
                 "Whose clothes?",
                 style = LumaTheme.typography.display,

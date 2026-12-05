@@ -41,6 +41,8 @@ object LumaDurations {
     const val PRESS_RELEASE = 150
     const val TAB = 180
     const val DOCK_SWITCH = 180
+    /** Page changes finish in a fixed budget, independent of screen width or spring threshold. */
+    const val PAGE = 180
     const val SHEET = 240
     const val FADE_REDUCED = 120
     const val CROSSFADE = 180
@@ -50,7 +52,7 @@ object LumaDurations {
     const val DATE_RAIL_IDLE_HIDE = 1500
     /** Quiet scroll thumb: appear, then linger after the scroll stops, then leave. */
     const val SCROLLBAR_FADE_IN = 120
-    const val SCROLLBAR_LINGER = 1200
+    const val SCROLLBAR_LINGER = 1800
     const val SCROLLBAR_FADE_OUT = 240
     const val SNACKBAR_IN = 200
     const val SNACKBAR_OUT = 160

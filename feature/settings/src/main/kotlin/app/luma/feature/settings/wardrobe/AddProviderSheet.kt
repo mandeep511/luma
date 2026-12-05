@@ -9,9 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
@@ -222,10 +220,10 @@ private fun AddProviderContent(st: AddProviderState, c: SettingsController) {
         }
     }
     val colors = LumaTheme.colors
+    // The settings sheet body owns this scroll (and its thumb); a second verticalScroll here
+    // would nest two scrollers and draw two thumbs on one viewport.
     Column(
-        Modifier.heightIn(max = 560.dp)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp),
+        Modifier.padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         LumaSegmentedControl(

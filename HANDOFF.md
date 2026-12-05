@@ -1,4 +1,115 @@
-# Performance checks handoff
+# Gallery handoff — 4 December 2026
+
+## Photo/video editor — active code-first lane
+
+**Latest owner direction:** docs, handoff and next plan first. Google Photos code/resources are
+the reference; emulator visual evaluation comes later. Do not use the physical phone. Read the
+[reference evidence](docs/research/editor-interactions.md),
+[continuation plan](docs/superpowers/plans/2026-12-04-editor-code-first.md) and
+[editor implementation](docs/features/editor.md).
+
+Candidate is **uncommitted on main**, recorded HEAD `ec3043a4a90da0933ccb09be048008080c393dba`, in
+`C:/Projects/android-stuff/gallery-app/app`. The tree already contained substantial editor and
+cross-feature changes. Preserve them; do not attribute the entire diff to this pass or stage it
+wholesale. No APK was delivered or installed by this editor pass.
+
+Implemented: compact precise video endpoints/edge previews, media-first bounded tool tray,
+scoped trim reset, canceled-drag rollback, explicit photo comparison, pinned landscape controls,
+stable feedback, saved-copy receipts/open actions, terminal-safe cancellation, serialized
+session-bound draft writes/removal, retryable export/storage failures, bounded off-main Look rendering.
+
+**Verification is not yet accepted.** The initial gate reached a video layout receiver compile
+error, which was fixed. An earlier dependency compiler collision with another build does not
+establish a regression baseline. The final editor gate is running:
+
+```powershell
+. ./tools/android-env.ps1
+./gradlew.bat :feature:editor:testDebugUnitTest :feature:editor:lintDebug --no-daemon --max-workers=1 --console=plain
+```
+
+Log: `validation/video-study/editor-check-final.log`; XML:
+`feature/editor/build/test-results/testDebugUnitTest`; lint:
+`feature/editor/build/reports/lint-results-debug.*`. Read the final exit and counts, then update
+[the ledger](docs/development/verification-ledger.md). Scoped ktfmt 0.64 and whitespace checks
+passed; independent read-only review findings were fixed and re-reviewed. This is source review,
+not visual/runtime acceptance.
+
+Next: finish that gate, then follow the plan's ordered code-capability and emulator acceptance
+steps. Video remains **stream-copy trim/mute/rotation**, with frame extraction. Pixel crop,
+filters/adjustments, speed, text/music and multi-clip editing need a real render/encode pipeline.
+These are planned gaps, not delivered features. Layout/motion and speed remain unmeasured.
+
+## Scroll indicator pass — 4 December 2026
+
+The generic `lumaScrollIndicator` now maps position as an item fraction over an optional
+`expectedItemCount`, follows it with a frame-time spring (60/120 Hz equivalent), springs thumb
+length separately, preserves the grabbed point under the finger, and stretches a little with scrub
+speed. Folder detail passes the folder/collection count; Person detail passes the card's photo
+count plus the whole nearby list. That removes the "page lands, thumb snaps up" behavior on both
+paged surfaces. A scrub past the loaded pages now stops at the loaded edge with a 24dp elastic
+give, asks for the next page, and returns at most that give on release; linger is 1800ms so the
+thumb stays grabbable. The All date rail is untouched except that year pills now fade by distance
+from the thumb instead of always painting every year. Evidence: `:core:designsystem`,
+`:feature:folders` and `:feature:people` test suites green; the Robolectric append test asserts a
+known-total append moves the thumb by ≤2 px, its no-total control moves it up, and the scrub test
+drags beyond loaded content and asserts the thumb never reaches the unreachable bottom and release
+moves it ≤30 px. On a 600-item emulator folder, 285 recorded frames showed at most 1 px of upward
+jitter; a deliberate scrub reached the 400/601 pill and released with 50 px (19 dp) of return,
+inside the 24 dp give. Details and file map are in
+[the scroll indicator note](docs/development/scroll-indicator-2026-11-22.md#position-and-motion-rework-4-december-2026).
+
+## Queue recovery follow-up — 4 December 2026
+
+Continue from [the queue recovery report](docs/development/queue-recovery-2026-12-04.md).
+The input/result queues now retain failed work, reconnect subscriptions and handle changing
+fingerprint owners and new duplicates. Real-database People tests prove add/remove/visibility
+summary repair without extra grouping scans. The installed-phone check also exposed resident
+search admission being cancelled by its short UI deadline; the follow-up preserves that work.
+The report records final verification, APK identity and device evidence. Preserve the shared
+uncommitted tree and run only one Gradle invocation at a time.
+
+**Latest phone finding:** two outer limits also matter. The gateway has an eight-second request
+budget and the Search controller previously cancelled the entire stream at 4.5 seconds. A resident
+encoder can still be waiting for admission, so clearing Preparing merely because residency says
+Ready was incorrect. The final follow-up adds bounded engine recovery, a phase-aware controller
+window (4.5 seconds for silent stalls, up to 65 seconds for explicit preparation/busy recovery),
+and keeps the pending reason visible. Regression coverage includes late hits, a silent stall and
+an unending preparation. Verify cold `shirt` without a raw probe warming it first.
+
+**Search status, 4 December:** exact/text hits now keep their grid while the status slot names the
+visual phase instead of falling back to coverage. A cold model says **Loading the visual model ·
+exact matches shown** with **Details**; a live query says **Exact matches · still looking for visual
+matches**; a busy/preparing/paused/rebuilding/failed state gets its own plain line and an action. The
+full panel uses the same split when there are no hits, so a cold model never reads as a failed search.
+`Try again` is reserved for a ready model or a real failure, and the controller now re-runs the query
+on every model-ready rising edge, after a manual retry, and on a recovered timeout. No banner, modal
+or spinner is added, and a normal completed search still shows the ordinary coverage line.
+`visualNotice` is the pure decision; `VisualSearchStatus` renders it. Search tests: 120/0, including
+`SearchVisualStatusTest` 9/9. The cold-search stall itself is fixed: bulk image work could hold the
+GPU lane while waiting for the engine (it now yields within 100ms when a search is active), the
+`SearchLikely` hint no longer climbs to the optional Hot warm-up (Prepared is query-ready), and an
+active search is exempt from the visible-GPU frame-gap rule while its own loading animation keeps the
+governor in Animating. Final cold `shirt` on the installed Pixel: **145 results, 907ms**, no
+timeouts/retries; `embed.text` 149–222ms. Scheduler, `core/ml` and search suites are green; the
+Details sheet shows the real Visual/Text/People counts.
+
+Current maintained docs: [Search](docs/features/search.md), [People](docs/features/people.md),
+[index scope](docs/design/index-scope.md), [project state](docs/project-state.md),
+[roadmap](docs/roadmap.md), [open work](docs/development/open-work.md),
+[verification ledger](docs/development/verification-ledger.md). The dated report owns commands,
+artifact hashes and device observations; GPU timings remain the 3 December baseline.
+
+The following delivery/performance sections are historical reference, not the current task brief.
+
+## Latest AI reliability delivery — 3 December 2026
+
+The AI search/background-indexing fixes are installed on Pixel 9. Affected suites cover 1,064
+tests with no failures; app lint has 0 errors, and debug APK assembly passed. Actual Search
+returned 145 shirt matches, recovered bench from a busy semantic phase, and hidden indexing
+increased searchable photos with a silent persistent notification. Keep-going off/on was checked.
+See [the AI handoff](docs/development/handoff-2026-12-03-ai-search-indexing.md) for exact evidence,
+the delivered APK identity and remaining long-run/relevance qualification. Preserve the shared
+uncommitted tree; the historical performance-check instructions below remain reference material.
 
 Work on main in C:\Projects\android-stuff\gallery-app\app. Run git status and git rev-parse HEAD
 before editing. Preserve other contributors' changes and use one Gradle invocation at a time.

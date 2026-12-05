@@ -26,7 +26,6 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
@@ -267,7 +266,7 @@ class LumaRailAnnotation(val fraction: Float, val text: String)
  *
  * Every moving input is a lambda: [thumbFraction] (0..1), [visibility] (0..1 fade) and [active]
  * (finger on rail) are read in layout/draw; [monthLabel] is read in draw; [bubbleText] is read only
- * by the bubble's own leaf composable and by lazy semantics. Scrubbing at 120Hz therefore never
+ * by the bubble's own leaf composable. Scrubbing at 120Hz therefore never
  * recomposes the rail, and a date change recomposes just the bubble text. The static rail and month
  * ticks are recorded once per size into a graphics layer; each frame draws that layer, the thumb
  * and the label. The rail never takes a grid column: lay it over the grid's end edge. Hit width
@@ -324,7 +323,12 @@ fun LumaDateScrubber(
         FloatArray((annotations.size * 2).coerceAtLeast(2))
     }
     Layout(
-        modifier = modifier.fillMaxHeight().semantics { contentDescription = bubbleText() },
+        // The drawing layer is full-width by design and must stay out of the semantics tree. A
+        // description here made it a grid-sized node drawn over the photos; Android's accessibility
+        // export then treated the covered rows as not visible (on-device: only the first and last
+        // visible rows were exported, 6 of ~15 tiles). The 48dp rail strip owns the accessible
+        // control; the bubble carries its own click.
+        modifier = modifier.fillMaxHeight(),
         content = {
             // 0: rail
             Spacer(
@@ -416,7 +420,18 @@ fun LumaDateScrubber(
                                         top +
                                             (bottom - top) *
                                                 annotations[i].fraction.coerceIn(0f, 1f)
-                                    if (abs(cyA - y) < thumbClear) continue
+                                    val distance = abs(cyA - y)
+                                    if (distance < thumbClear) continue
+                                    // Labels are guided by the thumb, not painted on the rail. A
+                                    // year within a short reach is fully legible; it fades as the
+                                    // thumb leaves and is gone beyond ~a fifth of the track. This
+                                    // keeps the rail a local index instead of a permanent list of
+                                    // every year the library has ever had.
+                                    val reach = (distance / size.height).coerceIn(0f, 1f)
+                                    val near =
+                                        (1f - ((reach - 0.05f) / 0.18f)).coerceIn(0f, 1f)
+                                    val focus = near * near * (3f - 2f * near)
+                                    if (focus <= 0.002f) continue
                                     val wA = layout.size.width + padH * 2
                                     val hA = layout.size.height + padV * 2
                                     val yTop =
@@ -444,12 +459,12 @@ fun LumaDateScrubber(
                                         topLeft = Offset(xA, yTop),
                                         size = Size(wA, hA),
                                         cornerRadius = CornerRadius(hA / 2f),
-                                        alpha = full * 0.92f,
+                                        alpha = full * focus * 0.92f,
                                     )
                                     drawText(
                                         layout,
                                         topLeft = Offset(xA + padH, yTop + padV),
-                                        color = colors.content.copy(alpha = full),
+                                        color = colors.content.copy(alpha = full * focus),
                                     )
                                 }
                             }
