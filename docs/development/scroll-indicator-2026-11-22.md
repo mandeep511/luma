@@ -243,6 +243,10 @@ removed:
   next page landed. It now keeps one full page (120 items) of lead time, so page N+1 is usually
   already present when the finger gets there. The condition is out of range once the new page
   grows `totalItemsCount`, so it still loads one page at a time.
+- **Visible tiles recomposed on append.** The tile lambda captured freshly-created open/toggle
+  callbacks, so every page append changed the lambda identity and recomposed the visible cells.
+  The callbacks now come through updated state, and the nearby/open labels are resolved once per
+  page instead of per tile.
 
 `:feature:people` 73/0 and `:core:designsystem` 163/0 after the change; `:app:assembleDebug` green.
 

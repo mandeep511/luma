@@ -744,6 +744,11 @@ private fun PhotoGrid(
         // state so the instance itself never restarts on an append.
         val currentPhotos by rememberUpdatedState(photos)
         val currentHeaderCount by rememberUpdatedState(headerCount)
+        // Page appends must not rebuild every visible tile through a new callback identity.
+        val latestOnToggle by rememberUpdatedState(onToggle)
+        val latestOnOpen by rememberUpdatedState(onOpen)
+        val nearbyPhotoLabel = stringResource(R.string.people_nearby_photo)
+        val openInViewerLabel = stringResource(R.string.people_open_in_viewer)
         LaunchedEffect(grid, spec.columns, cellPx, thumbnails) {
             if (cellPx <= 0) return@LaunchedEffect
             val prefetch = ViewportPrefetch(thumbnails, spec.columns) { gridIndex ->
@@ -908,7 +913,8 @@ private fun PhotoGrid(
                         painter = painter,
                         hidden = hidden,
                         onClick = {
-                            if (selectionMode) onToggle(id) else onOpen(id, photo.nearby)
+                            if (selectionMode) latestOnToggle(id)
+                            else latestOnOpen(id, photo.nearby)
                         },
                         modifier =
                             Modifier.thumbnail(
@@ -923,8 +929,7 @@ private fun PhotoGrid(
                         badges =
                             if (photo.nearby) LumaMediaBadges.of(nearby = true)
                             else LumaMediaBadges.None,
-                        contentDescription =
-                            if (photo.nearby) stringResource(R.string.people_nearby_photo) else null,
+                        contentDescription = if (photo.nearby) nearbyPhotoLabel else null,
                         selection =
                             when {
                                 !selectionMode -> LumaTileSelection.None
@@ -934,8 +939,8 @@ private fun PhotoGrid(
                     )
                     LumaTileExpandButton(
                         visible = selectionMode,
-                        contentDescription = stringResource(R.string.people_open_in_viewer),
-                        onClick = { onOpen(id, photo.nearby) },
+                        contentDescription = openInViewerLabel,
+                        onClick = { latestOnOpen(id, photo.nearby) },
                         compact = compact,
                         subdued = !selected,
                         modifier = Modifier.align(Alignment.BottomEnd),
