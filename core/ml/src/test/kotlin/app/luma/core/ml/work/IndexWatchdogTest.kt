@@ -35,6 +35,7 @@ class IndexWatchdogTest {
                 .build()
         WorkManagerTestInitHelper.initializeTestWorkManager(context, configuration)
         wm = WorkManager.getInstance(context)
+        IndexResultAccess.visible = false
     }
 
     private fun states(name: String): List<WorkInfo> = wm.getWorkInfosForUniqueWork(name).get()
@@ -105,6 +106,45 @@ class IndexWatchdogTest {
         assertEquals(1, states(IndexWindowKind.Charging.uniqueName).size)
         assertEquals(1, states(IndexWindowKind.Battery.uniqueName).size)
         assertEquals(2, runnable().size)
+    }
+
+    @Test
+    fun parkedChargingWorkDoesNotHideALostBatteryChain() {
+        IndexScheduler.schedule(
+            context,
+            firstIndexDone = true,
+            policy = app.luma.core.ml.api.IndexPolicy(onlyWhileCharging = false),
+        )
+        wm.cancelUniqueWork(IndexWindowKind.Battery.uniqueName).result.get()
+
+        assertEquals(WatchdogDecision.Enqueue, run(onlyWhileCharging = false))
+        assertEquals(2, runnable().size)
+        assertEquals(WatchdogDecision.Idle("window-scheduled"), run(onlyWhileCharging = false))
+    }
+
+    @Test
+    fun batteryPermittedWatchdogCanRecoverWithoutACharger() {
+        IndexScheduler.schedule(
+            context,
+            firstIndexDone = true,
+            policy = app.luma.core.ml.api.IndexPolicy(onlyWhileCharging = false),
+        )
+        val watchdog = states(IndexWatchdog.NAME).single()
+        assertTrue(!watchdog.constraints.requiresCharging())
+        assertTrue(watchdog.constraints.requiresBatteryNotLow())
+    }
+
+    @Test
+    fun keepGoingAwayOffCancelsHiddenWorkAndReturningCanRearmIt() {
+        val policy = app.luma.core.ml.api.IndexPolicy(backgroundEnabled = false)
+        IndexScheduler.schedule(context, true, policy)
+        assertTrue(runnable().isEmpty())
+        IndexResultAccess.visible = true
+        IndexScheduler.schedule(context, true, policy)
+        assertEquals(2, runnable().size)
+        IndexResultAccess.visible = false
+        IndexScheduler.schedule(context, true, policy)
+        assertTrue(runnable().isEmpty())
     }
 
     @Test

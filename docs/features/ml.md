@@ -4,6 +4,21 @@ Design: [architecture/ml-runtime.md](../architecture/ml-runtime.md) (sections ci
 
 ## Background result publication
 
+The **Keep going after you leave Gallery** setting is carried by `IndexPolicy.backgroundEnabled`
+(wire13) and persisted in the ML process. Turning it off leaves interactive AI available and
+pauses hidden bulk admission/model loading. An explicit **Finish now** window overrides this
+visibility choice; revoked understanding consent and the native user Pause remain stronger gates.
+The runtime reports the visibility pause as `Paused` without changing the persisted user Pause.
+Hidden foreground-only work cancels its WorkManager chains/watchdog and keeper; returning to
+Gallery re-arms permitted work without clearing an explicit Pause. Power and thermal gates remain
+in force.
+
+When leaving during a gesture, the keeper reserves its legal foreground-service start even while
+the transient In-use gate is present. The watchdog checks each required drain chain separately:
+a charging request parked on its constraint cannot hide a missing battery chain. Its own
+constraints follow first-pass/charging-only versus battery-permitted policy, and policy updates
+replace its constraints without resetting the periodic schedule.
+
 Active WorkManager indexing windows permit bounded delivery of image vectors, text, objects and
 faces to the catalog while Gallery is hidden. The process-local gate suspends the collectors
 between windows and wakes them when a new window opens or Gallery returns. Hidden result delivery
@@ -132,6 +147,30 @@ future item is prepared, results/WAL writes stay ordered, and a waiting query is
 before the next item, so preemption never discards an item whose invoke already ran. Decode still
 requires scheduler admission. GPU/NPU invokes request only their actual hardware lane and cannot
 bypass frame/thermal/duty limits through a CPU alternative.
+
+The stop boundary is announced before Conductor admission. `MlRuntime.run` sets `InteractiveWork`
+for a C0 request and wakes the bulk loop; the loop stops claiming, `Governor.bulkWaitReason` reports
+`DeviceInUse`, and the executor's `QueryYield` also reads the gate so an item boundary that has not
+entered native work yields immediately. The search query therefore waits at most the one in-flight
+native invoke (measured ~0.85 s on Pixel 9 GPU), not a 16-item batch. A normal/query-yielding batch
+is allowed 2 s; a batch still holding the engine after that (a bulk model load or admission wait) is
+cancelled. The loop's cancellation path releases every claimed item to `Queued` with its original
+`rank`, so the cancelled remainder keeps its place instead of moving to the tail; completed items
+are committed when the batch returned normally. A native invoke is never killed; closing the engine
+with a call in flight can kill the process. While a search is active, the producer also takes the
+engine only when it is free (within 100 ms); otherwise it yields **before** holding the lane.
+Ordinary indexing keeps the established blocking queue-order contract. That closes the
+lane/engine inversion observed on the device: a bulk image item sat on the GPU lane while waiting
+for the engine, so the C0 query could not even reach the engine. A priority yield is a
+`CheckpointRequested`, not a failed item; the batch releases its claims at their original rank and
+retries after the query. The `SearchLikely` hint warms the semantic slot to **Prepared**, not Hot:
+Prepared is already query-ready (the GPU graph is open and compiled), while the optional Hot
+warm-up could hold the GPU lane before the first C0 encode. During `Animating`, ordinary C0 GPU
+work still fits the frame gap; an **active search** (`InteractiveWork`) is exempt, because its own
+loading sparkle/timer would otherwise keep the UI Animating forever and a ~200 ms encode can never
+fit a frame gap. `Gesture` keeps the strict frame-gap rule; no finger waits. The interactive encode
+budget is 60 s, not the bulk-item budget: a cold first model load can exceed 8–20 s, and cutting it
+off restarted the same load repeatedly. Search's controller still keeps a 65 s hard surface bound.
 
 See the [embedding-acceleration research folder](../research/embedding-acceleration/README.md)
 (state, config, measurements, failures, design, reproduce, plus the appendix), the
@@ -330,7 +369,11 @@ thermal headroom, Battery Saver, storage or the user. Every surface now resolves
   changed notice).
 - `IndexingForegroundService` owns the notification while alive and samples the same runtime and
   Visual coverage, so an unplugged charging-only phone reads "Waiting for a charger" instead of
-  "Getting your photos ready" for half an hour.
+  "Getting your photos ready" for half an hour. **25 November 2026:** each changed notice is
+  resolved and posted inside `withContext(Dispatchers.Default)` while the collector waits, so
+  resource lookup, number formatting, `PendingIntent` construction and the notify binder call never
+  run on the main looper. The collector still serializes posts, so the shade always shows the newest
+  notice; the mandatory `startForeground` promotion at start stays synchronous.
 - `FinishNowService` uses the same table; it no longer hard-codes 50% or promises a restart after
   its 6 h budget (`stopped`).
 - Progress is `done/total` only from the Visual ledger; an unknown total is indeterminate. The

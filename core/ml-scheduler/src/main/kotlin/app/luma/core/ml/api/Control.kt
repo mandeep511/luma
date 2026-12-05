@@ -65,6 +65,8 @@ public data class IndexPolicy(
     /** Consent gates apply to durable work as well as new requests. */
     val understandingEnabled: Boolean = true,
     val facesEnabled: Boolean = true,
+    /** "Keep going after you leave Gallery"; explicit Finish now remains an override. */
+    val backgroundEnabled: Boolean = true,
 )
 
 /**

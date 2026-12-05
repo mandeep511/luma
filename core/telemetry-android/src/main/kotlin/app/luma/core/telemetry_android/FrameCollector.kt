@@ -63,12 +63,7 @@ class FrameCollector(
     }
 
     private fun onFrame(window: Window, fm: FrameMetrics, dropped: Int) {
-        val level = Telemetry.level
-        if (level == Level.OFF) return
         val ctx = UiContext.packed
-        val screen = screens[(ctx ushr 8).coerceIn(0, screens.size - 1)]
-        val mode = modes[(ctx and 0xFF).coerceIn(0, modes.size - 1)]
-
         val totalNs = fm.getMetric(FrameMetrics.TOTAL_DURATION)
         val overrunNs =
             if (Build.VERSION.SDK_INT >= 31) totalNs - fm.getMetric(FrameMetrics.DEADLINE)
@@ -76,19 +71,27 @@ class FrameCollector(
         val totalUs = totalNs / 1_000L
         val overrunUs = if (overrunNs > 0L) overrunNs / 1_000L else 0L
 
-        FrameTelemetry.total.inc(screen, mode)
-        FrameTelemetry.totalUs.record(screen, mode, totalUs)
-        FrameTelemetry.overrunUs.record(screen, mode, overrunUs)
-        if (overrunNs > 0L) FrameTelemetry.missed.inc(screen, mode)
-        if (totalNs > FROZEN_NS) FrameTelemetry.frozen.inc(screen, mode)
-        if (dropped > 0) FrameTelemetry.metricsDropped.add(screen, mode, dropped.toLong())
-        LiveRings.frames.record(totalUs, overrunUs, ctx)
+        val level = Telemetry.level
+        if (level != Level.OFF) {
+            val screen = screens[(ctx ushr 8).coerceIn(0, screens.size - 1)]
+            val mode = modes[(ctx and 0xFF).coerceIn(0, modes.size - 1)]
 
-        if (overrunNs > 0L && level >= Level.FULL) onJanky(fm, totalNs, overrunNs, ctx)
+            FrameTelemetry.total.inc(screen, mode)
+            FrameTelemetry.totalUs.record(screen, mode, totalUs)
+            FrameTelemetry.overrunUs.record(screen, mode, overrunUs)
+            if (overrunNs > 0L) FrameTelemetry.missed.inc(screen, mode)
+            if (totalNs > FROZEN_NS) FrameTelemetry.frozen.inc(screen, mode)
+            if (dropped > 0) FrameTelemetry.metricsDropped.add(screen, mode, dropped.toLong())
+            LiveRings.frames.record(totalUs, overrunUs, ctx)
+
+            if (overrunNs > 0L && level >= Level.FULL) onJanky(fm, totalNs, overrunNs, ctx)
+        }
 
         if (startup != null && fm.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 1L) {
             startup.onFirstDrawFrame()
         }
+        // Listeners are scheduler feedback, not recording: they must run even in a build or a
+        // session where telemetry is off, or the ML governor can never see the frame it caused.
         for (i in listeners.indices) listeners[i].onFrame(totalUs, overrunUs, ctx, dropped)
 
         if ((++frameCount and 0x7F) == 0) sampleRefresh(window)

@@ -435,6 +435,9 @@ interface LedgerDao {
     @Query("SELECT asset_id FROM ml_asset WHERE fp = :fp")
     suspend fun assetsFor(fp: String): List<Long>
 
+    @Query("SELECT DISTINCT fp FROM ml_asset WHERE fp IN (:fps)")
+    suspend fun ownedFingerprints(fps: List<String>): List<String>
+
     @Query("SELECT * FROM ml_asset WHERE fp = :fp ORDER BY asset_id LIMIT 1")
     suspend fun firstAssetFor(fp: String): MlAssetEntity?
 
@@ -509,7 +512,10 @@ interface LedgerDao {
     )
     suspend fun reclaimExpiredLeases(node: String, now: Long): Int
 
-    @Query("SELECT COUNT(*) FROM ml_work_item WHERE node = :node AND state IN (0, 1)")
+    @Query(
+        "SELECT COUNT(*) FROM ml_work_item w WHERE node = :node AND state IN (0, 1) " +
+            "AND EXISTS (SELECT 1 FROM ml_asset a WHERE a.fp = w.asset_fp)"
+    )
     suspend fun pending(node: String): Int
 
     @Query(
@@ -563,6 +569,13 @@ interface LedgerDao {
 
     @Query("DELETE FROM ml_work_item WHERE asset_fp = :fp") suspend fun deleteItemsFor(fp: String)
 
+    /** Remove old-version orphan rows once at process start before counting pending work. */
+    @Query(
+        "DELETE FROM ml_work_item WHERE NOT EXISTS " +
+            "(SELECT 1 FROM ml_asset a WHERE a.fp = ml_work_item.asset_fp)"
+    )
+    suspend fun deleteUnownedItems(): Int
+
     /**
      * Upstream rows that are done while the dependent node has no row at all: the exact work a node
      * enabled after the fact (a pack verified while `:ml` is alive) must still receive. Bounded by
@@ -573,6 +586,7 @@ interface LedgerDao {
         SELECT w.asset_fp AS asset_fp, w.out_digest AS out_digest, w.`rank` AS `rank`
         FROM ml_work_item w
         WHERE w.node = :inputNode AND w.state = 2
+          AND EXISTS (SELECT 1 FROM ml_asset a WHERE a.fp = w.asset_fp)
           AND NOT EXISTS (
             SELECT 1 FROM ml_work_item x WHERE x.asset_fp = w.asset_fp AND x.node = :node
           )
@@ -598,6 +612,7 @@ interface LedgerDao {
         FROM ml_work_item w
         JOIN ml_work_item i ON i.asset_fp = w.asset_fp AND i.node = :inputNode
         WHERE w.node = :node AND w.state = 2 AND i.state = 2
+          AND EXISTS (SELECT 1 FROM ml_asset a WHERE a.fp = w.asset_fp)
           AND w.asset_fp > :afterFp
         ORDER BY w.asset_fp
         LIMIT :limit
@@ -676,6 +691,21 @@ interface LedgerDao {
 @Dao
 interface OcrResultDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(rows: List<OcrResultEntity>)
+
+    @Query(
+        """
+        INSERT OR IGNORE INTO ml_ocr_result
+            (asset_id, revision, asset_fp, node, node_key, version, text, lines, line_count, created_at)
+        SELECT :asset, :revision, r.asset_fp, r.node, r.node_key, r.version,
+               r.text, r.lines, r.line_count, :now
+        FROM ml_ocr_result r JOIN ml_work_item w ON w.asset_fp = r.asset_fp
+             AND w.node = r.node AND w.node_key = r.node_key AND w.state = 2
+        WHERE r.asset_fp = :fp AND r.asset_id != :asset
+          AND r.seq = (SELECT MAX(x.seq) FROM ml_ocr_result x WHERE x.asset_fp = r.asset_fp
+                       AND x.node = r.node AND x.node_key = r.node_key AND x.version = r.version)
+    """
+    )
+    suspend fun copyCommittedForOwner(fp: String, asset: Long, revision: Long, now: Long)
 
     @Query("SELECT asset_id, revision FROM ml_asset WHERE asset_id IN (:ids)")
     suspend fun assetRevisions(ids: List<Long>): List<AssetRevisionRow>

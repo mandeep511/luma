@@ -3,6 +3,7 @@ package app.luma.core.ml.scheduler
 import app.luma.core.ml.api.BulkContext
 import app.luma.core.ml.api.GovernorMode
 import app.luma.core.ml.api.IndexPolicy
+import app.luma.core.ml.api.InteractiveWork
 import app.luma.core.ml.api.UiSignal
 import app.luma.core.model.WaitReason
 import org.junit.Assert.assertEquals
@@ -12,6 +13,26 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GovernorTest {
+    @Test
+    fun keepGoingAwayOffPausesOnlyHiddenBulkAndFinishNowOverridesIt() {
+        charging()
+        g.openWindow(BulkContext.Worker)
+        g.setPolicy(IndexPolicy(backgroundEnabled = false))
+        assertFalse(g.backgroundPaused)
+        assertTrue(g.admits(JobClass.C3, Lane.CpuLittle, MS, 0, now))
+        g.onUi(UiSignal.AppVisible(false))
+        assertTrue(g.backgroundPaused)
+        assertFalse(g.admits(JobClass.C3, Lane.Gpu, MS, 0, now))
+        assertFalse(g.admits(JobClass.C4, Lane.CpuLittle, MS, 0, now))
+        assertFalse(g.admitsLoad(Lane.Gpu, JobClass.C3))
+        assertTrue(g.admits(JobClass.C0, Lane.CpuBig, MS, 0, now))
+        g.openWindow(BulkContext.FinishNow)
+        assertFalse(g.backgroundPaused)
+        assertTrue(g.admits(JobClass.C3, Lane.Gpu, MS, 0, now))
+        g.setPolicy(IndexPolicy(backgroundEnabled = false, understandingEnabled = false))
+        assertFalse(g.admits(JobClass.C3, Lane.Gpu, MS, 0, now))
+    }
+
     @Test
     fun moderateForecastPacesBulkAndSevereStillStopsIt() {
         charging()
@@ -32,6 +53,39 @@ class GovernorTest {
         assertEquals(WaitReason.Thermal, g.bulkWaitReason(now))
         assertFalse(g.admits(JobClass.C3, Lane.CpuBig, MS, 0, now))
         assertFalse(g.admitsLoad(Lane.CpuBig, JobClass.C3))
+    }
+
+    @Test
+    fun interactiveSearchGetsAGpuQuantumWhileItsOwnLoadingAnimationRuns() {
+        charging()
+        g.onUi(UiSignal.TouchDown(now))
+        g.onUi(UiSignal.TouchUp(now))
+        now += 100 * MS
+        assertEquals(GovernorMode.Animating, g.mode(now))
+        assertFalse(
+            "ordinary C0 GPU still uses the frame gap while Animating",
+            g.admits(JobClass.C0, Lane.Gpu, 200 * MS, 200 * MS, now),
+        )
+        InteractiveWork.enter()
+        try {
+            assertTrue(
+                "an active search must not be starved by its own loading animation",
+                g.admits(JobClass.C0, Lane.Gpu, 200 * MS, 200 * MS, now),
+            )
+        } finally {
+            InteractiveWork.exit()
+        }
+    }
+
+    @Test
+    fun interactiveWorkPausesBulkEvenWhileTheAppIsVisible() {
+        charging()
+        g.openWindow(BulkContext.Worker)
+        assertNull(g.bulkWaitReason(now))
+        assertEquals(
+            WaitReason.DeviceInUse,
+            g.bulkWaitReason(now, interactiveWaiting = true),
+        )
     }
 
     @Test

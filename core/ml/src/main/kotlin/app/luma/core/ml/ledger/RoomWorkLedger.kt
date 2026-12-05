@@ -34,6 +34,15 @@ class RoomWorkLedger(private val db: MlDatabase, private val wall: WallClock = W
         if (items.isEmpty()) return
         db.withWriteTransaction {
             val existing = dao.assets(items.map { it.asset.id.value }).associateBy { it.assetId }
+            val incoming = items.associateBy { it.asset.id.value }
+            val replaced =
+                existing.values
+                    .filter { old ->
+                        val next = incoming.getValue(old.assetId).asset
+                        next.revision != old.revision || next.sizeBytes != old.sizeBytes
+                    }
+                    .mapNotNull { it.fp }
+                    .distinct()
             dao.upsertAssets(
                 items.map { b ->
                     val old = existing[b.asset.id.value]
@@ -48,6 +57,9 @@ class RoomWorkLedger(private val db: MlDatabase, private val wall: WallClock = W
                     )
                 }
             )
+            // Resetting the last owner's fingerprint must also retire its old queue. Otherwise
+            // pending counts include rows that ready() can never claim.
+            for (fp in replaced) if (dao.firstAssetFor(fp) == null) dao.deleteItemsFor(fp)
         }
     }
 
@@ -62,15 +74,61 @@ class RoomWorkLedger(private val db: MlDatabase, private val wall: WallClock = W
     }
 
     override suspend fun setFingerprint(asset: AssetId, revision: Long, fp: ContentFp) {
-        dao.setFingerprint(asset.value, revision, fp.hex)
+        db.withWriteTransaction {
+            val owner = dao.asset(asset.value) ?: return@withWriteTransaction
+            if (owner.revision != revision || owner.fp == fp.hex) return@withWriteTransaction
+            val shared = dao.firstAssetFor(fp.hex) != null
+            dao.setFingerprint(asset.value, revision, fp.hex)
+            if (!shared) return@withWriteTransaction
+            // A new owner can arrive after result readers passed this fingerprint. Publish the
+            // shared blobs again with a fresh cursor, without repeating face/object inference.
+            val now = wall.millis()
+            for (node in listOf(AnalysisDag.EMBED_FACES, AnalysisDag.DETECT_OBJECTS)) {
+                val row = dao.item(fp.hex, node) ?: continue
+                if (row.state != WorkState.Done.code) continue
+                val sequence =
+                    maxOf(
+                        now,
+                        maxOf(
+                            publicationFloor[node] ?: 0L,
+                            dao.lastCommittedTime(node) ?: 0L,
+                        ) + 1,
+                    )
+                dao.upsertItems(listOf(row.copy(updatedAt = sequence)))
+                publicationFloor[node] = sequence
+            }
+            db.ocrResultDao().copyCommittedForOwner(fp.hex, asset.value, revision, now)
+            // Image vectors are stored per asset. Re-run this one shared item so the new owner
+            // gets its own WAL row; a Done row must not falsely certify a missing vector.
+            dao.item(fp.hex, AnalysisDag.EMBED_IMAGE)
+                ?.takeIf { it.state == WorkState.Done.code }
+                ?.let {
+                    dao.upsertItems(
+                        listOf(
+                            it.copy(
+                                state = WorkState.Queued.code,
+                                payloadRef = null,
+                                outDigest = null,
+                                skipReason = null,
+                                attempts = 0,
+                                crashes = 0,
+                                leaseUntil = 0,
+                                updatedAt = now,
+                            )
+                        )
+                    )
+                }
+        }
     }
 
     override suspend fun seed(seeds: List<Seed>) {
         if (seeds.isEmpty()) return
         val now = wall.millis()
         db.withWriteTransaction {
+            val owned = dao.ownedFingerprints(seeds.map { it.fp.hex }.distinct()).toHashSet()
             val rows = ArrayList<WorkItemEntity>(seeds.size)
             for (s in seeds) {
+                if (s.fp.hex !in owned) continue
                 val cur = dao.item(s.fp.hex, s.node)
                 if (cur != null && cur.nodeKey == s.nodeKey) {
                     if (s.rank < cur.rank) rows += cur.copy(rank = s.rank)
@@ -159,6 +217,7 @@ class RoomWorkLedger(private val db: MlDatabase, private val wall: WallClock = W
     override suspend fun skip(fp: ContentFp, node: String, nodeKey: String, reason: String) {
         val now = wall.millis()
         db.withWriteTransaction {
+            if (dao.firstAssetFor(fp.hex) == null) return@withWriteTransaction
             val cur = dao.item(fp.hex, node)
             val row =
                 (cur
@@ -377,7 +436,10 @@ class RoomWorkLedger(private val db: MlDatabase, private val wall: WallClock = W
      *
      * @return rows returned to `Queued`.
      */
-    suspend fun releaseOrphanedClaims(): Int = dao.releaseOrphanedRunning(wall.millis())
+    suspend fun releaseOrphanedClaims(): Int = db.withWriteTransaction {
+        dao.deleteUnownedItems()
+        dao.releaseOrphanedRunning(wall.millis())
+    }
 
     /**
      * Debug recovery only: expired `Running` claims of [node] return to `Queued` before the

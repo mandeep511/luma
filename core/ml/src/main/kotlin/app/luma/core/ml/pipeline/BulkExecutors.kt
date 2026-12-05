@@ -1,6 +1,7 @@
 package app.luma.core.ml.pipeline
 
 import android.graphics.Bitmap
+import app.luma.core.ml.api.InteractiveWork
 import app.luma.core.ml.api.ResidencyLevel
 import app.luma.core.ml.models.EmbeddingBackendResolver
 import app.luma.core.ml.models.EmbeddingGemmaSlot
@@ -53,6 +54,9 @@ internal inline fun outcome(item: ClaimedItem, block: () -> BulkOutcome): BulkOu
         block()
     } catch (e: CancellationException) {
         throw e
+    } catch (e: CheckpointRequested) {
+        // A priority yield is not this item's failure: release the batch, do not burn an attempt.
+        throw e
     } catch (e: OutOfMemoryError) {
         FloatPool.clear()
         throw CheckpointRequested(30_000L)
@@ -65,10 +69,11 @@ internal inline fun outcome(item: ClaimedItem, block: () -> BulkOutcome): BulkOu
  * LiteRT-LM takes one image per call) -> 256-D int8 + sign bits appended to the index WAL, fsynced
  * once per batch before the runtime commits the ledger.
  *
- * The ~100-175 ms vision invoke cannot fit the 30 ms Still cap, so in the foreground this node only
- * runs where calibration measured it under the cap (NPU builds); otherwise it waits for a
- * WorkManager / Finish-now window, exactly as section 1.4 prescribes. Each invoke requests only its
- * live backend's lane: CPU admission must never bypass GPU/NPU governor restrictions.
+ * The vision invoke exceeds the 30 ms Still cap on the supported GPU/CPU paths, so in the
+ * foreground this node only runs where calibration measured it under the cap (NPU builds);
+ * otherwise it waits for a WorkManager / Finish-now window, exactly as section 1.4 prescribes. Each
+ * invoke requests only its live backend's lane: CPU admission must never bypass GPU/NPU governor
+ * restrictions.
  */
 class EmbedImageExecutor
 internal constructor(
@@ -124,7 +129,11 @@ internal constructor(
         model.requestRole(EmbeddingRole.Index)
         // A query that is already waiting is served before this batch costs anything. The batch is
         // already claimed here, so this only decides whether to start it now or after the encode.
-        val q = QueryYield(model::queryWaiting)
+        // The model slot sees a query only once it reaches the engine. InteractiveWork is set
+        // earlier, while the C0 request is still waiting for admission, so the item loop stands
+        // down before the next invoke instead of making the query wait out the batch.
+        val q =
+            QueryYield(queryWaiting = { InteractiveWork.isActive || model.queryWaiting() })
         q.awaitClear("embed.image")
         android.util.Log.i("LumaIndex", "EmbedImage.run items=${items.size}")
         // Prepared (engine open), never Hot (warm-up paid): the warm-up ladder is an optimization
@@ -301,6 +310,7 @@ internal constructor(
      */
     private suspend fun decodeForEmbedding(scope: QuantumScope, item: ClaimedItem): ByteArray {
         val started = System.nanoTime()
+        var workNanos = 0L
         try {
             return scope.quantum(
                 QuantumSpec.single(
@@ -310,10 +320,20 @@ internal constructor(
                     "decode.embed",
                 )
             ) {
-                images.encodedForEmbedding(item.asset)
+                val workStarted = System.nanoTime()
+                try {
+                    images.encodedForEmbedding(item.asset)
+                } finally {
+                    workNanos = System.nanoTime() - workStarted
+                    CpuStages.record("embed.image.decode.work", workNanos)
+                }
             }
         } finally {
-            CpuStages.record("embed.image.decode", System.nanoTime() - started)
+            val totalNanos = System.nanoTime() - started
+            // Retain the existing end-to-end stage, but distinguish decoder work from conductor
+            // admission and dispatcher waits. A long queued quantum is not a slow image decode.
+            CpuStages.record("embed.image.decode", totalNanos)
+            CpuStages.record("embed.image.decode.wait", (totalNanos - workNanos).coerceAtLeast(0))
         }
     }
 

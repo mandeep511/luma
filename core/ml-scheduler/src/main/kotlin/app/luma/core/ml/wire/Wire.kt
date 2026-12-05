@@ -74,7 +74,7 @@ public object Wire {
      * reconciliation), 12 adds [MlTask.EmbedImage] so image search can encode an example photo the
      * index has not learned yet. A `:ml` process from an older branch is rejected at bind.
      */
-    public const val VERSION: Int = 12
+    public const val VERSION: Int = 13
 
     /** At most this many OCR records per page (the ledger reads the same bound). */
     public const val MAX_OCR_RECORDS: Int = 32
@@ -625,12 +625,13 @@ public object Wire {
                 bool(p.speculationEnabled)
                 bool(p.understandingEnabled)
                 bool(p.facesEnabled)
+                bool(p.backgroundEnabled)
             }
             .toByteArray()
 
     public fun decodePolicy(buf: ByteBuffer): IndexPolicy {
         val rd = WireReader(buf)
-        return IndexPolicy(rd.int(), rd.bool(), rd.bool(), rd.bool(), rd.bool())
+        return IndexPolicy(rd.int(), rd.bool(), rd.bool(), rd.bool(), rd.bool(), rd.bool())
     }
 
     public fun bulkContext(ordinal: Int): BulkContext = BulkContext.entries[ordinal]

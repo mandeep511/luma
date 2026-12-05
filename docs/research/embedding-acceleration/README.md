@@ -3,6 +3,11 @@
 One folder for everything about running EmbeddingGemma 2 on this device: what is true now, what the
 configuration must be, what we measured, what already failed, and how to reproduce it.
 
+Latest operational follow-up (4 December): [queue recovery and resident query admission](../../development/queue-recovery-2026-12-04.md).
+The [3 December throughput measurements](../../development/ai-reliability-2026-12-03.md) distinguish
+scheduler batches from single-image model invokes. Backend/precision/vector-space configuration
+is unchanged; these reliability fixes are not a new sustained throughput qualification.
+
 Read in this order. Do not read the appendices first; they are raw evidence with no guarantee of being
 current.
 

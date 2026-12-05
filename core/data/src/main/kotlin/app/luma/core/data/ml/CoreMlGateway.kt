@@ -112,8 +112,14 @@ open class CoreMlGateway(
                     settings.observe(app.luma.core.preferences.SettingKeys.AiBatteryFloor),
                     settings.observe(app.luma.core.preferences.SettingKeys.AiChargingOnly),
                     settings.observe(app.luma.core.preferences.SettingKeys.AiAnticipate),
-                ) { battery, charging, anticipate ->
-                    app.luma.core.ml.api.IndexPolicy(battery, charging, anticipate)
+                    settings.observe(app.luma.core.preferences.SettingKeys.AiKeepGoingAway),
+                ) { battery, charging, anticipate, background ->
+                    app.luma.core.ml.api.IndexPolicy(
+                        battery,
+                        charging,
+                        anticipate,
+                        backgroundEnabled = background,
+                    )
                 }
             val consent =
                 combine(
@@ -180,6 +186,8 @@ open class CoreMlGateway(
             understandingEnabled =
                 settings.observe(app.luma.core.preferences.SettingKeys.AiUnderstandEnabled).value,
             facesEnabled = settings.observe(app.luma.core.preferences.SettingKeys.AiFaces).value,
+            backgroundEnabled =
+                settings.observe(app.luma.core.preferences.SettingKeys.AiKeepGoingAway).value,
         )
     }
 
@@ -529,10 +537,22 @@ open class CoreMlGateway(
 
     override fun setAppVisible(visible: Boolean) {
         control.signal(app.luma.core.ml.api.UiSignal.AppVisible(visible))
+        // The user can choose to work only while Gallery is open. A hidden worker ends that
+        // window as paused, so returning must re-arm it without clearing the explicit Pause.
+        if (
+            visible &&
+                !settings.observe(app.luma.core.preferences.SettingKeys.AiKeepGoingAway).value
+        ) {
+            resumeBackgroundIndexing()
+        }
     }
 
     override fun setScreenOn(on: Boolean) {
         control.signal(app.luma.core.ml.api.UiSignal.ScreenOn(on))
+    }
+
+    override fun signal(signal: app.luma.core.ml.api.UiSignal) {
+        control.signal(signal)
     }
 
     override fun resumeBackgroundIndexing() {
@@ -1211,11 +1231,13 @@ open class CoreMlGateway(
         const val PLAN_TIMEOUT_MS = 180_000L
 
         /**
-         * Backstop for one interactive encode. The search surface has a tighter 2.5 s semantic
-         * deadline; this exists so no caller (including a debug probe) can await `:ml` forever when
-         * admission or the startup ledger replay never resolves.
+         * Backstop for one interactive encode. It must outlast both the one in-flight bulk item a
+         * query can be queued behind (measured ~9 s) and a cold model load (measured up to ~20 s
+         * when the first attempt is interrupted). The previous 8 s bound guaranteed a timeout and
+         * a retry loop on a cold `shirt`; the search controller keeps its 65 s hard window, so this
+         * lets the first load finish exactly once instead of restarting it.
          */
-        const val ENCODE_BOUND_MS = 8_000L
+        const val ENCODE_BOUND_MS = 60_000L
 
         /** How long a SearchLikely warm stays open. Covers a cold CPU load with room to spare. */
         val SEARCH_WARM_TTL: kotlin.time.Duration = 30.seconds

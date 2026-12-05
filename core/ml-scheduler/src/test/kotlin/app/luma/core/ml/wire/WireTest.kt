@@ -77,7 +77,7 @@ class WireTest {
 
     @Test
     fun consentAndPowerPolicyRoundTrip() {
-        val policy = app.luma.core.ml.api.IndexPolicy(70, true, false, false, false)
+        val policy = app.luma.core.ml.api.IndexPolicy(70, true, false, false, false, false)
         assertEquals(policy, Wire.decodePolicy(bb(Wire.encodePolicy(policy))))
     }
 

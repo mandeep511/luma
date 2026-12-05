@@ -607,7 +607,13 @@ class MlHost private constructor(private val context: Context) {
                     app.luma.core.ml.api.ImageVectorPage.MAX_RECORDS,
                 )
         val records = rows.mapNotNull { row ->
-            val vector = semanticIndex.vectorOf(row.assetId, row.sequence) ?: return@mapNotNull null
+            val vector =
+                publishedImageVector(row.assetId, row.sequence, semanticIndex::vectorOf) {
+                    val owner = db.ledgerDao().asset(row.assetId)
+                    if (owner == null || owner.revision != row.revision || owner.fp == null)
+                        emptyList()
+                    else db.ledgerDao().assetsFor(owner.fp)
+                } ?: return@mapNotNull null
             app.luma.core.ml.api.ImageVectorRecord(
                 app.luma.core.ml.api.AssetId(row.assetId),
                 row.revision,
@@ -1745,6 +1751,7 @@ internal class SharedPrefsRuntimePrefs(context: Context) : RuntimePrefs {
                 speculationEnabled = prefs.getBoolean("anticipate", false),
                 understandingEnabled = prefs.getBoolean("understanding", false),
                 facesEnabled = prefs.getBoolean("faces", false),
+                backgroundEnabled = prefs.getBoolean("keep_going_away", true),
             )
         set(value) {
             // Called on runtime control dispatcher: persist before acknowledging a consent change.
@@ -1756,6 +1763,7 @@ internal class SharedPrefsRuntimePrefs(context: Context) : RuntimePrefs {
                     .putBoolean("anticipate", value.speculationEnabled)
                     .putBoolean("understanding", value.understandingEnabled)
                     .putBoolean("faces", value.facesEnabled)
+                    .putBoolean("keep_going_away", value.backgroundEnabled)
                     .commit()
             ) {
                 "Cannot persist ML consent"

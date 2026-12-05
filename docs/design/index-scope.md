@@ -1,5 +1,14 @@
 # People: You first, and the AI folder scope (25 November 2026)
 
+## Lifecycle implementation — 4 December 2026
+
+Source revocation/deletion and hidden revision/folder changes notify analysis after catalog commit,
+including hidden/trashed owners. Notifications are coalesced, bounded and retried; an in-flight edit
+of the same ID remains pending. Removing the last fingerprint owner retires native work; shared
+duplicates keep theirs. Late callbacks cannot recreate work with no owner. Folder AI-off continues
+to retain cached evidence, so temporary scope exclusion does not become a destructive forget.
+The [queue recovery report](../development/queue-recovery-2026-12-04.md) records regression coverage.
+
 Dial: **VARIANCE 5 / MOTION 4 / DENSITY 7** (project default). The photos stay the loud element;
 the two decisions below are quiet chrome that changes what the grid means.
 

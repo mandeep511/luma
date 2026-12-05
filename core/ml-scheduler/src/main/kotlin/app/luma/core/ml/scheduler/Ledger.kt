@@ -116,7 +116,8 @@ public interface WorkLedger {
 
     /**
      * Inserts work rows. Same `node_key` already present: no-op (done stays done). Different key
-     * (model upgrade, changed input digest): reset to queued.
+     * (model upgrade, changed input digest): reset to queued. Ownerless fingerprints are ignored: a
+     * late fingerprint or upstream result must not restore work after its last asset left.
      */
     public suspend fun seed(seeds: List<Seed>)
 
@@ -261,20 +262,33 @@ public class InMemoryLedger : WorkLedger {
 
     private val mutex = Mutex()
     private val assets = LinkedHashMap<Long, AssetRow>()
+    private val ownerCounts = HashMap<ContentFp, Int>()
     private val items = HashMap<Pair<String, String>, WorkItem>()
 
     override suspend fun upsertAssets(items: List<BulkItem>): Unit = mutex.withLock {
+        val replaced = HashSet<ContentFp>()
         for (b in items) {
             val id = b.asset.id.value
             val row = assets[id]
             if (row == null) {
                 assets[id] = AssetRow(b.asset, b.rank, null, 0)
             } else {
-                if (row.ref.revision != b.asset.revision || row.ref.sizeBytes != b.asset.sizeBytes)
+                if (
+                    row.ref.revision != b.asset.revision || row.ref.sizeBytes != b.asset.sizeBytes
+                ) {
+                    row.fp?.let(replaced::add)
                     row.fp = null
+                    row.fpLease = 0
+                }
                 row.ref = b.asset
                 row.rank = minOf(row.rank, b.rank)
             }
+        }
+        ownerCounts.clear()
+        for (asset in assets.values) asset.fp?.let { ownerCounts[it] = (ownerCounts[it] ?: 0) + 1 }
+        val owned = ownerCounts.keys
+        this.items.keys.removeAll {
+            ContentFp(it.first) in replaced && ContentFp(it.first) !in owned
         }
     }
 
@@ -295,13 +309,40 @@ public class InMemoryLedger : WorkLedger {
         mutex.withLock {
             val row = assets[asset.value] ?: return@withLock
             if (row.ref.revision == revision) {
+                val shared = row.fp != fp && (ownerCounts[fp] ?: 0) > 0
+                if (row.fp != fp) {
+                    row.fp?.let { old ->
+                        val left = (ownerCounts[old] ?: 1) - 1
+                        if (left == 0) ownerCounts.remove(old) else ownerCounts[old] = left
+                    }
+                    ownerCounts[fp] = (ownerCounts[fp] ?: 0) + 1
+                }
                 row.fp = fp
                 row.fpLease = 0
+                if (shared) {
+                    val key = fp.hex to AnalysisDag.EMBED_IMAGE
+                    items[key]
+                        ?.takeIf { it.state == WorkState.Done }
+                        ?.let {
+                            items[key] =
+                                it.copy(
+                                    state = WorkState.Queued,
+                                    payloadRef = null,
+                                    outDigest = null,
+                                    skipReason = null,
+                                    attempts = 0,
+                                    crashes = 0,
+                                    leaseUntilMillis = 0,
+                                )
+                        }
+                }
             }
         }
 
     override suspend fun seed(seeds: List<Seed>): Unit = mutex.withLock {
+        val owned = ownerCounts.keys
         for (s in seeds) {
+            if (s.fp !in owned) continue
             val k = s.fp.hex to s.node
             val cur = items[k]
             if (cur != null && cur.nodeKey == s.nodeKey) {
@@ -385,6 +426,7 @@ public class InMemoryLedger : WorkLedger {
 
     override suspend fun skip(fp: ContentFp, node: String, nodeKey: String, reason: String): Unit =
         mutex.withLock {
+            if (fp !in ownerCounts) return@withLock
             val k = fp.hex to node
             val cur = items[k]
             items[k] =
@@ -497,8 +539,11 @@ public class InMemoryLedger : WorkLedger {
         }
 
     override suspend fun pendingCount(node: String): Int = mutex.withLock {
+        val owned = ownerCounts.keys
         items.values.count {
-            it.node == node && (it.state == WorkState.Queued || it.state == WorkState.Running)
+            it.node == node &&
+                it.fp in owned &&
+                (it.state == WorkState.Queued || it.state == WorkState.Running)
         }
     }
 
@@ -571,7 +616,11 @@ public class InMemoryLedger : WorkLedger {
         for (a in assets) {
             val row = this.assets.remove(a.value) ?: continue
             val fp = row.fp ?: continue
-            if (this.assets.values.none { it.fp == fp }) items.keys.removeAll { it.first == fp.hex }
+            val left = (ownerCounts[fp] ?: 1) - 1
+            if (left == 0) {
+                ownerCounts.remove(fp)
+                items.keys.removeAll { it.first == fp.hex }
+            } else ownerCounts[fp] = left
         }
     }
 }

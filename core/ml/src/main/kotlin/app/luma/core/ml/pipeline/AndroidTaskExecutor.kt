@@ -149,7 +149,11 @@ internal constructor(
                 // parks again.
                 (slots[SlotIds.Semantic] as? EmbeddingModel)?.requestRole(EmbeddingRole.Query)
                 HintPlan(
-                    warm = listOf(SlotIds.Semantic to ResidencyLevel.Hot),
+                    // Prepared is query-ready: it opens and compiles the GPU graph. Hot only adds
+                    // the optional warm-up, and climbing to Hot on the GPU lane can hold that lane
+                    // while the first C0 query waits for it. Stop at Prepared so the query encodes
+                    // immediately.
+                    warm = listOf(SlotIds.Semantic to ResidencyLevel.Prepared),
                     warmClass = JobClass.C1,
                 )
             }

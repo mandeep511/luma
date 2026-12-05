@@ -67,6 +67,11 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 object IndexScheduler {
     fun schedule(context: Context, firstIndexDone: Boolean, policy: IndexPolicy) {
+        if (!policy.backgroundEnabled && !IndexResultAccess.visible) {
+            stop(context)
+            IndexingForegroundService.stop(context)
+            return
+        }
         val wm = WorkManager.getInstance(context)
         // One unique name per kind (IndexWindowKind). KEEP is what makes a repeated trigger — app
         // start, a policy change, the gateway's own collector — idempotent: a pending or running
@@ -85,7 +90,7 @@ object IndexScheduler {
         } else {
             wm.cancelUniqueWork(IndexWindowKind.Battery.uniqueName)
         }
-        IndexWatchdog.schedule(context)
+        IndexWatchdog.schedule(context, firstIndexDone && !policy.onlyWhileCharging)
     }
 
     /**
@@ -588,19 +593,24 @@ internal object IndexWatchdog {
     /** The platform floor for periodic work. */
     const val INTERVAL_MINUTES = 15L
 
-    fun schedule(context: Context) {
+    fun schedule(context: Context, batteryAllowed: Boolean) {
         WorkManager.getInstance(context)
             .enqueueUniquePeriodicWork(
                 NAME,
-                ExistingPeriodicWorkPolicy.KEEP,
+                ExistingPeriodicWorkPolicy.UPDATE,
                 PeriodicWorkRequestBuilder<IndexWatchdogWorker>(
                         INTERVAL_MINUTES,
                         TimeUnit.MINUTES,
                     )
-                    // A watchdog that can only run while charging is enough: the drain's own
-                    // policy already gates on a charger, and this keeps the check free of the
-                    // battery-only path.
-                    .setConstraints(Constraints.Builder().setRequiresCharging(true).build())
+                    // Recovery must be eligible wherever the drain is eligible. A charging-only
+                    // watchdog cannot repair a lost battery chain on an unplugged phone.
+                    .setConstraints(
+                        Constraints.Builder()
+                            .setRequiresCharging(!batteryAllowed)
+                            .setRequiresBatteryNotLow(batteryAllowed)
+                            .setRequiresStorageNotLow(true)
+                            .build()
+                    )
                     .build(),
             )
     }
@@ -617,7 +627,7 @@ internal data class WatchdogView(
     val consent: Boolean,
     val paused: Boolean,
     val appVisible: Boolean,
-    /** Window rows in ENQUEUED, RUNNING or BLOCKED across every [IndexWindowKind]. */
+    /** Minimum live row count across the drain chains the current policy requires. */
     val scheduled: Int,
 )
 
@@ -677,7 +687,7 @@ internal fun runWatchdog(
             consent = consent,
             paused = paused,
             appVisible = appVisible,
-            scheduled = scheduledWindows(context),
+            scheduled = scheduledWindows(context, firstIndexDone && !onlyWhileCharging),
         )
     val decision = watchdogDecision(view)
     val armed =
@@ -690,10 +700,17 @@ internal fun runWatchdog(
     return decision
 }
 
-/** Window rows that are (or will be) runnable; terminal rows are not "scheduled". */
-internal fun scheduledWindows(context: Context): Int {
+/** Every required drain chain must have a live row; terminal rows cannot carry the corpus. */
+internal fun scheduledWindows(context: Context, batteryAllowed: Boolean): Int {
     val wm = WorkManager.getInstance(context)
-    return IndexWindowKind.entries.sumOf { kind ->
+    // Every policy-permitted drain chain must exist. Counting all rows let a charging request
+    // parked on its constraint mask a missing battery request forever. Fresh captures cannot own
+    // the drain, so they must not silence its recovery either.
+    val required = buildList {
+        add(IndexWindowKind.Charging)
+        if (batteryAllowed) add(IndexWindowKind.Battery)
+    }
+    return required.minOf { kind ->
         runCatching {
                 wm.getWorkInfosForUniqueWork(kind.uniqueName)
                     .get(WATCHDOG_READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)

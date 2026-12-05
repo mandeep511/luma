@@ -1,5 +1,7 @@
 package app.luma.core.ml.models
 
+import app.luma.core.ml.api.InteractiveWork
+import app.luma.core.ml.scheduler.CheckpointRequested
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
 
@@ -47,9 +49,35 @@ internal class EmbeddingPriority {
     val bulkInFlight: Boolean
         get() = bulkHolders > 0
 
-    /** The corpus producer's side: one item's invoke. Never cancelled, always released. */
+    /**
+     * The corpus producer's side: one item's invoke. Never cancelled, always released.
+     *
+     * The lane is held around this call, so waiting for the engine here is a priority inversion:
+     * a bulk item can sit on the GPU lane while a C0 query waits for that same lane to reach the
+     * engine. The producer therefore takes the engine only when it is free (or within a short
+     * window); otherwise it yields before holding the lane. The batch loop catches
+     * [CheckpointRequested], releases its claimed rows at their original rank, and retries.
+     */
     fun <T> bulk(block: () -> T): T {
-        lock.lock()
+        // Block for the engine in queue order, but check the interactive gate each window. A bulk
+        // thread already waiting when a search starts must yield rather than sit on the GPU lane
+        // until the engine is free. With no search active this is the established blocking contract
+        // (it simply retries until the fair lock is granted).
+        while (true) {
+            val acquired =
+                try {
+                    lock.tryLock(BULK_ENGINE_WAIT_MILLIS, TimeUnit.MILLISECONDS)
+                } catch (interrupted: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    throw CheckpointRequested()
+                }
+            if (acquired) break
+            if (InteractiveWork.isActive) {
+                // The batch loop catches this, releases its rows at their original rank, and waits
+                // for the query to finish before re-claiming.
+                throw CheckpointRequested()
+            }
+        }
         bulkHolders++
         try {
             return block()
@@ -86,3 +114,6 @@ internal class EmbeddingPriority {
         }
     }
 }
+
+/** How long a bulk item may wait for the engine before yielding its lane to a query. */
+private const val BULK_ENGINE_WAIT_MILLIS = 100L

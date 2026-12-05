@@ -344,13 +344,15 @@ SHA-256 over 50k photos at ~4 MB means reading ~200 GB, which is not acceptable 
 | Signal | Source | Rate | Used for |
 |---|---|---|---|
 | Interaction mode | Compose: `isScrollInProgress`, touch-down/up from a root `pointerInput` observer, rail scrub, pinch, editor drag | Event-driven | `Gesture` mode: **immediately** stops admission of C2–C4, *before* any frame drops (feed-forward) |
-| Frame activity | `Choreographer.postFrameCallback` only while a mode needs it; `JankStats` with `PerformanceMetricsState` tags | Per frame while armed | `Animating` vs `Still` (no frame produced for 250 ms) |
-| Frame health | `FrameMetrics` (`TOTAL`, `GPU_DURATION`, `DEADLINE` API 31) | Per frame | Feedback: frame overrun while ML ran → shrink `Q_mode`, halve bulk batch (AIMD), blame the lane |
+| Frame activity | `MlFrameFeedback`: the UI's single `FrameCollector` (`Window.OnFrameMetricsAvailableListener`) → `UiSignal.FrameActivity`, ≤10 Hz | Per frame while frames are produced | `Animating` vs `Still` (no frame produced for 250 ms) |
+| Frame health | The same callback → `UiSignal.FrameOverrun(now − total, now)`, ≤5 Hz | Per overrunning frame (rate-limited) | Feedback: frame overrun while ML ran → shrink `Q_mode`, halve bulk batch (AIMD), blame the lane |
 | Thermal | `PowerManager.getThermalHeadroom(10)` (API 30; ≤1 call/s or it returns NaN); `addThermalStatusListener`; `getThermalHeadroomThresholds` (API 35, *verify*) | ≤1 Hz while ML is active; 0 otherwise | Bulk duty cycle; lane choice; pausing |
 | CPU/GPU headroom | `SystemHealthManager` CPU/GPU headroom (API 36, *verify*) | ≤1 Hz | Optional refinement of lane admission on Android 16 |
 | Power | `BatteryManager` (charging, level), `isPowerSaveMode`, `isDeviceIdleMode`, standby bucket | Broadcast | Window eligibility |
 | Memory | §2.2 | ≤1 Hz | Admission |
 | Lifecycle | `ProcessLifecycleOwner`, screen on/off | Event | Execution context |
+
+The UI-side half of frame activity and frame health is one callback: the app's `FrameCollector` (already the single `OnFrameMetricsAvailableListener` per window) forwards every produced frame to `UiSignal.FrameActivity` (≤10 Hz) and every missed deadline to `UiSignal.FrameOverrun` (≤5 Hz) through `MlFrameFeedback`. The listeners run regardless of the telemetry level, because they are scheduler input rather than recording; without them `mode()` never leaves `Still`, which is the most permissive mode (C3 duty-cycled, C2 speculation on).
 
 ### 4.2 Modes and admission
 

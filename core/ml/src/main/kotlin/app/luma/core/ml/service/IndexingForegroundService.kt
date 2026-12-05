@@ -10,6 +10,9 @@ import app.luma.core.ml.client.AssetRefResolver
 import app.luma.core.ml.client.MlClient
 import app.luma.core.ml.notice.IndexNotice
 import app.luma.core.ml.notice.IndexNoticeKind
+import app.luma.core.model.IndexPauseReason
+import app.luma.core.model.IndexPhase
+import app.luma.core.model.IndexProgress
 import app.luma.core.model.IndexSpace
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,6 +22,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Keeps the app's UID out of the cached-process freezer while Gallery is hidden and photo
@@ -93,14 +97,22 @@ class IndexingForegroundService : Service() {
                         // removes this notification; the worker re-promotes if work returns.
                         !notice.visible -> stopSelf()
                         else ->
-                            MlNotifications.post(
-                                this@IndexingForegroundService,
-                                MlNotifications.BACKGROUND_ID,
-                                MlNotifications.notice(
+                            // Building (resources, number formatting, PendingIntent) and posting
+                            // (notification permission, notify) are binder work plus formatting.
+                            // Do both on a worker while this collector waits, so the app's last
+                            // visible frames never share the main looper with index bookkeeping.
+                            // The collector still serializes posts, so the shade always shows the
+                            // newest notice and never an older one that finished late.
+                            withContext(Dispatchers.Default) {
+                                MlNotifications.post(
                                     this@IndexingForegroundService,
-                                    notice,
-                                ),
-                            )
+                                    MlNotifications.BACKGROUND_ID,
+                                    MlNotifications.notice(
+                                        this@IndexingForegroundService,
+                                        notice,
+                                    ),
+                                )
+                            }
                     }
                 }
         }
@@ -126,6 +138,13 @@ class IndexingForegroundService : Service() {
     }
 
     companion object {
+        /** App exit clears an interaction gate; reserve the legal FGS start before it does. */
+        fun shouldStart(progress: IndexProgress): Boolean =
+            progress.total == 0 ||
+                progress.phase == IndexPhase.Running ||
+                (progress.phase == IndexPhase.Paused &&
+                    progress.pauseReason == IndexPauseReason.InUse)
+
         /**
          * True while this service owns [MlNotifications.BACKGROUND_ID]. The WorkManager worker
          * reads it so the two writers never fight over the same notification.

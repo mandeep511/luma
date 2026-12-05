@@ -211,17 +211,7 @@ class MlResultsBridge(
             settings.awaitLoaded()
             for (request in peopleMaintenance) {
                 kotlinx.coroutines.delay(750)
-                try {
-                    people.rebuildAutomaticGroups()
-                } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                    throw cancelled
-                } catch (failure: Exception) {
-                    android.util.Log.w(
-                        "LumaPeople",
-                        "automatic regroup failed; next evidence change retries",
-                        failure,
-                    )
-                }
+                retryMlCommit("people maintenance") { people.rebuildAutomaticGroups() }
             }
         }
         scope.launch(io) {
@@ -269,62 +259,35 @@ class MlResultsBridge(
             }
         }
         scope.launch(io) {
-            ml.imageVectorUpdates().collect { batch ->
-                while (true) {
-                    try {
-                        writeImages(batch)
-                        break
-                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) {
-                        kotlinx.coroutines.delay(1_000)
-                    }
-                }
+            ml.imageVectorUpdates().recoveringMlUpdates("imageVectorUpdates").collect { batch ->
+                retryMlCommit("images") { writeImages(batch) }
             }
         }
         // The publication boundary: a completed migration flips the active store id, and only then
         // do the target's rows become searchable. Rows were written tagged all along.
         scope.launch(io) {
-            ml.semanticSpaceUpdates().collect { space ->
+            ml.semanticSpaceUpdates().recoveringMlUpdates("semanticSpaceUpdates").collect { space ->
                 val storeId = space.storeId
                 if (space.state == SemanticSpaceState.Active && storeId != null) {
-                    runCatching {
+                    retryMlCommit("space publication") {
+                        val current = ml.semanticSpace()
+                        if (current.storeId != null && current.token != space.token)
+                            return@retryMlCommit
                         index.publish(storeId)
                         synchronized(pendingDocuments) { documentBackfill = true }
                         documentWake.trySend(Unit)
                     }
-                        .onFailure {
-                            android.util.Log.w("LumaSpace", "publish $storeId failed", it)
-                        }
                 }
             }
         }
         scope.launch(io) {
-            ml.ocrUpdates().collect { batch ->
-                while (true) {
-                    try {
-                        writeOcr(batch)
-                        break
-                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) {
-                        kotlinx.coroutines.delay(1_000)
-                    }
-                }
+            ml.ocrUpdates().recoveringMlUpdates("ocrUpdates").collect { batch ->
+                retryMlCommit("OCR") { writeOcr(batch) }
             }
         }
         scope.launch(io) {
-            ml.objectUpdates().collect { batch ->
-                while (true) {
-                    try {
-                        writeObjects(batch)
-                        break
-                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) {
-                        kotlinx.coroutines.delay(1_000)
-                    }
-                }
+            ml.objectUpdates().recoveringMlUpdates("objectUpdates").collect { batch ->
+                retryMlCommit("objects") { writeObjects(batch) }
             }
         }
         scope.launch(io) {
@@ -332,29 +295,9 @@ class MlResultsBridge(
             // committed rows: with the catalog's face tables empty and the ledger still claiming
             // results, the runtime's evidence is stale-by-purge and gets forgotten here.
             runCatching { people.reconcilePurgedFaceEvidence() }
-            ml.faceUpdates().collect { batch ->
-                // Face ingestion is derived data. A rejected batch must never kill the process:
-                // retry with backoff, then drop it (the runtime re-delivers on the next cursor
-                // pass) and keep the gallery usable.
-                var attempt = 0
-                while (true) {
-                    try {
-                        people.ingest(batch)
-                        peopleMaintenance.trySend(Unit)
-                        break
-                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                        throw cancelled
-                    } catch (t: Throwable) {
-                        attempt++
-                        android.util.Log.w(
-                            "LumaPeople",
-                            "face ingest failed (attempt $attempt, ${batch.size} photos)",
-                            t,
-                        )
-                        if (attempt >= 3) break
-                        kotlinx.coroutines.delay(1_000L * attempt)
-                    }
-                }
+            ml.faceUpdates().recoveringMlUpdates("faceUpdates").collect { batch ->
+                retryMlCommit("faces") { people.ingest(batch) }
+                peopleMaintenance.trySend(Unit)
             }
         }
     }

@@ -3,6 +3,7 @@ package app.luma.core.ml.scheduler
 import app.luma.core.ml.api.BulkContext
 import app.luma.core.ml.api.GovernorMode
 import app.luma.core.ml.api.IndexPolicy
+import app.luma.core.ml.api.InteractiveWork
 import app.luma.core.ml.api.UiSignal
 import app.luma.core.model.WaitReason
 
@@ -364,8 +365,15 @@ public class Governor(
     private val visible: Boolean
         get() = appVisible && screenOn
 
+    /** A user-selected pause while Gallery is closed; never changes the explicit pause flag. */
+    public val backgroundPaused: Boolean
+        get() = !appVisible && !policy.backgroundEnabled && !finishingNow
+
     /** Why bulk is not running right now, or null if it may run. */
-    public fun bulkWaitReason(now: Long = clock.nanos()): WaitReason? {
+    public fun bulkWaitReason(
+        now: Long = clock.nanos(),
+        interactiveWaiting: Boolean = false,
+    ): WaitReason? {
         if (!policy.understandingEnabled) return WaitReason.Consent
         BulkPowerPolicy.waitReason(
                 charging,
@@ -380,8 +388,12 @@ public class Governor(
             }
         val m = mode(now)
         // An explicit Finish-now / foreground-index window is allowed to work while the UI is
-        // being used; only real power/thermal limits above may stop it.
-        if (!finishingNow && (m == GovernorMode.Gesture || m == GovernorMode.Animating))
+        // being used; only real power/thermal limits above may stop it. A user-visible C0 request
+        // (search, a query encode) also owns the phone: indexing waits until it is served.
+        if (
+            !finishingNow &&
+                (interactiveWaiting || m == GovernorMode.Gesture || m == GovernorMode.Animating)
+        )
             return WaitReason.DeviceInUse
         return null
     }
@@ -418,6 +430,7 @@ public class Governor(
      */
     public fun loadRefusal(lane: Lane, cls: JobClass, hinted: Boolean): String? =
         when {
+            cls.ordinal >= JobClass.C3.ordinal && backgroundPaused -> "background-disabled"
             lane != Lane.Net &&
                 lane != Lane.Decode &&
                 !finishingNow &&
@@ -455,16 +468,23 @@ public class Governor(
         gpuNanos: Long,
         now: Long,
     ): Boolean {
-        if (cls.ordinal >= JobClass.C3.ordinal && !policy.understandingEnabled) return false
+        if (
+            cls.ordinal >= JobClass.C3.ordinal && (!policy.understandingEnabled || backgroundPaused)
+        )
+            return false
         val m = mode(now)
         val hot = thermalSevere || thermalHeadroom > 0.85f
         if (cls == JobClass.C0) {
             if (
                 lane == Lane.Gpu &&
                     visible &&
-                    (m == GovernorMode.Gesture || m == GovernorMode.Animating)
+                    (m == GovernorMode.Gesture ||
+                        (m == GovernorMode.Animating && !InteractiveWork.isActive))
             ) {
-                // Frame-gap slotting: only if the GPU work fits the gap this frame leaves.
+                // Frame-gap slotting: only if the GPU work fits the gap this frame leaves. A
+                // user-visible search (InteractiveWork) is exempt during Animating: its own
+                // loading sparkle/timer can keep the UI in Animating forever, and a ~200 ms encode
+                // can never fit a frame gap. Gestures keep the strict rule; no finger waits.
                 return gpuNanos <= vsyncNanos - lastGpuNanos - 2 * MS
             }
             return true

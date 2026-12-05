@@ -10,6 +10,7 @@ import app.luma.core.ml.api.GovernorMode
 import app.luma.core.ml.api.Hint
 import app.luma.core.ml.api.HintLease
 import app.luma.core.ml.api.IndexPolicy
+import app.luma.core.ml.api.InteractiveWork
 import app.luma.core.ml.api.Ml
 import app.luma.core.ml.api.MlControl
 import app.luma.core.ml.api.MlError
@@ -203,7 +204,7 @@ public class MlRuntime(
                 )
             if (reclassified > 0) {
                 MlLog.info("image-only work reclassified=$reclassified reason=unsupported_media")
-                dirty.value++
+                countsChanged()
                 wake.value++
             }
         }
@@ -248,7 +249,7 @@ public class MlRuntime(
                         )
                     }
                 )
-                dirty.value++
+                countsChanged()
                 // The set of declared-but-not-enabled nodes just changed; do not let a cached
                 // "blocked on a model" answer outlive the rebuild that fixed it.
                 blockedCheckedAt = Long.MIN_VALUE
@@ -313,7 +314,7 @@ public class MlRuntime(
      */
     public fun notifyWorkQueued() {
         wake.value++
-        dirty.value++
+        countsChanged()
     }
 
     // ---------------------------------------------------------------- Ml
@@ -329,32 +330,54 @@ public class MlRuntime(
             return it as MlResult<R>
         }
         val cls = JobClass.of(priority)
-        val dl = deadline?.let { clock.nanos() + it.inWholeNanoseconds } ?: Long.MAX_VALUE
-        val key = executor.resultKey(task)
-        val submission: Deferred<MlResult<R>> =
-            scope.async(control, start = CoroutineStart.LAZY) {
-                if (key != null) {
-                    sharedFlight(key, cls, dl) { executeTask(this, task) }
-                } else {
-                    val job = newJob(cls, dl, supersede, null)
-                    job.coroutine = currentCoroutineContext()[Job]
-                    executeTask(ScopeImpl(job), task)
-                }
-            }
-        register(supersede, submission)
-        submission.start()
-        dirty.value++
+        // A C0 request is the user waiting on this phone. Announce it before submission so the
+        // bulk loop stops claiming and the executor yields at the next item boundary. The batch is
+        // not hard-cancelled: a native invoke is never safe to kill, and the executor already
+        // commits completed items and releases the rest back to their original rank. This is what
+        // keeps a search from retrying behind 16-item indexing batches without disturbing the queue.
+        val interactive = cls == JobClass.C0
+        val interactiveAt = System.nanoTime()
+        if (interactive) {
+            InteractiveWork.enter()
+            wake.value++
+            MlLog.info("interactive enter task=${task::class.simpleName} class=C0")
+        }
         return try {
-            submission.await()
-        } catch (e: CancellationException) {
-            if (!currentCoroutineContext().isActive) {
-                // Caller cancelled: cancel without joining (an in-flight invoke finishes alone).
-                submission.cancel()
-                throw e
+            val dl = deadline?.let { clock.nanos() + it.inWholeNanoseconds } ?: Long.MAX_VALUE
+            val key = executor.resultKey(task)
+            val submission: Deferred<MlResult<R>> =
+                scope.async(control, start = CoroutineStart.LAZY) {
+                    if (key != null) {
+                        sharedFlight(key, cls, dl) { executeTask(this, task) }
+                    } else {
+                        val job = newJob(cls, dl, supersede, null)
+                        job.coroutine = currentCoroutineContext()[Job]
+                        executeTask(ScopeImpl(job), task)
+                    }
+                }
+            register(supersede, submission)
+            submission.start()
+            dirty.value++
+            try {
+                submission.await()
+            } catch (e: CancellationException) {
+                if (!currentCoroutineContext().isActive) {
+                    // Caller cancelled: cancel without joining (an in-flight invoke finishes alone).
+                    submission.cancel()
+                    throw e
+                }
+                MlResult.Unavailable(UnavailableReason.Superseded)
+            } finally {
+                unregister(supersede, submission)
             }
-            MlResult.Unavailable(UnavailableReason.Superseded)
         } finally {
-            unregister(supersede, submission)
+            if (interactive) {
+                InteractiveWork.exit()
+                MlLog.info(
+                    "interactive exit task=${task::class.simpleName} " +
+                        "ms=${(System.nanoTime() - interactiveAt) / 1_000_000}"
+                )
+            }
         }
     }
 
@@ -436,7 +459,7 @@ public class MlRuntime(
                 if (seeds.isNotEmpty()) ledger.seed(seeds)
             }
             wake.value++
-            dirty.value++
+            countsChanged()
         }
     }
 
@@ -496,7 +519,7 @@ public class MlRuntime(
             for (job in bulkJobs.values) job.cancel()
             executor.onForget(assets)
             ledger.forget(assets)
-            dirty.value++
+            countsChanged()
         }
     }
 
@@ -534,7 +557,7 @@ public class MlRuntime(
         // A consent/policy change can unblock rows skipped while the slot was unavailable.
         rearmSkippedWork()
         wake.value++
-        dirty.value++
+        countsChanged()
     }
 
     override suspend fun openBulkWindow(context: BulkContext): Long {
@@ -562,7 +585,10 @@ public class MlRuntime(
      */
     public suspend fun bulkEligibleNow(): Boolean = onConductor {
         val now = clock.nanos()
-        governor.bulkWaitReason(now) == null && governor.dutyCycle() > 0f
+        !governor.bulkPaused &&
+            !governor.backgroundPaused &&
+            governor.bulkWaitReason(now, InteractiveWork.isActive) == null &&
+            governor.dutyCycle() > 0f
     }
 
     /**
@@ -595,8 +621,9 @@ public class MlRuntime(
      * downloading). Without this the runtime can only say "Running" with rows it cannot claim, and
      * the honest state — [WaitReason.Model] — would never reach the worker or the notice.
      *
-     * Cached for five seconds: a build without an optional pack keeps one declared-but-absent node
-     * all day, and the publisher runs at up to 4 Hz while a drain is committing.
+     * Cached until the ledger moves ([countsChanged]) with a 30 s safety recheck: a build without
+     * an optional pack keeps one declared-but-absent node all day, and answering this costs a
+     * pending count over the whole work table per absent node.
      */
     private suspend fun blockedOnMissingModel(): Boolean {
         val now = wall.millis()
@@ -641,7 +668,7 @@ public class MlRuntime(
                 requeued += ledger.requeueSkipped(node, reasons)
             }
             // Also republish: the model's presence changed even when no row needed re-arming.
-            dirty.value++
+            countsChanged()
             if (requeued > 0) wake.value++
             requeued
         }
@@ -1163,11 +1190,24 @@ public class MlRuntime(
         val lane = def.model?.let { residency.descriptor(it)?.lane } ?: Lane.CpuLittle
         MlLog.info("bulk loop start $node lane=$lane")
         var lastIdleLog = 0L
+        var interactivePausedLogged = false
         // Stage-trace windows (no-op unless CpuStages.enabled): items/min and per-batch overhead.
         var windowStart = -1L
         var windowItems = 0
         while (currentCoroutineContext().isActive) {
             try {
+                // A C0 user request owns the phone. Do not claim the next batch while it is
+                // waiting; the current batch was cancelled at submission and yields at its item
+                // boundary, then indexing resumes after the query.
+                if (InteractiveWork.isActive) {
+                    if (!interactivePausedLogged) {
+                        interactivePausedLogged = true
+                        MlLog.info("bulk interactive pause node=$node")
+                    }
+                    delay(20)
+                    continue
+                }
+                interactivePausedLogged = false
                 val seen = wake.value
                 if (!consentAllows(node) || bulkPausedFlag) {
                     wake.first { it != seen }
@@ -1268,7 +1308,7 @@ public class MlRuntime(
                 val commitStart = System.nanoTime()
                 commit(node, items, outcomes)
                 CpuStages.record("bulk.$node.commit", System.nanoTime() - commitStart)
-                dirty.value++
+                countsChanged()
                 if (CpuStages.enabled) {
                     if (windowStart < 0) windowStart = wall.millis()
                     windowItems += items.size
@@ -1404,7 +1444,7 @@ public class MlRuntime(
             }
             if (seeds.isNotEmpty()) ledger.seed(seeds)
             wake.value++
-            dirty.value++
+            countsChanged()
         }
     }
 
@@ -1434,18 +1474,57 @@ public class MlRuntime(
 
     // ---------------------------------------------------------------- state
 
+    /**
+     * Ledger aggregates ([WorkLedger.coverage], [bulkRemaining]) are index scans over the whole
+     * work table - tens of milliseconds each on a real library. They only move when the ledger
+     * does, so the 1 Hz thermal/memory publishes reuse them; only a ledger-changing path marks them
+     * stale. Without this, an idle `:ml` recounted the entire ledger about twice a second.
+     */
+    private var countsStale = true
+    private var countsAtNanos = Long.MIN_VALUE
+    private var cachedRemaining: Int? = null
+    private val cachedCoverage = HashMap<String, CoverageCounts>()
+
     private suspend fun publishLoop() {
         var seen = -1L
         while (currentCoroutineContext().isActive) {
             dirty.first { it != seen }
             seen = dirty.value
-            publishOnce()
+            publishOnce(forceCounts = false)
             delay(publishIntervalMillis) // <= 4 Hz
         }
     }
 
-    /** Builds one snapshot. Public for tests and for the service's on-demand refresh. */
-    public suspend fun publishOnce() {
+    /** The ledger changed: the next publish must recount. */
+    private fun countsChanged() {
+        countsStale = true
+        // The "waiting on an absent model" answer is a ledger aggregate too: a new or requeued row
+        // can make a previously-unblocked node blocked. Re-evaluate on the next publish instead of
+        // waiting for the safety interval.
+        blockedCheckedAt = Long.MIN_VALUE
+        dirty.value++
+    }
+
+    /**
+     * Builds one snapshot. Public for tests and for the service's on-demand refresh.
+     *
+     * [forceCounts] recomputes the ledger aggregates. The default is `true`, so a caller asking for
+     * an on-demand refresh always gets a fresh answer; [publishLoop] passes false for the
+     * thermal/memory beats, which cannot change a count.
+     */
+    public suspend fun publishOnce(forceCounts: Boolean = true) {
+        val now = clock.nanos()
+        val current = stateFlow.value
+        val uiBusy =
+            current.connected &&
+                (current.mode == GovernorMode.Gesture || current.mode == GovernorMode.Animating)
+        // The safety refresh is a full sweep of the ledger. It is never worth a frame: defer it
+        // while the UI is moving (the write-triggered invalidation above is exact and immediate).
+        val refreshCounts =
+            forceCounts ||
+                countsStale ||
+                countsAtNanos == Long.MIN_VALUE ||
+                (now - countsAtNanos >= COUNTS_MAX_AGE_NANOS && !uiBusy)
         for (space in IndexSpace.entries) {
             val flow = coverageFlows.getValue(space)
             // Faces photo coverage is the detector pass. face.embed only has successful
@@ -1460,7 +1539,13 @@ public class MlRuntime(
                     // No executor on this build (e.g. OCR): honest "not supported", never 100%.
                     Coverage(space, 0, 0, 0, supported = false)
                 } else {
-                    val c = ledger.coverage(node.id)
+                    val c =
+                        if (refreshCounts) {
+                            ledger.coverage(node.id).also { cachedCoverage[node.id] = it }
+                        } else {
+                            cachedCoverage[node.id]
+                                ?: ledger.coverage(node.id).also { cachedCoverage[node.id] = it }
+                        }
                     val missingLearner =
                         space == IndexSpace.Faces &&
                             declaredNodes.nodes[AnalysisDag.EMBED_FACES]?.model?.let {
@@ -1490,7 +1575,21 @@ public class MlRuntime(
                 }
             if (flow.value != next) flow.value = next
         }
-        val remaining = bulkRemaining()
+        val remaining =
+            if (refreshCounts) {
+                bulkRemaining().also {
+                    cachedRemaining = it
+                    countsAtNanos = now
+                    countsStale = false
+                }
+            } else {
+                cachedRemaining
+                    ?: bulkRemaining().also {
+                        cachedRemaining = it
+                        countsAtNanos = now
+                        countsStale = false
+                    }
+            }
         val total = coverageFlows.values.maxOfOrNull { it.value.total } ?: 0
         if (remaining == 0 && total > 0 && !prefs.firstIndexDone) {
             prefs.firstIndexDone = true
@@ -1506,8 +1605,8 @@ public class MlRuntime(
                 governor.batteryPercent,
                 governor.charging,
                 queueDepths(),
-                governor.bulkWaitReason(now),
-                governor.bulkPaused,
+                governor.bulkWaitReason(now, InteractiveWork.isActive),
+                governor.bulkPaused || governor.backgroundPaused,
                 governor.dutyCycle(),
                 governor.finishingNow,
             )
@@ -1668,6 +1767,13 @@ public class MlRuntime(
     private companion object {
         const val VIEWPORT_RANK_OFFSET = 1_000_000
         const val FINGERPRINT_BATCH = 16
+
+        /**
+         * Safety refresh for the cached ledger aggregates. Counts are marked stale by every path
+         * that writes the ledger, so this only bounds the damage of a missed trigger; it is
+         * deferred while the UI is animating and never runs on a frame.
+         */
+        const val COUNTS_MAX_AGE_NANOS = 60_000_000_000L
         /** One scheduling turn between checkpoint retries (the default backoff). */
         const val CHECKPOINT_BACKOFF_MILLIS = 50L
 
@@ -1679,6 +1785,13 @@ public class MlRuntime(
 
         /** A bulk load may hold the model lock only this long while waiting for admission. */
         const val BULK_LOAD_ADMISSION_MILLIS = 1_500L
+
+        /**
+         * A normal bulk item (or its QueryYield boundary) gets this long to stand down for a C0
+         * query. A batch still holding the engine after it is cancelled; the loop releases its
+         * claimed rows at their original rank.
+         */
+        const val INTERACTIVE_CANCEL_AFTER_MS = 2_000L
 
         /**
          * Backoff before a bulk load retries an admission that timed out (its lane was busy, not
@@ -1709,7 +1822,7 @@ public class MlRuntime(
         const val PERF_WINDOW_MILLIS = 30_000L
 
         /** Re-check rate for "rows wait on a model the graph does not enable". */
-        const val BLOCKED_RECHECK_MILLIS = 5_000L
+        const val BLOCKED_RECHECK_MILLIS = 30_000L
     }
 
     /** A bulk load lost its admission window; the climb retries after parking. Not an error. */

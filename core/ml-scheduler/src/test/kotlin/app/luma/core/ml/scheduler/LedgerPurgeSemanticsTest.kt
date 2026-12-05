@@ -57,6 +57,27 @@ class LedgerPurgeSemanticsTest {
 
     @Test
     fun deleteNodeRowsRemovesEveryRowOfTheNodeOnly() = runBlocking {
+        ledger.upsertAssets(
+            (1L..2L).map { id ->
+                BulkItem(
+                    AssetRef(
+                        AssetId(id),
+                        "content://$id",
+                        1,
+                        1,
+                        0,
+                        0,
+                        null,
+                        null,
+                        false,
+                        1,
+                        1,
+                    ),
+                    0,
+                )
+            }
+        )
+        for (id in 1L..2L) ledger.setFingerprint(AssetId(id), 1, ContentFp("fp$id"))
         ledger.seed(
             listOf(
                 Seed(ContentFp("fp1"), "a", "k", 0),

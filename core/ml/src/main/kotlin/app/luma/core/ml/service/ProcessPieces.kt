@@ -348,9 +348,43 @@ class SystemMonitor(
         val am = activity ?: return
         val info = ActivityManager.MemoryInfo()
         am.getMemoryInfo(info)
-        val process = Debug.MemoryInfo()
-        Debug.getMemoryInfo(process)
-        val resident = (process.totalPrivateDirty.toLong() + process.totalPrivateClean) * 1024L
+        val resident =
+            readPrivateResidentBytes()
+                ?: run {
+                    // Fallback for a kernel/API without smaps_rollup: this parses the whole
+                    // /proc/self/smaps (2.3 MB, ~75k lines on a model-mapped :ml), so it is never
+                    // the steady-state path.
+                    val process = Debug.MemoryInfo()
+                    Debug.getMemoryInfo(process)
+                    (process.totalPrivateDirty.toLong() + process.totalPrivateClean) * 1024L
+                }
         onMemory(MemoryReading(info.totalMem, info.availMem, info.threshold, lmkPenalty, resident))
     }
+
+    /**
+     * Private resident bytes from the kernel's aggregated rollup (670 B), not from per-VMA smaps.
+     * `Debug.getMemoryInfo` walks every mapping: on `:ml` that is 2.3 MB and 75k lines per call,
+     * which at 1 Hz cost ~12 % of a core and 2 MB/s of page-cache reads.
+     */
+    private fun readPrivateResidentBytes(): Long? =
+        runCatching {
+                val text = java.io.File("/proc/self/smaps_rollup").readText()
+                parsePrivateResidentKb(text)?.let { it * 1024L }
+            }
+            .getOrNull()
+}
+
+/** Sums `Private_Clean` and `Private_Dirty` from an `smaps_rollup` body, or null when absent. */
+internal fun parsePrivateResidentKb(smapsRollup: String): Long? {
+    var clean = -1L
+    var dirty = -1L
+    for (line in smapsRollup.lineSequence()) {
+        if (line.startsWith("Private_Clean:")) {
+            clean = line.substringAfter(':').trim().substringBefore(' ').toLongOrNull() ?: return null
+        } else if (line.startsWith("Private_Dirty:")) {
+            dirty = line.substringAfter(':').trim().substringBefore(' ').toLongOrNull() ?: return null
+        }
+        if (clean >= 0 && dirty >= 0) return clean + dirty
+    }
+    return null
 }

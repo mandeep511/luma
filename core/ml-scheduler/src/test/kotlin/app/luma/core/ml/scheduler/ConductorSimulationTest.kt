@@ -261,6 +261,38 @@ class ConductorSimulationTest {
     }
 
     @Test
+    fun keepGoingAwayOffPausesHiddenDrainAndReturnResumesWithoutClearingUserPause() = runTest {
+        val h = Harness(this)
+        h.power(charging = true)
+        h.runtime.openBulkWindow(BulkContext.Worker)
+        h.runtime.enqueueBulk(Harness.plan(1000))
+        h.runtime.setIndexPolicy(app.luma.core.ml.api.IndexPolicy(backgroundEnabled = false))
+        h.runtime.signal(UiSignal.AppVisible(false))
+        advanceTimeBy(1_000)
+        runCurrent()
+        val stopped = h.processed()
+        assertEquals(app.luma.core.ml.api.BulkPhase.Paused, h.runtime.state.value.bulkPhase)
+        assertFalse(h.runtime.bulkEligibleNow())
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertEquals(stopped, h.processed())
+        h.runtime.signal(UiSignal.AppVisible(true))
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertTrue(h.processed() > stopped)
+        assertTrue(h.runtime.bulkEligibleNow())
+        h.runtime.setBulkPaused(true)
+        h.runtime.signal(UiSignal.AppVisible(false))
+        h.runtime.signal(UiSignal.AppVisible(true))
+        advanceTimeBy(100)
+        runCurrent()
+        val paused = h.processed()
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(paused, h.processed())
+    }
+
+    @Test
     fun interactiveStartsWithinOneBulkQuantum() = runTest {
         val h = Harness(this)
         h.power(charging = true)
@@ -330,6 +362,46 @@ class ConductorSimulationTest {
         assertTrue(interactive.await() is MlResult.Ok)
         assertTrue(bulkRequest.await() is MlResult.Ok)
         assertEquals("one execution for both waiters", 1, h.executor.executions.get())
+    }
+
+    @Test
+    fun interactiveRequestStopsBulkAtTheNextItemAndWinsTheLane() = runTest {
+        val h =
+            Harness(
+                this,
+                bulkNodes = listOf(AnalysisDag.EMBED_IMAGE to Lane.CpuLittle),
+                perItemNanos = 50_000_000L,
+            )
+        h.power(charging = true)
+        h.runtime.signal(UiSignal.AppVisible(false))
+        h.executor.embedNanos = 500_000_000L
+        h.runtime.openBulkWindow(BulkContext.Worker)
+        h.runtime.enqueueBulk(Harness.plan(500))
+        advanceTimeBy(200)
+        runCurrent()
+        val before = h.processed()
+
+        val query = async { h.runtime.run(MlTask.EmbedText("query"), Priority.Interactive) }
+        runCurrent()
+        advanceTimeBy(250)
+        runCurrent()
+        val during = h.processed()
+        assertFalse("the query is still encoding", query.isCompleted)
+        assertTrue(
+            "bulk must stop within the in-flight item, advanced=${during - before}",
+            during - before <= 1,
+        )
+
+        advanceTimeBy(600)
+        runCurrent()
+        assertTrue("the interactive query completes", query.await() is MlResult.Ok)
+        val afterQuery = h.processed()
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertTrue(
+            "bulk resumes after the query (after=$afterQuery now=${h.processed()})",
+            h.processed() > afterQuery,
+        )
     }
 
     @Test

@@ -145,6 +145,15 @@ interface MlGateway {
     fun setScreenOn(on: Boolean) {}
 
     /**
+     * The UI's own frame evidence: a produced frame ([app.luma.core.ml.api.UiSignal.FrameActivity])
+     * and, when one misses its deadline, that frame's window
+     * ([app.luma.core.ml.api.UiSignal.FrameOverrun]). The scheduler's AIMD needs both: without
+     * activity every scroll looks like Still and bulk keeps its full budget, and without overruns
+     * it can never blame the quanta the user actually felt. Cheap and thread-safe; no-op in fakes.
+     */
+    fun signal(signal: app.luma.core.ml.api.UiSignal) {}
+
+    /**
      * Re-arm durable indexing when the app is hidden; a completed foreground window is not done.
      */
     fun resumeBackgroundIndexing() {}
