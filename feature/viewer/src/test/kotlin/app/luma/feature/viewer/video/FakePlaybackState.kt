@@ -13,9 +13,10 @@ class FakePlaybackState(
     duration: Long = 0L,
     playing: Boolean = false,
     muted: Boolean = false,
+    firstFrame: MediaId? = null,
 ) : ViewerPlaybackState {
     override var boundItemId: MediaId? by mutableStateOf(bound)
-    override val firstFrameItemId: MediaId? = null
+    override var firstFrameItemId: MediaId? by mutableStateOf(firstFrame)
     override var isPlaying: Boolean by mutableStateOf(playing)
     override val isBuffering: Boolean = false
     override val isEnded: Boolean = false

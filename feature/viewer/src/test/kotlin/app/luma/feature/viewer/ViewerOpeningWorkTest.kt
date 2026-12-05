@@ -68,12 +68,68 @@ class ViewerOpeningWorkTest {
         }
         rule.mainClock.advanceTimeBy(64)
         rule.runOnIdle {
-            assertEquals("only the photo being opened should mount during the flight", setOf(first.id), mounted)
+            assertEquals(
+                "only the photo being opened should mount during the flight",
+                setOf(first.id),
+                mounted,
+            )
         }
 
         rule.mainClock.advanceTimeBy(1_200)
         rule.runOnIdle {
             assertTrue("neighbours should be ready for paging after the flight", next.id in mounted)
+        }
+    }
+
+    @Test
+    fun prependingDuringOpeningKeepsOnlyTheTappedPhotoMountedUntilTheFlightLands() {
+        val first = SampleMedia.photo(1)
+        val newer = SampleMedia.photo(100)
+        val next = SampleMedia.photo(2)
+        val window = mutableStateOf(ViewerWindow.single(first))
+        val mounted = mutableSetOf<MediaId>()
+        val reported = mutableListOf<MediaId>()
+        val loader = object : ViewerImageLoader {
+            override fun peekThumbnail(item: MediaItem): Bitmap? {
+                mounted += item.id
+                return null
+            }
+            override suspend fun preview(item: MediaItem, maxSidePx: Int): Bitmap? = null
+            override suspend fun openRegions(item: MediaItem): RegionSource? = null
+        }
+        rule.mainClock.autoAdvance = false
+        try {
+            rule.setContent {
+                LumaTheme {
+                    ViewerContent(
+                        window = window.value,
+                        initialId = first.id,
+                        favourite = false,
+                        images = loader,
+                        detailsSource = FakeViewerDetailsSource(),
+                        onPageSettled = { reported += it },
+                        onToggleFavourite = {},
+                        onNavigate = {},
+                        onBack = {},
+                    )
+                }
+            }
+            rule.mainClock.advanceTimeBy(64)
+            rule.runOnIdle {
+                window.value = ViewerWindow(listOf(newer, first, next).toImmutableList())
+            }
+            rule.mainClock.advanceTimeBy(64)
+            rule.runOnIdle {
+                assertEquals("an orphaned settled index must not mount or signal readiness", setOf(first.id), mounted)
+                assertTrue(reported.all { it == first.id })
+            }
+            rule.mainClock.advanceTimeBy(1_200)
+            rule.runOnIdle {
+                assertTrue("ordinary neighbor preparation resumes after opening", newer.id in mounted)
+                assertTrue(reported.all { it == first.id })
+            }
+        } finally {
+            rule.mainClock.autoAdvance = true
         }
     }
 }

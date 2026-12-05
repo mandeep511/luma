@@ -57,12 +57,26 @@ class ViewerMotionTest {
         val motion = motion()
         motion.open(tile, 4f, fit)
         val initialScale = photo(motion)["setScaleX"] as Float
-        advanceTimeBy(64)
+        advanceTimeBy(32)
         runCurrent()
         assertTrue(
             "The photo must move in the first frames, even with no decoded preview",
             (photo(motion)["setScaleX"] as Float) > initialScale,
         )
+    }
+
+    @Test
+    fun openingWithoutATileComesIntoFocusInsteadOfPopping() = runTest {
+        val motion = motion()
+        motion.open(null, 4f, fit)
+        val first = photo(motion)
+        assertTrue("the arriving photo is slightly small", (first["setScaleX"] as Float) < 1f)
+        assertTrue("and transparent", (first["setAlpha"] as Float) < 1f)
+        advanceTimeBy(256)
+        runCurrent()
+        val settled = photo(motion)
+        assertEquals(1f, settled["setScaleX"] as Float, 0.0001f)
+        assertEquals(1f, settled["setAlpha"] as Float, 0.0001f)
     }
 
     @Test
@@ -118,7 +132,7 @@ class ViewerMotionTest {
         runCurrent()
         val before = photo(motion)
         val canvas = motion.canvasAlpha()
-        motion.beginDrag(500f, 700f)
+        motion.beginDrag(500f, 700f, 1L)
         val after = photo(motion)
         assertEquals(canvas, motion.canvasAlpha(), 0.000001f)
         assertEquals(before["setScaleX"] as Float, after["setScaleX"] as Float, 0.00001f)

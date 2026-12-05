@@ -87,4 +87,24 @@ class ViewerFlightTest {
         assertEquals(tapped.onSettle(5), fromBar.onSettle(5))
         assertEquals(tapped.onClose(5, tile), fromBar.onClose(5, tile))
     }
+
+    @Test
+    fun aFlightStartsWhereTheTileIsNowNotWhereTheTapSawIt() {
+        // The grid published a staged insert on the release, so the tile moved by one row between
+        // the capture and the first flight frame. Growing from the capture would jump.
+        val captured = Rect(100f, 200f, 400f, 500f)
+        val live = Rect(100f, 560f, 400f, 860f)
+        assertEquals(live, openingOrigin(live, captured))
+    }
+
+    @Test
+    fun aTileThatLeftTheLaidOutWindowStillFliesFromTheCapture() {
+        // Scrolled out from under the flight: no live rect, and the capture is the only geometry.
+        assertEquals(tile, openingOrigin(live = null, captured = tile))
+    }
+
+    @Test
+    fun aFlightWithNoRectAtAllFades() {
+        assertNull(openingOrigin(live = null, captured = null))
+    }
 }

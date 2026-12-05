@@ -1,5 +1,7 @@
 package app.luma.feature.viewer.video
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -20,6 +22,7 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -33,6 +36,8 @@ import app.luma.core.model.MediaItem
 import app.luma.designsystem.foundation.LumaIcon
 import app.luma.designsystem.foundation.lumaClickable
 import app.luma.designsystem.icons.LumaIcons
+import app.luma.designsystem.theme.LumaDurations
+import app.luma.designsystem.theme.LumaEasing
 import app.luma.designsystem.theme.LumaTheme
 import app.luma.feature.viewer.R
 import app.luma.feature.viewer.image.ViewerImageLoader
@@ -46,7 +51,10 @@ import kotlin.math.roundToInt
  *   draw phase: a decode arriving invalidates draw only, never composition.
  * - Only the [active] page binds [player] and owns the video surface. Neighbours inside the pager's
  *   bounded window are poster plus a play badge, so there is one decoder however fast you swipe.
- * - The poster stays over the surface until the first frame renders, so there is no black flash.
+ * - The poster stays over the surface until the first frame renders, then fades out over the moving
+ *   clip (180 ms). The clip's first frame rarely matches the thumbnail's exposure or crop exactly;
+ *   the fade turns that difference into a develop instead of a one-frame cut. The poster is drawn
+ *   throughout, so the canvas never shows.
  */
 @Composable
 fun ViewerVideoSurface(
@@ -57,25 +65,46 @@ fun ViewerVideoSurface(
     modifier: Modifier = Modifier,
 ) {
     val poster = rememberPoster(item, loader)
+    val motion = LumaTheme.motion
     // Autoplay on the active, settled page, except under reduced motion (motion.md section 6):
     // then the clip waits for an explicit Play.
-    val autoplay = !LumaTheme.motion.reduced
+    val autoplay = !motion.reduced
     if (active) {
         DisposableEffect(player, item.id, item.revision) {
             player.bind(item, autoplay)
             onDispose { player.unbind(item) }
         }
     }
+    val firstFrame = active && player.firstFrameItemId == item.id
+    val posterAlpha = remember(item.id) { Animatable(1f) }
+    LaunchedEffect(firstFrame) {
+        if (firstFrame) {
+            posterAlpha.animateTo(
+                0f,
+                tween(
+                    durationMillis =
+                        if (motion.reduced) LumaDurations.FADE_REDUCED
+                        else LumaDurations.CROSSFADE,
+                    easing = LumaEasing.Standard,
+                ),
+            )
+        } else {
+            posterAlpha.snapTo(1f)
+        }
+    }
     val placeholder = LumaTheme.colors.surfacePlaceholder
     Box(modifier) {
         if (active) ActiveSurface(item, player)
         Spacer(
-            Modifier.fillMaxSize().drawBehind {
-                // State reads here invalidate draw only (poster arrival, first frame).
-                if (active && player.firstFrameItemId == item.id) return@drawBehind
-                val image = poster.value
-                if (image == null) drawRect(placeholder) else drawCropped(image)
-            }
+            Modifier.fillMaxSize()
+                .graphicsLayer { alpha = posterAlpha.value }
+                .drawBehind {
+                    // State reads here invalidate draw only (poster arrival, fade progress). At zero
+                    // the video owns the frame; drawing the poster would only cost an opaque copy.
+                    if (posterAlpha.value <= 0.001f) return@drawBehind
+                    val image = poster.value
+                    if (image == null) drawRect(placeholder) else drawCropped(image)
+                }
         )
         PlayBadge(item, player, active)
     }

@@ -78,6 +78,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
@@ -96,6 +97,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.flowWithLifecycle
+import app.luma.core.common.automation.AutomationTag
 import app.luma.core.data.api.CollectionsRepository
 import app.luma.core.model.MediaId
 import app.luma.core.model.MediaItem
@@ -111,6 +113,7 @@ import app.luma.designsystem.component.LumaDialog
 import app.luma.designsystem.component.LumaListRow
 import app.luma.designsystem.component.LumaSnackbarHost
 import app.luma.designsystem.component.LumaSnackbarHostState
+import app.luma.designsystem.foundation.AutomationAction
 import app.luma.designsystem.foundation.LumaIcon
 import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.photo.photoActionConfirmBody
@@ -121,6 +124,7 @@ import app.luma.designsystem.photo.photoActionLabel
 import app.luma.designsystem.theme.LumaEasing
 import app.luma.designsystem.theme.LumaHapticEvent
 import app.luma.designsystem.theme.LumaTheme
+import app.luma.feature.viewer.chrome.VIEWER_ROOT_TAG
 import app.luma.feature.viewer.chrome.ViewerActionColumn
 import app.luma.feature.viewer.chrome.ViewerBottomBar
 import app.luma.feature.viewer.chrome.ViewerBottomScrim
@@ -172,6 +176,7 @@ import app.luma.feature.viewer.transition.ViewerFlight
 import app.luma.feature.viewer.transition.ViewerHole
 import app.luma.feature.viewer.transition.ViewerMotion
 import app.luma.feature.viewer.transition.ViewerPhase
+import app.luma.feature.viewer.transition.openingOrigin
 import app.luma.feature.viewer.transition.ViewerReturnTarget
 import app.luma.feature.viewer.video.ViewerPlayer
 import app.luma.feature.viewer.video.ViewerVideoControls
@@ -296,7 +301,16 @@ fun ViewerContent(
     // One holder for the shared-element hole. It is cleared when the close lands and when the
     // viewer entry is disposed by any route, so a tile can never stay hidden.
     val hole = remember(returnTarget) { ViewerHole(returnTarget) }
-    DisposableEffect(hole) { onDispose { hole.clear() } }
+    // A tile to hide once this page has actually drawn its first flight frame. Hiding it at
+    // `open()` let the grid apply a draw-only hole one frame before the viewer had pixels, which
+    // read as the photo blinking at the tap on a cold page.
+    var pendingHide by remember { mutableStateOf<Long?>(null) }
+    DisposableEffect(hole) {
+        onDispose {
+            pendingHide = null
+            hole.clear()
+        }
+    }
     val details = remember {
         ViewerDetailsProgress(ViewerDetailsProgress.TRAVEL_DP * density.density, reduced)
     }
@@ -305,7 +319,21 @@ fun ViewerContent(
         rememberPagerState(initialPage = window.indexOf(initialId).coerceAtLeast(0)) {
             window.size
         }
-    var viewport by remember { mutableStateOf(Size.Zero) }
+    // The page the user opened. It stays current for the whole opening flight even while the pager
+    // reports an unsettled/orphaned page (see the pager lambda).
+    val openingPage = remember(window, initialId) { window.indexOf(initialId).coerceAtLeast(0) }
+    // The window already knows its size before the first layout. Seeding the viewport from it lets
+    // the opening flight start in the very first composition instead of waiting one frame for
+    // onSizeChanged; the authoritative measure still overwrites it below.
+    val windowInfo = LocalWindowInfo.current
+    var viewport by
+        remember(windowInfo) {
+            val s = windowInfo.containerSize
+            mutableStateOf(
+                if (s.width > 0 && s.height > 0) Size(s.width.toFloat(), s.height.toFloat())
+                else Size.Zero
+            )
+        }
     var currentId by remember { mutableStateOf(initialId) }
     var moreOpen by remember { mutableStateOf(false) }
     var pendingConfirm by remember { mutableStateOf<PhotoAction?>(null) }
@@ -460,7 +488,6 @@ fun ViewerContent(
             }
     }
     // Layout class from the window: derived, so a resize inside one class emits nothing.
-    val windowInfo = LocalWindowInfo.current
     val windowLayout by
         remember(windowInfo, density) {
             derivedStateOf {
@@ -560,6 +587,7 @@ fun ViewerContent(
     }
 
     motion.onClosed = {
+        pendingHide = null
         hole.clear()
         currentBack?.invoke()
     }
@@ -661,11 +689,19 @@ fun ViewerContent(
         if (!animateOpen) {
             motion.snapOpen()
         } else {
-            val tile = openingBounds ?: returnTarget?.boundsOf(item.id.value)
+            val tile = openingOrigin(returnTarget?.boundsOf(item.id.value), openingBounds)
             // The hole exists only for a flight: with no rect (or reduced motion) the viewer fades
-            // and the tile must stay drawn.
-            hole.show(flight.onOpen(item.id.value, tile))
-            motion.open(tile, with(density) { TILE_CORNER.toPx() }, fitRect(viewport, item))
+            // and the tile must stay drawn. The tile is not hidden here: the grid can apply a
+            // draw-only change a frame before this page's photo has pixels, which showed as a
+            // one-frame hole (the tap "flash"). It is hidden from the first frame that actually
+            // draws the flight, so the two always overlap by one identical frame instead.
+            pendingHide = if (tile == null) null else flight.onOpen(item.id.value, tile)
+            if (tile == null) hole.clear()
+            motion.open(
+                tile,
+                with(density) { TILE_CORNER.toPx() },
+                fitRect(viewport, item),
+            )
         }
         if (startWithDetails) {
             if (viewerLayout.usesPane) paneOpen = true else details.snapTo(1f)
@@ -698,8 +734,27 @@ fun ViewerContent(
     }
 
     fun prepareHole(item: MediaItem, target: Rect?) {
-        // A null target is a fade: clear any hole from the open, never leave a blank tile.
+        // A null target is a fade: clear any hole from the open, never leave a blank tile. A close
+        // carries a visible photo at both ends, so its tile can be hidden immediately.
+        pendingHide = null
         if (target != null) hole.show(flight.onClose(item.id.value, target)) else hole.clear()
+    }
+
+    /**
+     * Make [item] the viewer's photo before its dismiss commits. A swipe can be dismissed while
+     * the pager is still landing that page: the anchor, the "last read" id and the grid's reveal
+     * target must all name the photo the finger pulled down, not the one it replaced.
+     */
+    fun adoptForDismiss(item: MediaItem) {
+        if (item.id == currentId) return
+        zooms[currentId.value]?.reset(null, animated = false)
+        cutout?.dismiss()
+        hint?.cancel()
+        textController.close()
+        currentId = item.id
+        currentSettled(item.id)
+        flight.onSettle(item.id.value)?.let { returnTarget?.ensureVisible(it) }
+        hint?.onSettled(item)
     }
 
     fun close() {
@@ -787,7 +842,11 @@ fun ViewerContent(
     Box(
         modifier
             .fillMaxSize()
-            // Keyboard model (adaptive-layouts.md 8.3): the handler sits above the focus target.
+            // Resource-id handle for device journeys; independent of surface, copy and chrome
+            // state.
+            .testTag(
+                VIEWER_ROOT_TAG
+            ) // Keyboard model (adaptive-layouts.md 8.3): the handler sits above the focus target.
             .onKeyEvent { e ->
                 if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
                 val item = current
@@ -844,6 +903,30 @@ fun ViewerContent(
             .focusRequester(focus)
             .focusable()
     ) {
+        // Gesture-only verbs exposed as first-class agent actions (no visible control of their
+        // own).
+        AutomationAction(
+            id = AutomationTag.VIEWER_NEXT,
+            label = "Next photo",
+            enabled = pagerState.currentPage + 1 < pagerState.pageCount,
+        ) {
+            val target = pagerState.currentPage + 1
+            if (target < pagerState.pageCount)
+                scope.launch { pagerState.animateScrollToPage(target) }
+        }
+        AutomationAction(
+            id = AutomationTag.VIEWER_PREVIOUS,
+            label = "Previous photo",
+            enabled = pagerState.currentPage > 0,
+        ) {
+            val target = pagerState.currentPage - 1
+            if (target >= 0) scope.launch { pagerState.animateScrollToPage(target) }
+        }
+        AutomationAction(
+            id = AutomationTag.VIEWER_DETAILS,
+            label = "Photo details",
+            onClick = { openInfo() },
+        )
         // Photo area: the whole window, or the window minus the pane while it is open.
         Box(
             Modifier.layout { measurable, constraints ->
@@ -882,9 +965,20 @@ fun ViewerContent(
                         ),
                 ) { page ->
                     val item = window.items[page]
-                    val isCurrent = page == pagerState.settledPage
+                    // The opened page is the current page for the whole opening, even if the pager
+                    // has not settled on it yet. A window that grows under the viewer (prepend, a
+                    // late page count) made `settledPage` report page 0 for a frame while the
+                    // opened page was 24: that page then skipped `applyPhoto` and drew with the
+                    // identity transform - the full-screen flash before the zoom.
+                    val opening = motion.phase == ViewerPhase.Opening
+                    // Do not paint or decode an orphaned index while the keyed pager reanchors
+                    // after a prepend. Only the tapped photo can own this flight and its hole.
+                    if (opening && page != openingPage) return@HorizontalPager
+                    val isCurrent =
+                        if (opening) page == openingPage else page == pagerState.settledPage
                     ViewerPage(
                         item = item,
+                        page = page,
                         isCurrent = isCurrent,
                         viewport = viewport,
                         images = images,
@@ -926,6 +1020,26 @@ fun ViewerContent(
                                 }
                             }
                         },
+                        // Hide the grid's tile only once the page that owns it has pixels to
+                        // replace it with. Keyed by the id, not by "current": an opening can hand
+                        // the pager a settled page before this page draws, and a neighbour must
+                        // never take the hole.
+                        onPageDrawn = {
+                            val id = pendingHide
+                            if (id != null && item.id.value == id) {
+                                hole.show(id)
+                                pendingHide = null
+                            }
+                        },
+                        revealEpoch =
+                            if (
+                                isCurrent &&
+                                    colorMode == ViewerColorMode.Hdr &&
+                                    motion.phase == ViewerPhase.Open
+                            )
+                                item.id.value
+                            else 0L,
+                        onColorFacts = { colorFacts = it },
                         onDragText = textController::extendTo,
                         onTapText = { point -> textController.tap(point) },
                         onDoubleTapText = { point ->
@@ -942,15 +1056,7 @@ fun ViewerContent(
                         onPhotoDown = { point -> hint?.onPointerDown(point) },
                         onPhotoUp = { hint?.onPointerUp() },
                         onHintPassComplete = { hint?.onPassComplete() },
-                        revealEpoch =
-                            if (
-                                isCurrent &&
-                                    colorMode == ViewerColorMode.Hdr &&
-                                    motion.phase == ViewerPhase.Open
-                            )
-                                item.id.value
-                            else 0L,
-                        onColorFacts = { colorFacts = it },
+                        onDismissBegin = { adoptForDismiss(item) },
                         onDismiss = { vx, vy, zoom ->
                             // Only a committed dismiss runs this: the flight target and its hole
                             // are decided here, exactly as on Back (same rect, same target).
@@ -1547,6 +1653,8 @@ private fun DetailsHost(
 @Composable
 private fun ViewerPage(
     item: MediaItem,
+    /** The pager page this composition is, for arbitration against [PagerState.currentPage]. */
+    page: Int,
     isCurrent: Boolean,
     viewport: Size,
     images: ViewerImageLoader,
@@ -1574,11 +1682,15 @@ private fun ViewerPage(
     onPhotoDown: (NormPoint?) -> Unit,
     onPhotoUp: () -> Unit,
     onHintPassComplete: () -> Unit,
+    /** The finger has pulled this photo down: make it the viewer's anchor before it commits. */
+    onDismissBegin: () -> Unit,
+    onDismiss: (vx: Float, vy: Float, zoom: ViewerZoomState?) -> Unit,
+    /** The page drew a frame; the viewer hides the opening tile only from this point on. */
+    onPageDrawn: () -> Unit,
     /** 0 = no reveal; the media id asks this page to ramp its gain map. */
     revealEpoch: Long,
     /** The active page's gain-map/wide-gamut facts once it has framed pixels. */
     onColorFacts: (ViewerColorFacts) -> Unit,
-    onDismiss: (vx: Float, vy: Float, zoom: ViewerZoomState?) -> Unit,
 ) {
     val reduced = LumaTheme.motion.reduced
     val isVideo = item.kind == MediaKind.Video
@@ -1674,6 +1786,17 @@ private fun ViewerPage(
         }
     }
 
+    // Which page's layer carries the dismiss transform and may start one. A page turn can still be
+    // landing when the next gesture begins: then the page closest to the snap position (the one
+    // under the finger, more than half on screen) is the photo being dismissed, not the index the
+    // pager has settled on. Read from the pointer loop and the draw lambda, never per frame.
+    fun ownsMotion(): Boolean =
+        when {
+            motion.phase == ViewerPhase.Opening -> currentFlag
+            pagerState.isScrollInProgress -> page == pagerState.currentPage
+            else -> currentFlag
+        }
+
     val handler =
         remember(item.id) {
             object : ViewerPageGestureHandler {
@@ -1686,11 +1809,12 @@ private fun ViewerPage(
 
                 override fun canPanX(dx: Float) = zoom.canPanX(dx)
 
-                override fun canDismiss() =
-                    canDismiss && currentFlag && !pagerState.isScrollInProgress
+                override fun canDismiss() = canDismiss && ownsMotion()
 
                 override fun canOpenDetails() =
                     detailsFlag && currentFlag && motion.phase == ViewerPhase.Open
+
+                override fun isPagerSettling() = pagerState.isScrollInProgress
 
                 override fun onTransformStart() {
                     if (!isVideo) zoom.beginGesture()
@@ -1716,7 +1840,10 @@ private fun ViewerPage(
                     // The selection is drawn in screen space; a dismiss drag would leave it behind
                     // the moving photo. Close it, then let the drag own the frame.
                     dismissText()
-                    motion.beginDrag(at.x, at.y)
+                    // The photo leaving the viewer is this page's, even if the pager is still
+                    // landing it: adopt it now so the close lands on the right tile.
+                    onDismissBegin()
+                    motion.beginDrag(at.x, at.y, item.id.value)
                 }
 
                 override fun onDismissDrag(delta: Offset, velocity: Float) {
@@ -1929,7 +2056,9 @@ private fun ViewerPage(
     ) {
         val box =
             Modifier.fitBox(fit).graphicsLayer {
-                if (isCurrent) {
+                // The photo being dragged owns the transform even while the pager is still landing
+                // it; without that, a drag that starts mid-turn moved the outgoing photo instead.
+                if (motion.ownsPhoto(item.id.value, isCurrent)) {
                     motion.applyPhoto(this, fit, if (isVideo) null else zoom, lift())
                     // Details draws the print from the same pixels; hide ours while it is engaged.
                     if (details.value > 0f) alpha = 0f
@@ -1954,6 +2083,7 @@ private fun ViewerPage(
                     active = isCurrent,
                     modifier = Modifier.matchParentSize(),
                     displayLongPx = displayLongPx,
+                    onDrawn = onPageDrawn,
                     onColorFacts = onColorFacts,
                     revealEpoch = revealEpoch,
                 )

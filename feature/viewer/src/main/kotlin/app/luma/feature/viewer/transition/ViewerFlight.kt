@@ -47,3 +47,15 @@ internal class ViewerFlight(private val reducedMotion: Boolean = false) {
         const val NO_ID = Long.MIN_VALUE
     }
 }
+
+/**
+ * The rect an opening flight grows from, from the tile's current rect and the rect captured at the
+ * tap.
+ *
+ * The live rect wins. The grid's idle event fires on the same release as the tap, so a staged
+ * insert can publish - and move the tapped tile - between the capture and the first frame of the
+ * flight; growing from the capture then shows the photo leaving a place the tile has already left,
+ * which reads as the photo jumping out of the grid before the zoom starts. A tile that is no longer
+ * in the laid-out window has no live rect, and the capture is still the best answer.
+ */
+internal fun openingOrigin(live: Rect?, captured: Rect?): Rect? = live ?: captured

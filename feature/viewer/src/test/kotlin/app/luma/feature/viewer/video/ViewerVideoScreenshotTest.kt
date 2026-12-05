@@ -11,14 +11,18 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
 import app.luma.designsystem.theme.LumaTheme
 import app.luma.feature.viewer.fake.SampleMedia
@@ -28,6 +32,7 @@ import app.luma.feature.viewer.testing.SNAPSHOT_DIR
 import app.luma.feature.viewer.testing.Snapshotter
 import app.luma.feature.viewer.testing.Themes
 import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.Assert.assertNotEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -97,6 +102,40 @@ class ViewerVideoScreenshotTest {
                 Scene(FakePlaybackState(), active = false)
             }
         }
+    }
+
+    @Test
+    fun thePosterFadesOutWhenTheFirstFrameRenders() {
+        val state = FakePlaybackState(bound = clip.id, playing = true)
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            LumaTheme(reducedMotion = false) {
+                Box(Modifier.fillMaxSize().background(Color.Magenta)) {
+                    ViewerVideoSurface(
+                        item = clip,
+                        player = state,
+                        loader = loader,
+                        active = true,
+                        modifier =
+                            Modifier.align(Alignment.Center)
+                                .fillMaxWidth()
+                                .aspectRatio(16f / 9f),
+                    )
+                }
+            }
+        }
+        rule.mainClock.advanceTimeByFrame()
+        // Off-centre: the paused state's play badge sits in the middle.
+        val before =
+            rule.onRoot().captureToImage().toPixelMap().let { it[it.width / 4, it.height / 2] }
+        // The first decoded frame lands: the poster must develop away instead of cutting.
+        rule.mainClock.autoAdvance = true
+        rule.runOnIdle { state.firstFrameItemId = clip.id }
+        rule.waitForIdle()
+        val after =
+            rule.onRoot().captureToImage().toPixelMap().let { it[it.width / 4, it.height / 2] }
+        assertNotEquals("the poster must not survive the first frame", before, after)
+        rule.mainClock.autoAdvance = true
     }
 
     @androidx.compose.runtime.Composable

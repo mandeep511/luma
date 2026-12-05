@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -27,14 +28,25 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import app.luma.core.common.automation.AutomationTag
 import app.luma.designsystem.component.LumaActionBar
 import app.luma.designsystem.component.LumaIconButton
 import app.luma.designsystem.component.LumaToolbarAction
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.foundation.lumaClickable
+import app.luma.designsystem.foundation.lumaNode
 import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.theme.LumaTheme
 import app.luma.feature.viewer.R
+
+/**
+ * Stable handles for device journeys. The app exposes Compose test tags as Android resource ids
+ * (`testTagsAsResourceId` in `:app`), so a macrobenchmark can wait on the viewer itself instead of
+ * matching localized accessibility copy.
+ */
+internal const val VIEWER_ROOT_TAG: String = "viewer_root"
+
+internal const val VIEWER_CLOSE_TAG: String = AutomationTag.VIEWER_BACK
 
 /**
  * Top bar (mock 09): Back, the serif date (tappable: opens details), overflow. Transparent over the
@@ -67,6 +79,15 @@ internal fun ViewerTopBar(
             LumaIcons.ArrowBack,
             stringResource(R.string.viewer_back),
             onClick = onBack,
+            // Stable handle for device journeys: chrome descriptions are localized, and the
+            // benchmark must wait for the real control rather than match English copy.
+            modifier =
+                Modifier.lumaNode(
+                    id = VIEWER_CLOSE_TAG,
+                    label = stringResource(R.string.viewer_back),
+                    role = "button",
+                    onClick = onBack,
+                ),
             enabled = interactive,
         )
         Spacer(Modifier.width(4.dp))
@@ -80,6 +101,13 @@ internal fun ViewerTopBar(
                         shape = LumaTheme.shapes.control,
                         enabled = interactive,
                         role = Role.Button,
+                        onClick = onTitleClick,
+                    )
+                    .lumaNode(
+                        id = AutomationTag.VIEWER_TITLE,
+                        label = title,
+                        role = "button",
+                        enabled = interactive,
                         onClick = onTitleClick,
                     )
                     .padding(horizontal = 8.dp, vertical = 6.dp)
@@ -104,6 +132,13 @@ internal fun ViewerTopBar(
                 stringResource(R.string.viewer_more_options),
                 onClick = onMore,
                 enabled = interactive,
+                modifier =
+                    Modifier.lumaNode(
+                        id = AutomationTag.VIEWER_MORE,
+                        label = stringResource(R.string.viewer_more_options),
+                        role = "button",
+                        onClick = onMore,
+                    ),
             )
     }
 }
@@ -134,12 +169,28 @@ internal fun ViewerBottomBar(
                     stringResource(R.string.viewer_share),
                     onClick = onShare,
                     enabled = interactive,
+                    modifier =
+                        Modifier.lumaNode(
+                            id = AutomationTag.VIEWER_SHARE,
+                            label = stringResource(R.string.viewer_share),
+                            role = "button",
+                            enabled = interactive,
+                            onClick = onShare,
+                        ),
                 )
                 LumaToolbarAction(
                     LumaIcons.Adjust,
                     stringResource(R.string.viewer_edit),
                     onClick = onEdit,
                     enabled = interactive && canEdit,
+                    modifier =
+                        Modifier.lumaNode(
+                            id = AutomationTag.VIEWER_EDIT,
+                            label = stringResource(R.string.viewer_edit),
+                            role = "button",
+                            enabled = interactive && canEdit,
+                            onClick = onEdit,
+                        ),
                 )
                 val favouriteState =
                     stringResource(
@@ -152,6 +203,18 @@ internal fun ViewerBottomBar(
                         onClick = onFavourite,
                         enabled = interactive,
                         selected = favourite,
+                        modifier =
+                            Modifier.lumaNode(
+                                id = AutomationTag.VIEWER_FAVOURITE,
+                                label =
+                                    stringResource(
+                                        if (favourite) R.string.viewer_favourited
+                                        else R.string.viewer_favourite
+                                    ),
+                                role = "button",
+                                enabled = interactive,
+                                onClick = onFavourite,
+                            ),
                     )
                 }
                 LumaToolbarAction(
@@ -159,6 +222,14 @@ internal fun ViewerBottomBar(
                     stringResource(R.string.viewer_more),
                     onClick = onMore,
                     enabled = interactive,
+                    modifier =
+                        Modifier.lumaNode(
+                            id = AutomationTag.VIEWER_MORE,
+                            label = stringResource(R.string.viewer_more),
+                            role = "button",
+                            enabled = interactive,
+                            onClick = onMore,
+                        ),
                 )
             }
         }

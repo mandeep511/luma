@@ -81,6 +81,8 @@ fun ViewerPhoto(
      */
     displayLongPx: Int = 0,
     onPreview: (() -> Unit)? = null,
+    /** Called after drawing real pixels; the consumer owns its one-time source hand-off. */
+    onDrawn: (() -> Unit)? = null,
     /**
      * The active page's colour facts (gain map / wide gamut) once the first framed image has
      * landed. Fires again when a page becomes active with pixels already decoded, so the host
@@ -105,6 +107,7 @@ fun ViewerPhoto(
                 displayLongPx,
                 reduced,
                 onPreview,
+                onDrawn,
                 onColorFacts,
                 revealEpoch,
             )
@@ -120,6 +123,7 @@ private data class ViewerPhotoElement(
     val displayLongPx: Int,
     val reducedMotion: Boolean,
     val onPreview: (() -> Unit)?,
+    val onDrawn: (() -> Unit)?,
     val onColorFacts: ((ViewerColorFacts) -> Unit)?,
     val revealEpoch: Long,
 ) : ModifierNodeElement<ViewerPhotoNode>() {
@@ -132,6 +136,7 @@ private data class ViewerPhotoElement(
             displayLongPx,
             reducedMotion,
             onPreview,
+            onDrawn,
             onColorFacts,
             revealEpoch,
         )
@@ -145,6 +150,7 @@ private data class ViewerPhotoElement(
             displayLongPx,
             reducedMotion,
             onPreview,
+            onDrawn,
             onColorFacts,
             revealEpoch,
         )
@@ -189,6 +195,7 @@ private class ViewerPhotoNode(
     var displayLongPx: Int,
     var reducedMotion: Boolean,
     var onPreview: (() -> Unit)?,
+    var onDrawn: (() -> Unit)?,
     var onColorFacts: ((ViewerColorFacts) -> Unit)?,
     var revealEpoch: Long,
 ) : Modifier.Node(), DrawModifierNode, LayoutAwareModifierNode {
@@ -275,6 +282,7 @@ private class ViewerPhotoNode(
         displayLongPx: Int,
         reducedMotion: Boolean,
         onPreview: (() -> Unit)?,
+        onDrawn: (() -> Unit)?,
         onColorFacts: ((ViewerColorFacts) -> Unit)?,
         revealEpoch: Long,
     ) {
@@ -292,6 +300,7 @@ private class ViewerPhotoNode(
         this.displayLongPx = displayLongPx
         this.reducedMotion = reducedMotion
         this.onPreview = onPreview
+        this.onDrawn = onDrawn
         this.onColorFacts = onColorFacts
         this.revealEpoch = revealEpoch
         if (!isAttached) return
@@ -649,9 +658,13 @@ private class ViewerPhotoNode(
     override fun ContentDrawScope.draw() {
         // Back first, opaque; the layer it replaced leaves on top. The canvas never shows through.
         val b = back
-        if (b != null) drawLayer(b, 1f) else thumb?.let { drawLayer(it, 1f) }
+        val base = b ?: thumb
+        if (base == null) return
+        drawLayer(base, 1f)
         front?.let { drawLayer(it, frontAlpha.value) }
         tiles.draw(this)
+        // The grid can give up its source only after this node really draws replacement pixels.
+        onDrawn?.invoke()
     }
 
     private fun DrawScope.drawLayer(layer: Layer, alpha: Float) {
@@ -896,7 +909,15 @@ private class TileLayer(private val invalidate: () -> Unit) {
                     }
                 if (bitmap != null)
                     landed(
-                        Tile(key, bitmap.asImageBitmap(), bitmap.allocationByteCount, l, t, r, b)
+                        Tile(
+                            key,
+                            bitmap.asImageBitmap(),
+                            bitmap.allocationByteCount,
+                            l,
+                            t,
+                            r,
+                            b,
+                        )
                     )
             }
         }

@@ -1,25 +1,31 @@
 package app.luma.feature.viewer
 
+import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import app.luma.core.model.MediaId
+import app.luma.core.model.MediaItem
 import app.luma.designsystem.theme.LumaTheme
 import app.luma.feature.viewer.details.FakeViewerDetailsSource
 import app.luma.feature.viewer.fake.SampleMedia
 import app.luma.feature.viewer.pager.ViewerWindow
+import app.luma.feature.viewer.image.ViewerImageLoader
 import app.luma.feature.viewer.testing.FakeViewerImageLoader
 import app.luma.feature.viewer.testing.PHONE
 import app.luma.feature.viewer.transition.ViewerReturnTarget
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -108,12 +114,23 @@ class ViewerReturnTargetTest {
     private fun settle() {
         rule.mainClock.advanceTimeBy(2_000)
         rule.waitForIdle()
+        drawFrame()
+    }
+
+    /**
+     * Robolectric's `waitForIdle` composes and lays out but does not record a draw pass. The hole
+     * contract is about a drawn frame, so each assertion that expects the tile to be hidden forces
+     * one; assertions that expect it visible still force nothing.
+     */
+    private fun drawFrame() {
+        rule.onRoot().captureToImage()
     }
 
     @Test
     fun openingHidesTheTappedTileAndAsksForItsRect() {
         val target = RecordingTarget()
         show(target)
+        drawFrame()
 
         assertEquals(listOf(1L), target.boundsAsked)
         assertEquals(listOf<Long?>(1L), target.hiddenCalls)
@@ -124,6 +141,7 @@ class ViewerReturnTargetTest {
     fun aCapturedOriginIsUsedOnlyForOpeningAndReturnStillFindsTheLiveTile() {
         val target = RecordingTarget(rect = Rect(500f, 900f, 800f, 1200f))
         show(target, openingBounds = Rect(24f, 240f, 324f, 540f))
+        drawFrame()
 
         assertTrue("the opening must use the tap-time tile", target.boundsAsked.isEmpty())
         assertEquals(listOf<Long?>(1L), target.hiddenCalls)
@@ -131,13 +149,18 @@ class ViewerReturnTargetTest {
         rule.onAllNodesWithContentDescription("Back")[0].performTouchInput { click() }
         settle()
 
-        assertEquals("the close must use the tile's current position", listOf(1L), target.boundsAsked)
+        assertEquals(
+            "the close must use the tile's current position",
+            listOf(1L),
+            target.boundsAsked,
+        )
     }
 
     @Test
     fun aDragAsksTheGridForNothingUntilItSettles() {
         val target = RecordingTarget()
         show(target)
+        drawFrame()
 
         // A partial drag with the finger still down: no follow, no hide, no scroll.
         page().performTouchInput {
@@ -184,6 +207,41 @@ class ViewerReturnTargetTest {
         assertEquals(1, closed)
     }
 
+    /**
+     * A downward drag that starts while the next page is still landing. The pager reports the old
+     * page as settled and is still scrolling for a few frames, which used to refuse the drag and
+     * hand the gesture to the pager (a swipe with any sideways drift paged again). The photo being
+     * pulled down is the one arriving, so it must be the one adopted and flown home.
+     */
+    @Test
+    fun downwardDragDuringThePageTurnDismissesTheArrivingPhoto() {
+        val target = RecordingTarget()
+        var closed = 0
+        show(target, onBack = { closed++ })
+
+        // Hold the clock at the swipe's release: the page turn has not landed yet.
+        rule.mainClock.autoAdvance = false
+        rule.onRoot().performTouchInput { swipeLeft() }
+        assertTrue(
+            "the turn must still be in flight: followed=${target.followed} " +
+                "t=${rule.mainClock.currentTime}",
+            target.followed.isEmpty(),
+        )
+
+        rule.onRoot().performTouchInput {
+            down(center)
+            moveBy(Offset(0f, 60f))
+            moveBy(Offset(0f, 600f))
+            up()
+        }
+        rule.mainClock.autoAdvance = true
+        settle()
+
+        assertEquals("a downward drag must always dismiss", 1, closed)
+        assertEquals("the arriving photo is the one the grid follows", listOf(2L), target.followed)
+        assertTrue("the arriving photo flies home", target.hiddenCalls.contains(2L))
+    }
+
     @Test
     fun disposingTheViewerEntryClearsTheHoleEvenWithoutAClose() {
         val target = RecordingTarget()
@@ -207,6 +265,8 @@ class ViewerReturnTargetTest {
             }
         }
         rule.waitForIdle()
+        // Force the frame the contract is about: Robolectric does not draw on waitForIdle alone.
+        drawFrame()
         assertEquals(listOf<Long?>(1L), target.hiddenCalls)
 
         rule.runOnIdle { mounted = false }
@@ -216,6 +276,90 @@ class ViewerReturnTargetTest {
             listOf<Long?>(1L, null),
             target.hiddenCalls,
         )
+    }
+
+    /**
+     * The tile may not be hidden before any frame has been drawn: the grid applies its draw-only
+     * hide immediately, while this page needs composition/measure first, and that gap was the
+     * one-frame blink on a cold open (D36). The open effect runs during apply, so with the clock
+     * stopped the old code had already hidden the tile here; the hide now comes from the page's
+     * own draw. `openingHidesTheTappedTileAndAsksForItsRect` pins that it does hide once the
+     * frames run.
+     */
+    @Test
+    fun theTileIsNotHiddenBeforeAnyFrameIsDrawn() {
+        val target = RecordingTarget()
+        rule.mainClock.autoAdvance = false
+        try {
+            rule.setContent {
+                LumaTheme {
+                    ViewerContent(
+                        window = window,
+                        initialId = MediaId(1),
+                        favourite = false,
+                        images = FakeViewerImageLoader(),
+                        detailsSource = FakeViewerDetailsSource(),
+                        onPageSettled = {},
+                        onToggleFavourite = {},
+                        onNavigate = {},
+                        onBack = {},
+                        returnTarget = target,
+                    )
+                }
+            }
+            rule.waitForIdle()
+            assertEquals(
+                "no frame has drawn yet, so the grid tile must still be drawn",
+                emptyList<Long?>(),
+                target.hiddenCalls,
+            )
+        } finally {
+            rule.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun noThumbnailAndASuspendedDecodeKeepTheSourceUntilRealPixelsDraw() {
+        val target = RecordingTarget()
+        val decoded = CompletableDeferred<Bitmap?>()
+        val loader = object : ViewerImageLoader by FakeViewerImageLoader() {
+            override fun peekThumbnail(item: MediaItem): Bitmap? = null
+            override suspend fun preview(item: MediaItem, maxSidePx: Int): Bitmap? = decoded.await()
+        }
+        rule.mainClock.autoAdvance = false
+        try {
+            rule.setContent {
+                LumaTheme {
+                    ViewerContent(
+                        window = ViewerWindow.single(SampleMedia.hero),
+                        initialId = SampleMedia.hero.id,
+                        favourite = false,
+                        images = loader,
+                        detailsSource = FakeViewerDetailsSource(),
+                        onPageSettled = {},
+                        onToggleFavourite = {},
+                        onNavigate = {},
+                        onBack = {},
+                        returnTarget = target,
+                    )
+                }
+            }
+            rule.mainClock.advanceTimeBy(128)
+            drawFrame()
+            rule.runOnIdle {
+                assertTrue("a draw with no pixels must not hide the grid tile", target.hiddenCalls.isEmpty())
+            }
+            rule.mainClock.advanceTimeBy(1_200)
+            rule.runOnIdle {
+                assertTrue("finishing motion cannot invent a replacement image", target.hiddenCalls.isEmpty())
+                decoded.complete(Bitmap.createBitmap(24, 32, Bitmap.Config.ARGB_8888))
+            }
+            rule.mainClock.advanceTimeBy(64)
+            drawFrame()
+            rule.runOnIdle { assertEquals(listOf<Long?>(1L), target.hiddenCalls) }
+        } finally {
+            rule.mainClock.autoAdvance = true
+        }
     }
 
     @Test

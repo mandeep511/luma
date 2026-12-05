@@ -117,4 +117,6 @@
     <string name="viewer_notice_move_failed">Couldn\'t move this photo.</string>
     <string name="viewer_notice_move_no_space">Not enough space to move this photo.</string>
   <string name="cutout_preparing">Preparing cutout…</string>
+
+    <!-- Viewer → More → Create. One photo can start an album; the file never moves. -->
 </resources>

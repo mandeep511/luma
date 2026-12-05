@@ -76,8 +76,23 @@ class ViewerMotion(
     private var dragY by mutableFloatStateOf(0f)
     private var pivotX = 0f
     private var pivotY = 0f
+
+    /**
+     * The photo a dismiss belongs to. A turn can still be landing when the finger starts pulling
+     * the next photo down, and the page the pager has settled on is still the old one for a few
+     * frames: the transform must follow the photo under the finger, not the settled index.
+     *
+     * Snapshot state because [ownsPhoto] is read in the draw lambda: the page that becomes the
+     * owner must invalidate on the change, or the first drag frames would not move it.
+     */
+    private var owner by mutableStateOf(NO_OWNER)
+
     var dragging: Boolean by mutableStateOf(false)
         private set
+
+    /** Whether [mediaId]'s layer carries the photo transform right now. */
+    fun ownsPhoto(mediaId: Long, isCurrent: Boolean): Boolean =
+        if (owner != NO_OWNER) owner == mediaId else isCurrent
 
     // Predictive back.
     private var backProgress by mutableFloatStateOf(0f)
@@ -91,6 +106,14 @@ class ViewerMotion(
     private val frozen = PhotoSnapshot()
     private val caught = PhotoSnapshot()
     private val caughtOut = PhotoSnapshot()
+
+    /**
+     * Snapshot state, not a plain field: [open] fills the tile snapshot and flips this in the same
+     * call, and the draw lambda must invalidate **then** - otherwise the first visible tile frame
+     * waits for the spring's first tick while the grid has already hidden
+     * its tile, which is the hole seen as a blink on a cold open.
+     */
+    private var hasTile by mutableStateOf(false)
     private var catchProgress by mutableFloatStateOf(0f)
     private var caughtCanvas = 1f
     private var caughtAlpha = 1f
@@ -98,7 +121,6 @@ class ViewerMotion(
     private var lastZoom: ViewerZoomState? = null
     private val out = PhotoSnapshot()
     private val clips = SnapshotClips()
-    private var hasTile = false
     private var job: Job? = null
     private var chromeJob: Job? = null
     private var backJob: Job? = null
@@ -117,14 +139,15 @@ class ViewerMotion(
     /**
      * Start the open from [tileBounds] (root px), or fade in when null / reduced motion.
      *
-     * Starts immediately from the cached thumbnail. Sharper pixels develop independently; decoding
-     * must never hold the photo at its tile before the flight starts.
+     * Starts immediately from the cached thumbnail. Sharper pixels develop independently;
+     * waiting for a decode would add latency to an interaction that already has visible pixels.
      */
     fun open(
         tileBounds: Rect?,
         tileCornerPx: Float,
         fit: Rect,
     ) {
+        owner = NO_OWNER
         hasTile = tileBounds != null && !reducedMotion
         if (hasTile) tile.setTile(fit, tileBounds!!, tileCornerPx)
         phase = ViewerPhase.Opening
@@ -142,6 +165,7 @@ class ViewerMotion(
     /** Opened without any animation (process restore, tests). */
     fun snapOpen() {
         job?.cancel()
+        owner = NO_OWNER
         progress = 1f
         chromeValue = 1f
         phase = ViewerPhase.Open
@@ -189,7 +213,8 @@ class ViewerMotion(
 
     // --- drag to dismiss -----------------------------------------------------------------------
 
-    fun beginDrag(x: Float, y: Float) {
+    fun beginDrag(x: Float, y: Float, ownerId: Long) {
+        owner = ownerId
         val interrupted =
             phase != ViewerPhase.Open ||
                 catchProgress > 0f ||
@@ -274,6 +299,7 @@ class ViewerMotion(
                 dragX = 0f
                 dragY = 0f
                 catchProgress = 0f
+                owner = NO_OWNER
             }
         }
     }
@@ -427,6 +453,19 @@ class ViewerMotion(
                 writeHeld(fit, viewportW, viewportH, zoom)
                 out.lerp(tile, held, progress)
             }
+            phase == ViewerPhase.Opening -> {
+                // No tile to grow from (another surface's viewer, a missing tile): arrive by
+                // coming into focus (motion.md principles 5 and 8a) - opacity plus the 1.5% breath,
+                // never a slide or a pop. Reduced motion keeps only the fade.
+                writeHeld(fit, viewportW, viewportH, zoom)
+                out.set(held)
+                if (!reducedMotion) {
+                    val breath = BREATH_IN + (1f - BREATH_IN) * progress
+                    out.scale = held.scale * breath
+                    out.tx = held.tx + fit.width * 0.5f * (1f - breath)
+                    out.ty = held.ty + fit.height * 0.5f * (1f - breath)
+                }
+            }
             else -> {
                 writeHeld(fit, viewportW, viewportH, zoom)
                 out.set(held)
@@ -502,5 +541,11 @@ class ViewerMotion(
         const val LOCK = LumaSprings.LOCK
         const val FADE_REDUCED_MS = 120
         const val CHROME_DRAG_DP = 96f
+
+        /** Arriving without a tile: 98.5% to 100% while opacity goes 0 to 1 (motion.md 4.3). */
+        const val BREATH_IN = 0.985f
+
+        /** No photo owns the transform: the settled page does. */
+        private const val NO_OWNER = Long.MIN_VALUE
     }
 }

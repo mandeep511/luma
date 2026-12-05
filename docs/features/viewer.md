@@ -71,7 +71,7 @@ sheet buttons ─▶ DetailsActions (ViewerViewModel) ─▶ repositories ─▶
 - **More › Select text** replaces the old disabled “Copy text” row; the row only exists for stills,
   and the overlay itself explains a missing or legacy read. The sheet’s Text section offers the same
   action next to “Copy text”.
-- **Index this photo for search** (`DetailsActions.understandNow`, labelled "Index this photo for search" in the People panel; formerly "Understand this photo now") is whole-image understanding, not face analysis. `ViewerViewModel` owns `PhotoUnderstandingController`, which asks `MlGateway.understandImage` for one `IndexSpace.Visual` item at the supported viewport (C1) priority. It never reads the People/faces switch: understanding works with face grouping off. The sheet renders `Idle / Queued / Working / Done / Failed(reason) / NeedsConsent / NeedsModel`. Queueing is never "understood"; `Done` appears only when `MlGateway.observeImageIndexed` sees the committed `model:revision` identity in the catalog.
+- **Index this photo for search** (`DetailsActions.understandNow`, labelled "Index this photo for search" in the People panel; formerly "Understand this photo now") is whole-image understanding, not face analysis. `ViewerViewModel` owns `PhotoUnderstandingController`, which asks `MlGateway.understandImage` for one `IndexSpace.Visual` item at the supported viewport (C1) priority. It never reads the People/faces switch: understanding works with face grouping off. The sheet renders `Idle / Queued / Working / Done / Failed(reason) / NeedsConsent / NeedsModel`. Queueing is never "understood"; `Done` appears only when `MlGateway.observeImageIndexed` sees the committed `model:revision` identity in the catalog. That check is a journal and catalog read, so `CoreMlGateway` maps it and applies `flowOn(Dispatchers.IO)`; settling on a photo therefore never puts it on the same main-thread frame that starts the flight. The controller only writes the per-photo `StateFlow` afterwards.
 - The settled-photo callback cancels the previous photo's observation. Swiping, leaving the viewer or revoking understanding consent stops observation; a durable plan already in the ledger is not deleted, and its eventual completion can only appear when that photo is observed again.
 - `NeedsConsent` / `NeedsModel` show a snackbar with **Open AI settings** and an inline chip in the People panel. `:app` pushes `SettingsRoute(highlightKey = "ai.understand_enabled", from = "Viewer")` over the Viewer entry; Back restores the same entry and the settled photo (`pager.currentId`), not the route's opening id.
 - Layout classes: `Portrait` (phone portrait and Medium), `Landscape` (end-edge action column plus a 320dp pane) and `Expanded` (floating pill plus a 360dp pushing pane), per [adaptive-layouts.md](../design/adaptive-layouts.md). Motion: [motion.md](../design/motion.md).
@@ -100,12 +100,30 @@ sheet buttons ─▶ DetailsActions (ViewerViewModel) ─▶ repositories ─▶
   a hard cut — video posters, EXIF-rotated stored frames and tiny bitmaps never morph across a shape
   change. Reduced motion cuts. The alpha is an `Animatable` read only in draw: no recomposition and
   no per-frame allocation.
+- **Video poster develop:** the grid thumbnail / screen preview stays above the TextureView until
+  ExoPlayer reports its first rendered frame, then fades out over `LumaDurations.CROSSFADE` (180 ms,
+  120 ms under reduced motion). The clip's first frame rarely matches the poster's exposure or crop;
+  the fade turns that into a develop instead of a one-frame cut. The alpha is a `graphicsLayer`
+  value, so no page recomposes per frame and the canvas never shows through.
+  `ViewerVideoScreenshotTest.thePosterFadesOutWhenTheFirstFrameRenders` pins it.
 - **Pager anchoring is by media id, never by page number** (`pager/ViewerPagerAnchor.kt`). The
   window starts as the opened item and grows in front of it, which moves the anchor's index without
   moving the pager; a window change re-anchors before any page can be adopted, and only a page the
   user settled on (never the collector's first value, never our own `scrollToPage`) may replace the
   anchor. Share, Edit and More resolve the photo from that same anchor at click time, so a swipe
   followed by Share sends the photo on screen.
+- **A downward drag is never handed to the pager (3 December 2026).** A page turn still landing is
+  `isScrollInProgress` for its whole fling and snap (`PagerState`), and `currentPage` is the page
+  closest to the snap position — the one more than half on screen. The dismiss used to require
+  `!isScrollInProgress`, so a follow-up downward swipe in that window was refused, and the pager
+  (which starts its own drag on touch-down while scrolling) could page again under a finger that had
+  drifted sideways. Now the page closest to the snap position owns the dismiss, the photo a drag
+  belongs to is frozen in `ViewerMotion` so the arriving photo follows the finger (not the settled
+  index), the drag adopts that photo before it commits (`onDismissBegin` → anchor, last-read id and
+  grid reveal target), and a downward drag the viewer cannot take is consumed (`Mode.Absorb`) rather
+  than offered to the pager. `ViewerPageGesturesTest` pins the arbitration;
+  `ViewerReturnTargetTest.downwardDragDuringThePageTurnDismissesTheArrivingPhoto` reproduces the old
+  drop (it failed with `closed == 0` on the old gate).
 - **Settled-photo continuity on close** (`onCurrentChanged` + `onCloseStarted`). Every settled page
   is reported once (`onCurrentChanged`), and `:app` keeps the last id for that viewer entry. When the
   close animation starts, `onCloseStarted` fires before the canvas fades, which is when `:app` hands
@@ -122,26 +140,59 @@ sheet buttons ─▶ DetailsActions (ViewerViewModel) ─▶ repositories ─▶
   excluded from All; a target that vanished shows All's "That photo isn't in All." snackbar instead
   of a silent no-op. Full contract: [all.md § Show in All](all.md#25-november-2026--show-in-all);
   design: [viewer-details.md 5.3](../design/viewer-details.md#53-when).
-- **Shared-element flight** (`transition/ViewerFlight.kt`, `:app`'s `AllViewerReturnTarget`). The
-  viewer is an overlay scene, so All stays composed and its tiles have real rects. On open the
-  viewer asks the grid for the tapped photo's tile rect **by media id** (`AllFirstGrid.boundsOf`),
-  hides that one tile (`AllFirstGrid.setHidden`; the cell reads the exposed state in composition as
-  well as draw) and interpolates the same photo from that rect to the fit rect
-  (`PhotoSnapshot.setTile` then `lerp` on the existing lens tokens). On close it asks for the
-  settled photo's rect and lands back in the tile only when that tile is already at the return's
-  resting line (or is the opened photo); otherwise it fades and the grid is scrolled underneath
-  with the one-gutter reveal margin. `ViewerHole` owns the single hidden id: the settled id replaces
-  the opened id, a null target clears it, `onClosed` clears it, and a `DisposableEffect` clears it
-  when the entry is disposed by any route. Both ends are the same picture: the grid's whole-frame
-  thumbnail centre-cropped to the tile, and the preview inside a fixed fit rect, so only scale and
-  clip move - the thumbnail-to-preview develop stays inside the photo. A null rect (tile not laid
-  out, photo gone, off-rest close, reduced motion) is an honest "no tile": that direction fades in
-  place and **no tile is hidden**, so a fade never leaves a hole. Predictive back, drag-to-dismiss
-  and the bar's Back all compute the target the same way, at the moment they commit.
+- **Shared-element flight** (`transition/ViewerFlight.kt`, `:app`'s return-target bridges). The
+  viewer is an overlay scene, so the grid under it stays composed and its tiles have real rects. On
+  open the viewer uses the tapped photo's tile rect **by media id**, hides that one tile only after
+  replacement pixels draw, and interpolates the same photo to the fit rect (`PhotoSnapshot.setTile` then
+  `lerp` on the existing lens tokens). On close it asks for the settled photo's rect and lands back
+  in the tile when that tile is at rest (or is the opened photo); otherwise it fades and the grid is
+  scrolled underneath with the one-gutter reveal margin. `ViewerHole` owns the single hidden id: the
+  settled id replaces the opened id, a null target clears it, `onClosed` clears it, and a
+  `DisposableEffect` clears it when the entry is disposed by any route. Both ends are the same
+  picture: the grid's whole-frame thumbnail centre-cropped to the tile, and the preview inside a
+  fixed fit rect, so only scale and clip move - the thumbnail-to-preview develop stays inside the
+  photo. A null rect (tile not laid out, photo gone, off-rest close, reduced motion) is an honest
+  "no tile": that direction fades in place and **no tile is hidden**, so a fade never leaves a hole.
+  Predictive back, drag-to-dismiss and the bar's Back all compute the target the same way, at the
+  moment they commit.
+- **The tile is hidden by the first drawn frame, not by the tap (26 November 2026).** On device,
+  `open()` and the hole were applied in the same frame, but the grid's draw-only hide could land
+  one frame before this page had pixels, so a cold open blinked: the photo vanished, then the zoom
+  started. The hole is now written only after `ViewerPhoto` draws a real thumbnail or decoded layer
+  (`onDrawn`). An empty draw does not count. A page that never gets pixels leaves its source tile
+  intact; reaching `ViewerPhase.Open` is not evidence that replacement pixels exist.
+  `ViewerMotion.hasTile` is snapshot state, so `open()` invalidates the photo layer
+  in the same frame it fills the tile snapshot; as a plain field the first tile frame waited for
+  the spring's first tick and the grid's hole landed ~57 ms earlier (measured on device).
+  The opened page exclusively owns motion and readiness for the whole `Opening` phase. A prepend
+  can temporarily leave the pager's settled index on a different item; that orphaned page is not
+  rendered or decoded while the keyed pager reanchors. It cannot hide the tapped tile, claim the
+  current photo's transform or report readiness. Neighbour preparation resumes after the flight.
+- **Any photo grid can supply a target (25 November 2026).** `:core:designsystem` owns
+  `PhotoGridTarget` (`boundsOf`, `isAtRest`, `ensureVisible`, `setHidden`) and the
+  `LazyPhotoGridTarget` over a `LazyGridState` whose item keys are media ids. All keeps its
+  `AllFirstGrid` bridge; folder/collection detail, a person's photo grid and search results register
+  a `LazyPhotoGridTarget` through the `LocalPhotoGridTarget` holder that `:app` creates per
+  navigation entry. `:app` captures the opening rect on the tap event and passes the target of the
+  entry **directly under the viewer**, never a global "current grid": a viewer over a folder cannot
+  borrow the hidden All grid's tile.
 - **Immediate motion, progressive pixels.** Opening starts from the cached thumbnail as soon as
   the viewer has its geometry. It never waits for the screen nail or full preview. The image may
   remain soft on a cold decode; the sharper layer develops independently inside the same geometry.
-  The former 180ms decode hold was our own policy, not an established Google Photos requirement.
+- **No artificial opening wait.** A cached thumbnail moves immediately; neither a timer nor a
+  preview-readiness gate holds progress at the tile. Decode and quality refinement remain
+  independent of the flight, and the existing expressive `glide` spring is unchanged. Historical
+  hold experiments remain evidence in the verification ledger, not the active motion contract.
+- **Arriving without a tile** (an unregistered grid, a missing/off-rest tile) uses the
+  lens entrance: opacity 0 → 1 with a 1.5% scale settle (`BREATH_IN` 0.985 → 1), never a slide or a
+  pop. Reduced motion keeps the fade only.
+- **The opening rect is captured on the event path.** `:app` reads the tapped tile's rect when the
+  tap arrives and hands it to the viewer entry; the viewer no longer probes the grid's layout
+  state during its composition, which would subscribe the entry to every later covered-grid scroll.
+  A restored entry or a reader with no tap rect falls back to one live `boundsOf` read.
+- **The first composition knows its size.** The photo area seeds its viewport from
+  `LocalWindowInfo.containerSize`, so the flight starts in the first viewer composition rather than
+  one frame later when `onSizeChanged` lands. The measured size still overwrites it.
 - **One animation owner.** The viewer owns its photo, canvas, chrome and predictive Back motion.
   Navigation adds no parent fade or scale across overlay scenes. Navigation 3's default 700ms
   scene fade otherwise hides the first part of the flight and continues after the photo lands.
@@ -150,6 +201,9 @@ sheet buttons ─▶ DetailsActions (ViewerViewModel) ─▶ repositories ─▶
 - **Motion regression gates.** `ViewerMotionTest` covers immediate opening, moved/missing targets,
   mid-flight drag capture, predictive-Back interruption, canvas continuity and reduced motion.
   `ViewerPhotoPriorityTest` blocks the old decode to verify active-page promotion. The physical
+  `ViewerReturnTargetTest` also suspends a cold decode to verify the source stays intact until
+  real pixels draw; `ViewerOpeningWorkTest` covers both append and prepend during opening.
+  The physical
   `ViewerBenchmarks.openAndClosePhotos` journey measures both flight directions with
   `FrameTimingMetric`; the baseline-profile generator includes the same round trips. Frame timing
   does not itself measure input-to-first-motion latency: inspect the generated trace for that.
@@ -239,11 +293,11 @@ sheet buttons ─▶ DetailsActions (ViewerViewModel) ─▶ repositories ─▶
 | Screen nail before the preview, both sized from the display long side | The first sharp frame has to arrive while the user is still in the open gesture. Sizing from the fit long side under-decodes exactly the landscape case that looked soft (its fit long side is the screen's *short* side) | One preview at `fitLong × 2`: a later, larger decode that still starts from a 3× upscaled thumbnail |
 | The old layer fades out; the new one is never translucent, with a 3 % aspect guard | Fading the new image in leaves the upscaled thumbnail visible through it (milky) and animates across a shape change when the stored frame is a different aspect | Fading in either direction, or a longer fade |
 | Do not raise the grid thumbnail | The grid's thumb is already the same size as Google Photos'; the visible win comes from what happens after the tap | A larger thumbnail: more energy, cache and memory for every tile, sharper only while opening |
-| Hold the open at the tile until its preview lands (≤180ms) | Growing a 360px thumbnail to a 1440px fit rect is a soft full-screen frame; Google Photos avoids it by keeping the real cell at tile rect until the page is ready. Our overlay is the viewer, so holding progress at 0 is the same picture at the same scale. The timeout keeps a cold decode from delaying the open | Growing immediately and accepting a blurry flight; waiting indefinitely for a decode; a second thumbnail size |
+| Start the cached-thumbnail flight immediately; refine independently | A real thumbnail already provides continuity. Waiting for sharper pixels adds interaction latency; only an actual replacement draw permits hiding the source tile | A decode-readiness gate, a fixed opening delay, or hiding the source merely because the motion finished |
 | The flight never crosses a shape | Tile and fit are the same whole frame at the same aspect (the square tile is a centre crop of it), so the interpolated clip stays on the picture. The thumbnail/preview aspect guard belongs to the develop owner; current thumbnails already carry the source aspect (`_f2`) | Animating between different crops or aspects |
 | Follow the settled page once, never a drag frame | The close flight needs the tile to be laid out; the settle is the only moment the photo is decided. Per-frame work would recompose the covered grid under the finger | Following `currentPage` during the drag, or scrolling on `onBack` |
 | Warm the preview on the tap | The grid already knows the tile's id, revision and URI, so the decode can start before the viewer entry exists and land during the flight. The viewer reuses that decode instead of doing a second one | Warming inside the viewer entry only (one decode later, after `media.item`); decoding tiles early |
-| Only All supplies a return target | The flight needs the tile rect of the grid directly under the viewer; Folder, collection and search grids expose no such handle, and reading All's hidden grid from them would fly to the wrong place | A global "current grid" handle |
+| The grid under the viewer supplies a return target | The flight needs the tile rect of the grid directly under the viewer. Since 25 November 2026 a folder, collection, person and search result expose a `PhotoGridTarget` through their own entry holder; All keeps its first-grid bridge. Reading a global "current grid" would let a folder viewer borrow the hidden All grid's tile, so the target is selected by the entry directly beneath the viewer | A global "current grid" handle, or a rect cached when the route was built |
 | True HDR from the file's gain map, not a fake enhance | The decode already carries the photographer's HDR intent; applying it is honest and costs no new pixels. The 1.5 s `ratioMax` ramp hides the window-mode change as a lighting change, matching the decompiled Google Photos behaviour. A synthetic glow would be a new claim about the photo | An auto-enhance filter, an ML gain map for SDR photos, a bloom shader, or an HDR badge |
 | HDR detail is one whole-photo decode, not tiles | A tile set gives every tile its own gain-map crop; any channel or frame mismatch then shows at a tile boundary (the block pattern the owner saw). One decode of the whole photo has exactly one gain-map rendering, so no boundary can disagree, and the 3840 px cap still gives real detail | Per-tile gain-map crops (the block boundary), or SDR tiles under an HDR preview (a visible flatten at zoom) |
 
@@ -309,15 +363,15 @@ sheet buttons ─▶ DetailsActions (ViewerViewModel) ─▶ repositories ─▶
   layout. `onCloseStarted` fires before the canvas fades, so the grid is positioned while covered.
   Edit (from the bar and from Details › Edits) arrives as `ViewerDestination.Editor`. There is no
   `onEdit` parameter. Settings is pushed above the Viewer entry, so Back restores the same Viewer entry, pager window and settled photo.
-- **Shared element:** All is kept composed under the viewer (the overlay scene strategy) and
-  `:app` passes a `ViewerReturnTarget` built over the `AllFirstGrid` handle
-  (`app/navigation/AllViewerReturnTarget.kt`): `boundsOf(id)` in root px, `ensureVisible(id)` and
-  `setHidden(id)`. The viewer decides when to use it (`transition/ViewerFlight.kt`): a hole only
-  when a rect exists, one follow per settled page, nothing after the close began. It is passed
-  **only when All is the entry directly under the viewer**, so a viewer opened over Folders, a
-  collection or a search result gets `null` and fades rather than flying to the hidden All grid's
-  tile. `:app` also passes `onPrefetch` to `AllScreen`, which starts the tapped photo's preview
-  decode through `graph.viewerImages` before the route is pushed.
+- **Shared element:** the grid under the viewer is kept composed (the overlay scene strategy) and
+  `:app` passes a `ViewerReturnTarget`: All through `AllViewerReturnTarget` over `AllFirstGrid`, any
+  other photo surface through `GridViewerReturnTarget` over the target registered in its entry's
+  `PhotoGridTargetHolder`. The viewer decides when to use it
+  (`transition/ViewerFlight.kt`): a hole only when a rect exists, one follow per settled page,
+  nothing after the close began. A viewer over an entry with no target (a single-item picker, a
+  grid not laid out) gets `null` and fades. `:app` also passes `onPrefetch` to `AllScreen`, which
+  starts the tapped photo's preview decode through `graph.viewerImages` before the route is
+  pushed.
 - **Contributed here:** `CatalogViewerMediaSource` (bound as `ViewerMediaSource`), `PlatformViewerImageLoader` (`ViewerImageLoader`), `RepositoryViewerDetailsSource` (`ViewerDetailsSource`), and `ViewerViewModel` through `@ContributesIntoMap`.
 - **Consumed** (AppScope):
   - From `:core:data` api: `FavoritesRepository`, `MediaDetailsRepository`, `EditRepository`, `PeopleRepository`, `ProvenanceRepository`, `CollectionsRepository`, `FoldersRepository`, `IndexingStatusSource`.
@@ -328,9 +382,10 @@ sheet buttons ─▶ DetailsActions (ViewerViewModel) ─▶ repositories ─▶
 
 ## 8. Gotchas & TODOs
 - **Integration:** production catalog and details adapters are implemented; current full-flow qualification remains open in the [roadmap](../roadmap.md).
-- **What still fades:** a viewer opened over Folders, a collection, a person or a search result
-  (no grid tile handle), and any All close whose tile is not laid out (the photo was trashed while
-  reading, or the follow has not landed yet). Reduced motion fades by design.
+- **What still fades:** a viewer over a surface that supplies no photo-grid target (a wardrobe or
+  memories surface, a single-item picker), and any close whose settled tile is not laid out (the
+  photo was trashed while reading, or the follow has not landed yet). Reduced motion fades by
+  design. Folder/collection detail, a person's photos and search results now fly (25 November 2026).
 - **Selection ring:** the hole hides the whole tile, ring and badges included, and the tile's image
   is inset 4dp while selected. The flight targets the cell rect, so a selected tile's ring (and a
   ~4dp crop difference) returns at the landing frame. Accepted: reading a photo is the interaction;
@@ -343,6 +398,7 @@ sheet buttons ─▶ DetailsActions (ViewerViewModel) ─▶ repositories ─▶
   flight (tile and fit share the photo's aspect), and the grid thumbnail size is unchanged.
 - **Understanding truth:** `Accepted` means one Visual item was queued, never that a model is downloaded, loaded, ran, or that the photo is indexed. `Done` requires the catalog's committed identity for the current revision. `RuntimeUnavailable` is a setup/runtime fact; it is not an inference failure with a result.
 - **Device qualification:** no physical-device image-inference or model-quality claim is made here. Missing consent and an unverified pack (including a complete `.part`) route to Settings; the action must not be used to imply the search pack is installed.
+- **Device handles:** the viewer's root box carries `viewer_root` and its back control `viewer_close` (`chrome/ViewerChrome.kt`). `:app` sets `testTagsAsResourceId`, so a macrobenchmark can wait for the real viewer and its enabled close control instead of matching localized copy. The close tag is on the control itself, so a disabled (mid-open) control is distinguishable from a viewer that never opened.
 
 - **Theme:** when Viewer background is "dark" (the default) and the app theme is light, the whole viewer, chrome included, switches to Umber night.
 - **Paging:** bounded origin paging supports All sort, physical folders, manual collections, a person's photos and the Documents scope (14 November 2026). `ViewerOrigin.Documents` is the current-revision document filter in timeline order; `ViewerOrigin.Person` is the face-membership set, deduplicated by media. Relevance-ranked text search, Things, Find similar and a wardrobe item have no durable ordered context and remain single-photo contexts; broader result-order continuity remains open.
@@ -417,9 +473,10 @@ Viewer tests are in `feature/viewer/src/test` (Robolectric + Roborazzi), with go
 | `image/ThumbPlacementTest` | The placeholder is the whole frame, contain-fitted and centred; a disagreeing aspect is letterboxed, never stretched |
 | `image/ViewerColorPolicyTest`, `HdrRevealTest` | The four-state window decision (HDR only with a gain map, API 34+ and an HDR display; wide gamut otherwise) and the 1.5 s accelerate–decelerate ramp, its endpoints and its resumable curve |
 | `pager/ViewerPagerAnchorTest` | Prepend-while-open re-anchors by id, the first observation never adopts, a user settle does, a drag follows nothing, and the share target follows the settled page |
+| `pager/ViewerPageGesturesTest` | A downward drag still starts a dismiss while the pager is landing a page turn; a downward drag the viewer cannot take is consumed instead of feeding a pager |
 | `app/navigation/ViewerReturnMemoryTest` | Swipes only record the settled photo; the close asks for it exactly once; two stacked viewers keep their own target; the saved settle survives restore |
 | `transition/ViewerFlightTest` | The grid work a viewer asks for: a hole only with a rect (never for a fade or reduced motion), one follow per settled page, nothing after the close, the same tile in selection context |
-| `ViewerReturnTargetTest` | Compose level: opening asks for the tapped tile once and hides it; a drag asks the grid for nothing; the settle follows exactly once; closing re-asks, hides the settled tile and clears the hole when it lands |
+| `ViewerReturnTargetTest` | Compose level: opening asks for the tapped tile once and hides it; a drag asks the grid for nothing; the settle follows exactly once; a drag during the page turn adopts and flies the arriving photo; closing re-asks, hides the settled tile and clears the hole when it lands |
 | `app/navigation/AllViewerReturnTargetTest` | The bridge: rects pass through, a null rect is an honest null, a missing grid answers null for every request, and the grid is resolved at call time |
 | `ViewerScreenshotTest`, `ViewerAdaptiveScreenshotTest` | Portrait, landscape, Expanded and the pane, in light and dark |
 | `details/ViewerDetailsScreenshotTest`, `DetailsPaneScreenshotTest` | Sheet, pane and correction sheets |
