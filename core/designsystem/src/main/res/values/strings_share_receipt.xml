@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The share receipt: the last calm step before Android's chooser. Shared by every surface that can
+  hand a photo to another app, so the privacy consequence is named in one place.
+-->
+<resources>
+    <plurals name="luma_share_receipt_title">
+        <item quantity="one">Share %s photo?</item>
+        <item quantity="other">Share %s photos?</item>
+    </plurals>
+    <plurals name="luma_share_receipt_count">
+        <item quantity="one">%s photo</item>
+        <item quantity="other">%s photos</item>
+    </plurals>
+    <plurals name="luma_share_receipt_location">
+        <item quantity="one">%s with a location</item>
+        <item quantity="other">%s with a location</item>
+    </plurals>
+    <plurals name="luma_share_receipt_location_unknown">
+        <item quantity="one">Location not checked for %s photo</item>
+        <item quantity="other">Location not checked for %s photos</item>
+    </plurals>
+    <string name="luma_share_receipt_library_note">The originals stay in your library.</string>
+    <string name="luma_share_receipt_locked_note">Sharing makes a copy outside Locked. The originals stay in Locked until you move or delete them.</string>
+    <string name="luma_share_receipt_confirm">Share originals</string>
+</resources>

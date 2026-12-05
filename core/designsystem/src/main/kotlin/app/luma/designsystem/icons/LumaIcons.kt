@@ -399,6 +399,29 @@ object LumaIcons {
     }
     /** Freeform ratio. */
     val Frame by lazy { icon("Frame") { stroke { frameCorners() } } }
+    /** Align the photo to the slot centre: a crosshair. */
+    val Align by lazy {
+        icon("Align") {
+            stroke {
+                circle(12f, 12f, 5.4f)
+                moveTo(12f, 2.6f)
+                verticalLineTo(6.6f)
+                moveTo(12f, 17.4f)
+                verticalLineTo(21.4f)
+                moveTo(2.6f, 12f)
+                horizontalLineTo(6.6f)
+                moveTo(17.4f, 12f)
+                horizontalLineTo(21.4f)
+            }
+        }
+    }
+    /** Straighten to a right angle: a level with its bubble. */
+    val Straighten by lazy {
+        icon("Straighten") {
+            stroke { roundRect(3.5f, 8.5f, 17f, 7f, 3.5f) }
+            fill { circle(12f, 12f, 1.4f) }
+        }
+    }
     val RatioSquare by lazy { icon("RatioSquare") { stroke { roundRect(6f, 6f, 12f, 12f, 1.5f) } } }
     val Ratio43 by lazy { icon("Ratio43") { stroke { roundRect(4.5f, 7f, 15f, 11f, 1.5f) } } }
     val Reset by lazy {

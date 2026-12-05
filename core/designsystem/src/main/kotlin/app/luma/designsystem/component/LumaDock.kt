@@ -21,12 +21,12 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -37,25 +37,27 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import app.luma.core.common.automation.AutomationTag
 import app.luma.designsystem.foundation.LumaIcon
 import app.luma.designsystem.foundation.LumaIndication
 import app.luma.designsystem.foundation.LumaSurface
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.foundation.lumaClickable
+import app.luma.designsystem.foundation.lumaNode
 import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.theme.LumaElevationLevel
 import app.luma.designsystem.theme.LumaMotion
@@ -97,11 +99,11 @@ enum class LumaDockOrientation {
 }
 
 /**
- * Root navigation: a compact floating pearl pill with the three destinations, plus a separate 56dp
- * AI Search circle (spec, board 03). Root screens only.
+ * Root navigation: one compact floating shell for the three destinations and a distinct Search
+ * action after an inset divider. The adaptive rail keeps its separate Search circle.
  *
- * Horizontal geometry: 56dp high, at least 204dp wide (grows for font scale and long labels, never
- * truncates), 56dp targets per item. Place it 12dp above the system navigation inset.
+ * Horizontal geometry: 60dp high, at least 204dp of destinations (grows for labels, never
+ * truncates), 60dp targets per item. Place it 12dp above the system navigation inset.
  *
  * Vertical (rail) geometry: 64dp wide, 6dp padding, 52 x 52 items (20dp icon plus an 11/14 label),
  * vertically centred, 12dp from the start edge after the cutout inset; root content starts at
@@ -125,32 +127,58 @@ fun LumaRootDock(
     /** Applied to the AI Search circle, e.g. a draw-only progress or awakening ring. */
     searchModifier: Modifier = Modifier,
     orientation: LumaDockOrientation = LumaDockOrientation.Horizontal,
+    /**
+     * Hoisted pill springs, so a dock that is re-created between root scenes still travels from
+     * the previous destination instead of snapping. The host owns one instance for the session.
+     */
+    pillState: LumaDockPillState? = null,
+    /**
+     * True for the dock on screen. Only the active dock drives the shared springs; cached roots
+     * keep their own dock composed (so a tab switch can never show a frame with no dock) but must
+     * not write the pill. Everything still draws from the same spring values, in identical
+     * geometry, so the visible dock is the same object to the eye.
+     */
+    active: Boolean = true,
 ) {
     val dock = LumaTheme.layout.dock
+    val pill = pillState ?: remember { LumaDockPillState() }
     when (orientation) {
         LumaDockOrientation.Horizontal ->
             BoxWithConstraints(modifier) {
                 val textMeasurer = rememberTextMeasurer()
                 val style = LumaTheme.typography.controlSmall
                 val density = LocalDensity.current
-                val labelWidth = remember(items, style, density, textMeasurer) {
-                    items.sumOf { textMeasurer.measure(AnnotatedString(it.label), style).size.width }
-                }
+                val labelWidth =
+                    remember(items, style, density, textMeasurer) {
+                        items.sumOf {
+                            textMeasurer.measure(AnnotatedString(it.label), style).size.width
+                        }
+                    }
                 // Decide once per window/type change, never from animation progress. At large
                 // font scale the icon rail vocabulary preserves every destination without clipping.
-                val labeledWidth = with(density) { labelWidth.toDp() } +
-                    (28.dp + 20.dp) * items.size + dock.innerPadding * 2 + dock.searchSize + dock.gap
+                val labeledWidth =
+                    with(density) { labelWidth.toDp() } +
+                        (28.dp + 20.dp) * items.size +
+                        dock.innerPadding * 2 +
+                        dock.searchSize +
+                        9.dp
                 val showLabels = labeledWidth <= maxWidth
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(dock.gap),
-                    verticalAlignment = Alignment.CenterVertically,
+                LumaSurface(
+                    shape = LumaTheme.shapes.pill,
+                    color = LumaTheme.components.dock.container,
+                    elevation = LumaElevationLevel.Floating,
                 ) {
-                    LumaDockBar(selectedIndex, onSelect, items, showLabels)
-                    LumaAiSearchButton(
-                        onClick = onSearch,
-                        contentDescription = searchContentDescription,
-                        modifier = searchModifier,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        LumaDockBar(selectedIndex, onSelect, items, showLabels, pill, active)
+                        val divider = LumaTheme.colors.divider
+                        Spacer(
+                            Modifier.width(9.dp).height(24.dp).drawBehind {
+                                val x = size.width / 2f
+                                drawLine(divider, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
+                            }
+                        )
+                        DockSearchTarget(onSearch, searchContentDescription, searchModifier)
+                    }
                 }
             }
         LumaDockOrientation.Vertical ->
@@ -159,7 +187,7 @@ fun LumaRootDock(
                 verticalArrangement = Arrangement.spacedBy(dock.railSearchGap),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                LumaDockRail(selectedIndex, onSelect, items)
+                LumaDockRail(selectedIndex, onSelect, items, pill, active)
                 LumaAiSearchButton(
                     onClick = onSearch,
                     contentDescription = searchContentDescription,
@@ -174,13 +202,13 @@ fun LumaRootDock(
  * are written from placement, never from composition; the edges are read in draw only.
  */
 @Stable
-private class PillEdges {
-    var selectedIndex by mutableIntStateOf(0)
+class LumaDockPillState {
     private val bounds = mutableStateMapOf<Int, Pair<Float, Float>>()
 
     fun placed(index: Int, start: Float, length: Int) {
         bounds[index] = start to start + length
     }
+
     val start = Animatable(0f)
     val end = Animatable(0f)
     /** State, so the first snap redraws the bar that skipped the pill before it was placed. */
@@ -190,7 +218,7 @@ private class PillEdges {
      * Follows the targets until cancelled. Each edge animation is launched, not awaited, so a new
      * target retargets the running springs from their current value and velocity.
      */
-    suspend fun follow(motion: LumaMotion) = coroutineScope {
+    suspend fun follow(motion: LumaMotion, selectedIndex: Int) = coroutineScope {
         snapshotFlow { bounds[selectedIndex] }
             .collect { target ->
                 val (s, e) = target ?: return@collect
@@ -223,20 +251,26 @@ private fun LumaDockBar(
     onSelect: (Int) -> Unit,
     items: List<LumaDockItem>,
     showLabels: Boolean,
+    pill: LumaDockPillState,
+    active: Boolean,
 ) {
     val dock = LumaTheme.layout.dock
     val t = LumaTheme.components.dock
     val motion = LumaTheme.motion
     val view = LocalView.current
-    val pill = remember { PillEdges() }
-    SideEffect { pill.selectedIndex = selectedIndex }
-    LaunchedEffect(pill, motion) { pill.follow(motion) }
+    LaunchedEffect(pill, motion, selectedIndex, active) {
+        if (active) pill.follow(motion, selectedIndex)
+    }
+    // The wash is the sand pill's own height, behind the icon and label. A full-target oval over a
+    // 60dp tab reads as a generic ripple; this reads as the destination's pill deepening under the
+    // finger, and its edges sit exactly where the selected pill will land.
+    val pillShape = LumaTheme.shapes.pill
+    val itemIndication =
+        remember(dock, pillShape) {
+            LumaIndication.tab(pillShape, (dock.height - dock.activePillHeight) / 2)
+        }
 
-    LumaSurface(
-        shape = LumaTheme.shapes.pill,
-        color = t.container,
-        elevation = LumaElevationLevel.Floating,
-    ) {
+    Box {
         Row(
             Modifier.widthIn(min = dock.width)
                 .height(dock.height)
@@ -273,11 +307,18 @@ private fun LumaDockBar(
                         .onPlaced { c ->
                             pill.placed(index, c.positionInParent().x, c.size.width)
                         }
+                        .semantics { contentDescription = item.label }
+                        .lumaNode(
+                            id = AutomationTag.dock(index),
+                            label = item.label,
+                            role = "tab",
+                            onClick = { onSelect(index) },
+                        )
                         .selectable(
                             selected = selected,
                             role = Role.Tab,
                             interactionSource = null,
-                            indication = LumaIndication.Pill,
+                            indication = itemIndication,
                             onClick = {
                                 // A tap on the active destination is the reselect gesture: the host
                                 // animates that root's list to the top. It is never a no-op tap.
@@ -286,7 +327,6 @@ private fun LumaDockBar(
                                 onSelect(index)
                             },
                         )
-                        .semantics { contentDescription = item.label }
                         .padding(horizontal = 10.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,
@@ -294,12 +334,14 @@ private fun LumaDockBar(
                     if (showLabels) {
                         RevealIcon(item.activeIcon, reveal)
                         val labelShift = with(LocalDensity.current) { 14.dp.toPx() }
-                        val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) 1f else -1f
+                        val direction =
+                            if (LocalLayoutDirection.current == LayoutDirection.Rtl) 1f else -1f
                         LumaText(
                             item.label,
-                            modifier = Modifier.graphicsLayer {
-                                translationX = direction * labelShift * (1f - reveal.value)
-                            },
+                            modifier =
+                                Modifier.graphicsLayer {
+                                    translationX = direction * labelShift * (1f - reveal.value)
+                                },
                             style = LumaTheme.typography.controlSmall,
                             color = if (selected) t.selectedContent else t.content,
                             maxLines = 1,
@@ -323,17 +365,23 @@ private fun LumaDockBar(
  * vertically on the same two-edge springs.
  */
 @Composable
-private fun LumaDockRail(selectedIndex: Int, onSelect: (Int) -> Unit, items: List<LumaDockItem>) {
+private fun LumaDockRail(
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    items: List<LumaDockItem>,
+    pill: LumaDockPillState,
+    active: Boolean,
+) {
     val dock = LumaTheme.layout.dock
     val t = LumaTheme.components.dock
     val motion = LumaTheme.motion
     val view = LocalView.current
-    val pill = remember { PillEdges() }
-    SideEffect { pill.selectedIndex = selectedIndex }
-    LaunchedEffect(pill, motion) { pill.follow(motion) }
+    LaunchedEffect(pill, motion, selectedIndex, active) {
+        if (active) pill.follow(motion, selectedIndex)
+    }
     val showLabels = LocalDensity.current.fontScale < 2f
     val itemShape = LumaTheme.shapes.control
-    val indication = remember(itemShape) { LumaIndication(itemShape) }
+    val indication = remember(itemShape) { LumaIndication.tab(itemShape, 0.dp) }
     val radius = LumaTheme.shapes.controlRadius
 
     LumaSurface(
@@ -366,6 +414,13 @@ private fun LumaDockRail(selectedIndex: Int, onSelect: (Int) -> Unit, items: Lis
                         .onPlaced { c ->
                             pill.placed(index, c.positionInParent().y, c.size.height)
                         }
+                        .semantics { contentDescription = item.label }
+                        .lumaNode(
+                            id = AutomationTag.dock(index),
+                            label = item.label,
+                            role = "tab",
+                            onClick = { onSelect(index) },
+                        )
                         .selectable(
                             selected = selected,
                             role = Role.Tab,
@@ -377,10 +432,6 @@ private fun LumaDockRail(selectedIndex: Int, onSelect: (Int) -> Unit, items: Lis
                                     view.playSoundEffect(android.view.SoundEffectConstants.CLICK)
                                 onSelect(index)
                             },
-                        )
-                        .then(
-                            if (showLabels) Modifier
-                            else Modifier.semantics { contentDescription = item.label }
                         ),
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -411,12 +462,14 @@ private fun LumaDockRail(selectedIndex: Int, onSelect: (Int) -> Unit, items: Lis
 @Composable
 private fun RevealIcon(icon: ImageVector, reveal: State<Float>) {
     Box(Modifier.width(28.dp)) {
-        Box(Modifier.graphicsLayer {
-            val p = reveal.value
-            alpha = p
-            scaleX = 0.85f + 0.15f * p
-            scaleY = 0.85f + 0.15f * p
-        }) {
+        Box(
+            Modifier.graphicsLayer {
+                val p = reveal.value
+                alpha = p
+                scaleX = 0.85f + 0.15f * p
+                scaleY = 0.85f + 0.15f * p
+            }
+        ) {
             LumaIcon(icon, contentDescription = null, size = 20.dp)
         }
     }
@@ -439,13 +492,29 @@ fun LumaAiSearchButton(
         color = LumaTheme.colors.surfaceRaised,
         elevation = LumaElevationLevel.Floating,
     ) {
-        Box(
-            Modifier.size(dock.searchSize)
-                .lumaClickable(shape = LumaTheme.shapes.circle, onClick = onClick)
-                .semantics { this.contentDescription = contentDescription },
-            contentAlignment = Alignment.Center,
-        ) {
-            LumaIcon(LumaIcons.SearchSparkle, contentDescription = null, size = 26.dp)
-        }
+        DockSearchTarget(onClick, contentDescription)
+    }
+}
+
+/** Shared target keeps the AI readiness ring attached to Search in both dock orientations. */
+@Composable
+private fun DockSearchTarget(
+    onClick: () -> Unit,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier.size(LumaTheme.layout.dock.searchSize)
+            .lumaClickable(shape = LumaTheme.shapes.circle, onClick = onClick)
+            .lumaNode(
+                id = AutomationTag.DOCK_SEARCH,
+                label = contentDescription,
+                role = "button",
+                onClick = onClick,
+            )
+            .semantics { this.contentDescription = contentDescription },
+        contentAlignment = Alignment.Center,
+    ) {
+        LumaIcon(LumaIcons.SearchSparkle, contentDescription = null, size = 24.dp)
     }
 }

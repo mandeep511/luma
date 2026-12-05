@@ -45,8 +45,8 @@ data class LumaSegment(
 
 /**
  * The single local-switch style for Luma (conflict #11): a filled track with a sand thumb. Used for
- * Items/Outfits, Source/Cutout/Studio, Collage/AI preview, Frame/Adjust/Markup, Folders/Collections
- * and Exact copies/Similar shots.
+ * Items/Outfits, Source/Cutout/Studio, Collage/AI preview, Frame/Adjust/Markup and Exact copies/Similar
+ * shots. Folders/Collections uses [LumaUnderlineTabs] to keep page-level scopes lighter.
  *
  * The thumb slides on [app.luma.designsystem.theme.LumaSprings.focus] (lens role for the spec's
  * 180ms "local tab") and is drawn in the draw phase from an [Animatable], so switching recomposes

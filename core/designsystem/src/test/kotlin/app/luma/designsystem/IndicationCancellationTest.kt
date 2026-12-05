@@ -39,8 +39,12 @@ class IndicationCancellationTest {
         rule.setContent {
             LumaTheme {
                 source = remember { MutableInteractionSource() }
-                Box(Modifier.size(80.dp).background(Color.White)
-                    .indication(source, LumaIndication.Default).testTag("press"))
+                Box(
+                    Modifier.size(80.dp)
+                        .background(Color.White)
+                        .indication(source, LumaIndication.Default)
+                        .testTag("press")
+                )
             }
         }
         rule.mainClock.autoAdvance = false

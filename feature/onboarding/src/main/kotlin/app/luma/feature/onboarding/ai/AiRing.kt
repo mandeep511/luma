@@ -198,7 +198,7 @@ val AI_RING_SAMPLE = 250.milliseconds
 fun Flow<IndexProgress>.ringStates(): Flow<AiRingState> =
     sample(AI_RING_SAMPLE).map(::ringStateOf).distinctUntilChanged()
 
-// Geometry (first-run.md §9.1): ring on a 60dp box around the 52dp circle.
+// Legacy preview envelope; live ring geometry follows the actual Search target.
 private val RingRadius = 29.dp
 private val RingStroke = 2.dp
 private val DashOn = 2.dp
@@ -218,8 +218,8 @@ private const val PAUSED_ALPHA = 0.45f
  * transitions (sweep easing between 4 Hz updates, the done hold and fade, the one-time breathe). It
  * is never read in composition, so a progress change invalidates the ring's draw and nothing else.
  *
- * Apply it to the circle itself; the ring draws 4dp outside the circle's bounds (radius 29dp,
- * stroke 2dp, round caps, from 12 o'clock clockwise), so don't clip the parent.
+ * Apply it to the Search target itself. The ring fits inside its measured bounds, including the
+ * one-time readiness breath, so both the unified dock and the standalone rail stay contained.
  *
  * Reduced motion: the sweep and the done fade step, and there's no breathe.
  */
@@ -288,8 +288,9 @@ fun Modifier.aiAwakeningRing(state: () -> AiRingState): Modifier = composed {
     }
 
     this.drawWithCache {
-            val r = RingRadius.toPx()
             val w = RingStroke.toPx()
+            val r = ((min(size.width, size.height) / BREATHE_SCALE - w) / 2f - 1.dp.toPx())
+                .coerceAtLeast(0f)
             val solid = Stroke(width = w, cap = StrokeCap.Round)
             val dashed =
                 Stroke(

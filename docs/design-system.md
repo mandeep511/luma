@@ -161,7 +161,7 @@ Both are bundled in the APK; `LumaFonts.Bundled` is the default `LumaTheme` uses
 
 ## 4. Spatial tokens
 
-Spacing: 4, 8, 12, 16, 24, 32 (plus a 2dp hairline). Radii: image 8, grid tile 4 (separate token, conflict #8), card 16, control 12, sheet 24, pill, check 4. Photo grid: 3 × 4dp × 8dp, with pinch densities 3/4/5/7 (matching the All grid and docs/design/motion.md). Wardrobe and cover grids: 2 × 12 × 16. Dock: 52 high, ≥204 wide, gap 8, search circle 52, 12 above the safe area, 40dp active pill, 48dp targets. Root content clearance is 72dp plus the navigation inset.
+Spacing: 4, 8, 12, 16, 24, 32 (plus a 2dp hairline). Radii: image 8, grid tile 4 (separate token, conflict #8), card 16, control 12, sheet 24, pill, check 4. Photo grid: 3 × 4dp × 8dp, with pinch densities 3/4/5/7 (matching the All grid and docs/design/motion.md). Wardrobe and cover grids: 2 × 12 × 16. Dock: 60 high with 60dp targets (25 November 2026 amendment), ≥204 destination width, 12 above the safe area. The 26 November refinement uses one horizontal shell, a 44dp selected pill and a short inset divider before the distinct 60dp Search action; the adaptive rail retains a separate Search circle. Press feedback is the active pill's own shape, drawn behind the icon and label. Root content clearance is `height + 12dp + 8dp` plus the navigation inset.
 
 ## 5. Motion and haptics
 
@@ -259,7 +259,7 @@ Generic, token-based pieces for `docs/design/settings.md` §4; the settings feat
 | 8 | Image radius | `imageRadius` stays at the spec's 8dp (covers, row thumbnails, snackbar stack, viewer). **`gridTileRadius` is 4dp** (decided 2026-10-09 against renders): measured on `design/mocks/01-all.png`, tile corners are 6–7px where the 4dp gutter is about 7px (the 412dp screen spans about 650px, so 1.58px/dp), i.e. about 4dp. In `docs/assets/tile-radius-comparison.png` the 8dp grid reads as a set of separate cards with bright diamonds at every gutter crossing, while 4dp reads as one continuous photo surface like the mock. This deviates from the spec's single "Image 8dp" value for the timeline grid only, at the user's request to follow the mock; flip it back with one token if the spec owner disagrees. |
 | 9 | Dock width | Fixed minimum of 204dp, identical across screens. It grows only for font scale or labels. |
 | 10 | Dock offset | 12dp above the safe area (board), via `LumaDockSpec.bottomOffset`. |
-| 11 | Local switch styles | One style: filled track with a sand thumb (mocks 14/15/17/20, board 04). Folders/Collections (mock 04 underline) and Exact copies/Similar shots (mock 21 pills) use it too. |
+| 11 | Local switch styles | Filled track with a sand thumb for task modes. Owner amendment, 26 November 2026: Folders/Collections uses quiet text tabs with a 2dp underline and 48dp minimum targets; overflowing labels scroll to reveal the selected scope. Exact copies/Similar shots keeps the filled track. |
 | 12 | Tab 180ms scope | 180ms applies to local segmented controls (spec), and the dock reuses 180ms (`DOCK_SWITCH`). |
 | 13 | Primary style | Spec: primary is always sand. Mock 12's outlined "Find Asha's items" becomes sand. Mock 21's "Move 1 copy to trash" entry stays sand and must open the separate destructive `LumaDialog`. |
 | 14 | Secondary outline | `outline` token at 3.25:1 (matches mock 19's taupe Cancel outline). |

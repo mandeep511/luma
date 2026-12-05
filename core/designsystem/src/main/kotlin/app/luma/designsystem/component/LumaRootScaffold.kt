@@ -21,6 +21,15 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import app.luma.designsystem.foundation.LocalRootPageInteracting
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import app.luma.designsystem.foundation.PageArrivalRequest
+import app.luma.designsystem.foundation.PageArrivalViewport
+import app.luma.designsystem.foundation.LocalPageArrivalViewport
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -30,6 +39,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.luma.designsystem.foundation.LumaWindow
+import app.luma.designsystem.foundation.lumaPageArrival
 import app.luma.designsystem.theme.LumaTheme
 
 /**
@@ -116,9 +126,17 @@ fun LumaRootScaffold(
      */
     swipe: RootSwipe? = null,
     overlays: @Composable BoxScope.() -> Unit = {},
+    /** Local body scope, such as Folders / Collections. Initial composition never animates. */
+    arrivalKey: Any? = null,
     content: @Composable BoxScope.(LumaRootInsets) -> Unit,
 ) {
     val insets = rememberLumaRootInsets()
+    val viewport = remember { PageArrivalViewport() }
+    val scrolling = rememberUpdatedState(swipe?.scrolling == true)
+    val interacting = remember { { scrolling.value } }
+    val events = remember { RootArrivalScope() }
+    val rootRequest = swipe?.arrivalRequest
+    val request = remember(rootRequest, arrivalKey) { events.next(rootRequest, arrivalKey) }
     val horizontalDock = LumaWindow.info.dockOrientation == LumaDockOrientation.Horizontal
     val dockSpec = LumaTheme.layout.dock
     val dockInsets =
@@ -140,7 +158,16 @@ fun LumaRootScaffold(
             .then(if (swipe == null) Modifier else Modifier.rootPageSwipe(swipe))
             .background(LumaTheme.colors.canvas)
     ) {
-        content(insets)
+        CompositionLocalProvider(
+            LocalPageArrivalViewport provides viewport,
+            LocalRootPageInteracting provides interacting,
+        ) {
+            Box(
+                Modifier.fillMaxSize()
+                    .onGloballyPositioned { viewport.top = it.positionInRoot().y }
+                    .lumaPageArrival(request) { viewport.headerBottom - viewport.top }
+            ) { content(insets) }
+        }
         // Root grids may scroll under the status bar; the fade makes that deliberate instead of a
         // hard cut through the header. It is canvas-coloured, so it is invisible while the header
         // rests below the bar and only shows the content dissolving into the surface as it passes.
@@ -163,6 +190,25 @@ fun LumaRootScaffold(
             )
         }
         overlays()
+    }
+}
+
+/** Chooses the event, rather than composition lifetime, that owns this body's arrival. */
+private class RootArrivalScope {
+    private var initialized = false
+    private var root: PageArrivalRequest? = null
+    private var scope: Any? = null
+
+    fun next(request: PageArrivalRequest?, scopeKey: Any?): PageArrivalRequest? {
+        val result = when {
+            !initialized || root !== request -> request
+            scope != scopeKey -> PageArrivalRequest()
+            else -> null
+        }
+        initialized = true
+        root = request
+        scope = scopeKey
+        return result
     }
 }
 

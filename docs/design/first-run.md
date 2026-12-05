@@ -343,7 +343,7 @@ After either answer the sheet closes and the ring starts (§9). Snackbar, chosen
 
 ### 9.1 The ring
 
-`Modifier.lumaAiRing(state: () -> AiRingState)` on `LumaAiSearchButton`. Geometry: the circle is 52dp; the ring is drawn on a 60dp box (radius 29dp, stroke 2dp, round caps), starting at 12 o'clock and running clockwise. That leaves a 2dp gap between the circle's edge and the ring.
+`Modifier.aiSearchRing(state: () -> AiRingState, onSearch)` on the Search target. **26 November 2026 dock refinement:** the horizontal target sits after an inset divider inside the shared 60dp capsule; the rail keeps a standalone circle. The ring uses its measured target bounds, a 2dp stroke and round caps, starting at 12 o'clock and running clockwise. Its radius reserves clearance for the 1.07 readiness breath so it stays inside the shell. Progress remains draw-only.
 
 | State | Track | Arc | Glyph |
 |---|---|---|---|

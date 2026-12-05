@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastFirstOrNull
+import app.luma.designsystem.foundation.PageArrivalRequest
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -34,6 +35,7 @@ data class RootSwipe(
     val enabled: Boolean,
     val scrolling: Boolean,
     val onSelect: (Int) -> Unit,
+    val arrivalRequest: PageArrivalRequest? = null,
 )
 
 /**
@@ -44,10 +46,11 @@ data class RootSwipe(
 data class RootPaging(
     val index: Int,
     val onSelect: (Int) -> Unit,
+    val arrivalRequest: PageArrivalRequest? = null,
+    val onSwipe: (Int) -> Unit = onSelect,
 ) {
-    /** The recognizer spec for this screen's current gate. */
     fun swipe(enabled: Boolean, scrolling: Boolean): RootSwipe =
-        RootSwipe(index = index, enabled = enabled, scrolling = scrolling, onSelect = onSelect)
+        RootSwipe(index, enabled, scrolling, onSwipe, arrivalRequest)
 }
 
 /** Which way the finger has committed, or [None] before touch slop is crossed. */
@@ -58,8 +61,8 @@ enum class RootSwipeAxis {
 }
 
 /**
- * Pure decisions for the All / Folders / Explore swipe. Kept here, with tests, so the gesture cannot
- * quietly gain a state in which it misfires:
+ * Pure decisions for the All / Folders / Explore swipe. Kept here, with tests, so the gesture
+ * cannot quietly gain a state in which it misfires:
  *
  * - the current tab must be a root ([enabled] is false for a detail, picker, selection, sheet,
  *   dialog or overlay);
@@ -121,8 +124,7 @@ object RootPageGesture {
         if (axis(dx, dy, 0f) != RootSwipeAxis.Horizontal) return null
         val travel = abs(dx)
         val committed =
-            travel >= commitPx ||
-                (travel >= flingPx && abs(velocityX) >= flingVelocityPx)
+            travel >= commitPx || (travel >= flingPx && abs(velocityX) >= flingVelocityPx)
         if (!committed) return null
         // Swiping toward the logical end advances; the physical direction flips in RTL.
         val forward = if (rtl) dx > 0f else dx < 0f
@@ -132,13 +134,40 @@ object RootPageGesture {
 }
 
 /**
+ * Claims horizontal drags for a region that owns them (a photographic carousel and its caption
+ * row), so the root swipe above cannot take a gesture that began there. The scrollable inside still
+ * receives the drag first; this only marks it as spoken for on the way back up. Vertical drags are
+ * untouched, because they belong to the page underneath.
+ */
+fun Modifier.rootSwipeGuard(): Modifier =
+    pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            var horizontal = false
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Main)
+                val change = event.changes.fastFirstOrNull { it.id == down.id } ?: break
+                if (!change.pressed) break
+                if (!horizontal) {
+                    val dx = change.position.x - down.position.x
+                    val dy = change.position.y - down.position.y
+                    horizontal =
+                        RootPageGesture.axis(dx, dy, viewConfiguration.touchSlop) ==
+                            RootSwipeAxis.Horizontal
+                }
+                if (horizontal) change.consume()
+            }
+        }
+    }
+
+/**
  * The root swipe recognizer. Attach it to the root surface only; it is passive until a horizontal
  * drag beats touch slop and the vertical axis, so the grid's scroll, a tile tap and the dock all
  * behave exactly as before. It never consumes a vertical drag, and it ignores touches that begin in
  * a system back-gesture edge.
  *
- * There is deliberately no finger-follow page: the roots are separate Navigation entries with
- * their own scroll, selection and ViewModels, so the existing stack transition is the page motion.
+ * There is deliberately no finger-follow page: the roots are separate Navigation entries with their
+ * own scroll, selection and ViewModels, so the existing stack transition is the page motion.
  * Committing on release keeps those states intact and never composes a second root.
  */
 @Composable
@@ -193,8 +222,7 @@ fun Modifier.rootPageSwipe(swipe: RootSwipe): Modifier {
             tracker.addPosition(down.uptimeMillis, down.position)
             while (true) {
                 val event = awaitPointerEvent(PointerEventPass.Main)
-                val change =
-                    event.changes.fastFirstOrNull { it.id == down.id } ?: break
+                val change = event.changes.fastFirstOrNull { it.id == down.id } ?: break
                 if (!change.pressed) {
                     last = change
                     break
@@ -221,8 +249,7 @@ fun Modifier.rootPageSwipe(swipe: RootSwipe): Modifier {
             if (abandoned || axis != RootSwipeAxis.Horizontal) return@awaitEachGesture
             val dx = last.position.x - down.position.x
             val dy = last.position.y - down.position.y
-            val velocity =
-                tracker.calculateVelocity().x.takeIf { it.isFinite() } ?: 0f
+            val velocity = tracker.calculateVelocity().x.takeIf { it.isFinite() } ?: 0f
             val target =
                 RootPageGesture.target(
                     index = current.index,

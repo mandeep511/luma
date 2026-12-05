@@ -29,10 +29,10 @@ class LumaGridSpec(
 /** Root dock geometry (SPEC + BOARD 03). Grows with font scale; never forced undersized. */
 @Immutable
 class LumaDockSpec(
-    val height: Dp = 56.dp,
+    val height: Dp = 60.dp,
     /** Width at 360dp viewport and font scale 1.0. A minimum, not a cap. */
     val width: Dp = 204.dp,
-    val searchSize: Dp = 56.dp,
+    val searchSize: Dp = 60.dp,
     val gap: Dp = 8.dp,
     /** Distance above the system gesture/safe area (BOARD 03). */
     val bottomOffset: Dp = 12.dp,
@@ -40,7 +40,7 @@ class LumaDockSpec(
     val activePillHeight: Dp = 44.dp,
     val innerPadding: Dp = 6.dp,
     /** Every dock target is at least this big even when the visual is smaller. */
-    val minTarget: Dp = 56.dp,
+    val minTarget: Dp = 60.dp,
     /** Navigation rail (adaptive-layouts.md 3): the same pill turned vertical. */
     val railWidth: Dp = 64.dp,
     /** Rail item: icon 20 plus label 11/14, 52 x 52. */

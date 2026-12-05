@@ -10,6 +10,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -30,6 +34,41 @@ class LumaDockContinuityTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
     @Test
+    fun eachNamedTabOwnsItsActionAndSelectionInTheUnmergedTree() {
+        assertNamedTabOwnership(LumaDockOrientation.Horizontal, fontScale = 1f)
+    }
+
+    @Test
+    fun iconOnlyRailKeepsItsNameActionAndSelectionTogether() {
+        assertNamedTabOwnership(LumaDockOrientation.Vertical, fontScale = 2f)
+    }
+
+    private fun assertNamedTabOwnership(orientation: LumaDockOrientation, fontScale: Float) {
+        var selected by mutableIntStateOf(0)
+        val taps = mutableListOf<Int>()
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, fontScale)) {
+                LumaTheme(reducedMotion = true) {
+                    LumaRootDock(selected, { taps += it; selected = it }, {}, orientation = orientation)
+                }
+            }
+        }
+        val all = rule.onNodeWithContentDescription("All", useUnmergedTree = true)
+        val folders = rule.onNodeWithContentDescription("Folders", useUnmergedTree = true)
+        val explore = rule.onNodeWithContentDescription("Explore", useUnmergedTree = true)
+        all.assertHasClickAction().assertIsSelected()
+        folders.assertHasClickAction().assertIsNotSelected()
+        explore.assertHasClickAction().assertIsNotSelected()
+        folders.performClick()
+        folders.assertIsSelected()
+        all.assertIsNotSelected()
+        // Reselect remains a real semantic action even if Android reports a selected tab's
+        // native clickable flag as false (framework tab convention).
+        folders.performClick()
+        assertEquals(listOf(1, 1), taps)
+    }
+
+    @Test
     fun switchingDestinationsNeverMovesTheirTapBounds() {
         var selected by mutableIntStateOf(0)
         rule.setContent {
@@ -40,19 +79,26 @@ class LumaDockContinuityTest {
             }
         }
         val names = listOf("All", "Folders", "Explore", "Search")
-        val before = names.map { rule.onNodeWithContentDescription(it).fetchSemanticsNode().boundsInRoot }
+        val before = names.map {
+            rule.onNodeWithContentDescription(it).fetchSemanticsNode().boundsInRoot
+        }
         rule.mainClock.autoAdvance = false
         rule.runOnIdle { selected = 1 }
         repeat(8) {
             rule.mainClock.advanceTimeBy(32)
             names.forEachIndexed { index, name ->
-                assertEquals("$name target moved during the switch", before[index],
-                    rule.onNodeWithContentDescription(name).fetchSemanticsNode().boundsInRoot)
+                assertEquals(
+                    "$name target moved during the switch",
+                    before[index],
+                    rule.onNodeWithContentDescription(name).fetchSemanticsNode().boundsInRoot,
+                )
             }
         }
         names.forEach {
-            rule.onNodeWithContentDescription(it)
-                .assertHeightIsAtLeast(56.dp).assertWidthIsAtLeast(56.dp)
+            rule
+                .onNodeWithContentDescription(it)
+                .assertHeightIsAtLeast(56.dp)
+                .assertWidthIsAtLeast(56.dp)
         }
         rule.mainClock.autoAdvance = true
     }

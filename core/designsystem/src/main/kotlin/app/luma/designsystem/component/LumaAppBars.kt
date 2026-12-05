@@ -9,10 +9,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import app.luma.designsystem.foundation.stationaryPageHeader
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,6 +32,7 @@ import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.luma.core.common.automation.AutomationTag
 import app.luma.designsystem.foundation.LumaText
@@ -122,11 +125,17 @@ fun LumaRootHeader(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     windowInsets: WindowInsets = WindowInsets.statusBars,
+    /**
+     * Horizontal nudge for the title block only, so a grid-hosted header can sit on the same
+     * optical margin as a fixed one without moving its trailing actions.
+     */
+    titleOffsetX: androidx.compose.ui.unit.Dp = 0.dp,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val type = LumaTheme.typography
     Row(
         modifier
+            .stationaryPageHeader()
             .fillMaxWidth()
             .windowInsetsPadding(windowInsets)
             .padding(
@@ -137,7 +146,7 @@ fun LumaRootHeader(
             ),
         verticalAlignment = Alignment.Top,
     ) {
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f).offset(x = titleOffsetX)) {
             LumaText(
                 title,
                 style = type.display,
@@ -155,6 +164,51 @@ fun LumaRootHeader(
                     maxLines = 1,
                 )
             }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, content = actions)
+    }
+}
+
+/**
+ * Root bar: the dock already names this destination, so a root does not repeat its own name in
+ * display type. What remains is the one line worth keeping — a real count — and the root's actions.
+ * A null [leading] leaves the actions alone at the end, as on Explore.
+ *
+ * The bar keeps [LumaRootHeader]'s optical margin and marks the stationary header boundary for the
+ * root-body arrival. It is not a heading: the dock's selected tab is the page identity.
+ */
+@Composable
+fun LumaRootBar(
+    modifier: Modifier = Modifier,
+    leading: String? = null,
+    windowInsets: WindowInsets = WindowInsets.statusBars,
+    /** Same optical nudge as [LumaRootHeader.titleOffsetX], for grid-hosted headers. */
+    leadingOffsetX: Dp = 0.dp,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
+    Row(
+        modifier
+            .stationaryPageHeader()
+            .fillMaxWidth()
+            .windowInsetsPadding(windowInsets)
+            .padding(
+                start = LumaTheme.spacing.screenMargin,
+                end = 8.dp,
+                top = 10.dp,
+                bottom = 6.dp,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (leading != null) {
+            LumaText(
+                leading,
+                style = LumaTheme.typography.bodyNumeric,
+                color = LumaTheme.colors.contentSecondary,
+                maxLines = 1,
+                modifier = Modifier.weight(1f).offset(x = leadingOffsetX),
+            )
+        } else {
+            Spacer(Modifier.weight(1f))
         }
         Row(verticalAlignment = Alignment.CenterVertically, content = actions)
     }

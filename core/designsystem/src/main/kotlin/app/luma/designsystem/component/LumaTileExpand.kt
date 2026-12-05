@@ -11,13 +11,17 @@ import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.theme.LumaTheme
 
 /**
- * The quiet "open this photo in the viewer, still selecting" affordance on a selected tile:
- * bottom-end (the check is top-start, video/burst top-end, source/favourite bottom-start), an
- * on-media disc with a 48dp target in a comfortable grid. In a dense grid the target shrinks to
- * 36dp so it cannot swallow the tile; the disc is still present on **every** selected photo.
+ * The quiet "open this photo in the viewer, still selecting" affordance on every tile while the
+ * grid is selecting: bottom-end (the check is top-start, video/burst top-end, source/favourite
+ * bottom-start), an on-media disc with a 48dp target in a comfortable grid. In a dense grid the
+ * target shrinks to 36dp so it cannot swallow the tile.
+ *
+ * [subdued] is for a tile that is not part of the selection: the affordance is still there — any
+ * photo in the grid can be opened without losing the selection — but it recedes so the ring and
+ * check on the chosen photos stay the loudest thing on the contact sheet.
  *
  * It arrives on the design system's small-arrival motion. Leaving is a snap, because a lazy cell
- * reused for an unselected photo must not show a ghost of the last item's button.
+ * reused outside selection must not show a ghost of the last item's button.
  */
 @Composable
 fun LumaTileExpandButton(
@@ -26,6 +30,7 @@ fun LumaTileExpandButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    subdued: Boolean = false,
 ) {
     val motion = LumaTheme.motion
     val appear = remember { Animatable(0f) }
@@ -38,6 +43,8 @@ fun LumaTileExpandButton(
     }
     if (appear.value <= 0.001f) return
     val pop = if (motion.reduced) 1f else 0.9f + 0.1f * appear.value
+    // The unselected disc is information, not an invitation to look away from the chosen photos.
+    val quiet = if (subdued) 0.62f else 1f
     LumaIconButton(
         icon = LumaIcons.FitScreen,
         contentDescription = contentDescription,
@@ -48,7 +55,7 @@ fun LumaTileExpandButton(
         touchTarget = if (compact) 36.dp else LumaTheme.layout.minTouchTarget,
         modifier =
             modifier.graphicsLayer {
-                alpha = appear.value
+                alpha = appear.value * quiet
                 scaleX = pop
                 scaleY = pop
             },

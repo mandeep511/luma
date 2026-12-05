@@ -1,5 +1,6 @@
 package app.luma.designsystem.theme
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.database.ContentObserver
 import android.os.Handler
@@ -144,7 +145,10 @@ object LumaTheme {
 fun rememberSystemReducedMotion(): Boolean {
     if (LocalInspectionMode.current) return false
     val context = LocalContext.current
-    var reduced by remember(context) { mutableStateOf(readReducedMotion(context)) }
+    // `areAnimatorsEnabled` is a cached static check, not a ContentProvider read during the
+    // composition of the theme (and of every preview that composes it). The observer below still
+    // reads the setting when the user actually changes it.
+    var reduced by remember(context) { mutableStateOf(!ValueAnimator.areAnimatorsEnabled()) }
     DisposableEffect(context) {
         val resolver = context.contentResolver
         val observer =

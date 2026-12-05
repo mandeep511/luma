@@ -32,6 +32,7 @@ import app.luma.designsystem.foundation.LumaIcon
 import app.luma.designsystem.foundation.LumaSurface
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.foundation.lumaClickable
+import app.luma.designsystem.foundation.lumaSkeleton
 import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.theme.LumaTheme
 
@@ -72,6 +73,12 @@ fun LumaFolderCard(
     pinned: Boolean = false,
     onTogglePin: (() -> Unit)? = null,
     unavailableText: String? = null,
+    /**
+     * A cover exists but its pixels are still arriving. The slot draws the shared skeleton sweep
+     * instead of a bare placeholder, so a cold open reads as loading rather than as an empty card
+     * that later pops.
+     */
+    coverLoading: Boolean = false,
 ) {
     val colors = LumaTheme.colors
     Column(modifier) {
@@ -80,6 +87,9 @@ fun LumaFolderCard(
                 .aspectRatio(1f)
                 .lumaClickable(shape = LumaTheme.shapes.image, onClick = onClick)
         ) {
+            if (coverLoading) {
+                Box(Modifier.matchParentSize().lumaSkeleton(LumaTheme.shapes.image))
+            }
             LumaImage(cover, Modifier.fillMaxWidth().aspectRatio(1f))
             when {
                 unavailableText != null ->
@@ -112,12 +122,12 @@ fun LumaFolderCard(
                     )
             }
         }
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.Top) {
+        Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f).padding(start = 4.dp)) {
-                LumaText(name, style = LumaTheme.typography.title, maxLines = 1)
+                LumaText(name, style = LumaTheme.typography.itemName, maxLines = 1)
                 LumaText(
                     caption,
-                    style = LumaTheme.typography.body,
+                    style = LumaTheme.typography.caption,
                     color = colors.contentSecondary,
                     maxLines = 1,
                 )

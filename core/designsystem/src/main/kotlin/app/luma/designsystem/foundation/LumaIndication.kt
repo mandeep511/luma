@@ -24,6 +24,7 @@ import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.luma.designsystem.theme.LocalLumaColors
@@ -53,25 +54,54 @@ import kotlinx.coroutines.launch
  *   press curve. Drawn with a canvas scale inside this node's draw, so it never relayouts,
  *   recomposes or allocates; 1 under reduced motion. Use it for tiles and cards, not for rows,
  *   chips or text buttons.
+ * @param verticalInset shrinks the wash/ring from the touch bounds without shrinking the touch
+ *   target. Use it when the visual is shorter than the 48/56dp target (the dock's sand pill inside
+ *   a taller tab): the feedback then matches the object the finger sees instead of filling the
+ *   whole target.
+ * @param horizontalInset horizontal counterpart of [verticalInset].
+ * @param washBehind draws the press wash under the content rather than over it. A labelled tab keeps
+ *   its icon and text crisp while the surface deepens; a photo tile keeps the wash on top. Both are
+ *   the same warm material, used where each reads best.
  */
 @Stable
 class LumaIndication(
     private val shape: Shape = RectangleShape,
     private val showFocusRing: Boolean = true,
     private val pressScale: Boolean = false,
+    private val verticalInset: Dp = 0.dp,
+    private val horizontalInset: Dp = 0.dp,
+    private val washBehind: Boolean = false,
 ) : IndicationNodeFactory {
 
     override fun create(interactionSource: InteractionSource): DelegatableNode =
-        LumaIndicationNode(interactionSource, shape, showFocusRing, pressScale)
+        LumaIndicationNode(
+            interactionSource,
+            shape,
+            showFocusRing,
+            pressScale,
+            verticalInset,
+            horizontalInset,
+            washBehind,
+        )
 
     override fun equals(other: Any?): Boolean =
         other is LumaIndication &&
             other.shape == shape &&
             other.showFocusRing == showFocusRing &&
-            other.pressScale == pressScale
+            other.pressScale == pressScale &&
+            other.verticalInset == verticalInset &&
+            other.horizontalInset == horizontalInset &&
+            other.washBehind == washBehind
 
-    override fun hashCode(): Int =
-        (31 * shape.hashCode() + showFocusRing.hashCode()) * 31 + pressScale.hashCode()
+    override fun hashCode(): Int {
+        var result = shape.hashCode()
+        result = 31 * result + showFocusRing.hashCode()
+        result = 31 * result + pressScale.hashCode()
+        result = 31 * result + verticalInset.hashCode()
+        result = 31 * result + horizontalInset.hashCode()
+        result = 31 * result + washBehind.hashCode()
+        return result
+    }
 
     companion object {
         val Default = LumaIndication()
@@ -81,6 +111,14 @@ class LumaIndication(
 
         /** Wash, ring and the 0.975 lens press scale, for cards and tiles shaped like [shape]. */
         fun pressScaling(shape: Shape): LumaIndication = LumaIndication(shape, pressScale = true)
+
+        /**
+         * A tab whose visual pill is shorter than its touch target: the wash matches the pill's
+         * height, keeps the target's width, and sits behind the icon and label, so the pressed
+         * object is the pill the eye already sees.
+         */
+        fun tab(shape: Shape, verticalInset: Dp): LumaIndication =
+            LumaIndication(shape, verticalInset = verticalInset, washBehind = true)
     }
 }
 
@@ -89,6 +127,9 @@ private class LumaIndicationNode(
     private val shape: Shape,
     private val showFocusRing: Boolean,
     private val pressScale: Boolean,
+    private val verticalInset: Dp,
+    private val horizontalInset: Dp,
+    private val washBehind: Boolean,
 ) : Modifier.Node(), DrawModifierNode, CompositionLocalConsumerModifierNode {
 
     private val press = Animatable(0f)
@@ -98,6 +139,8 @@ private class LumaIndicationNode(
     private var releaseJob: Job? = null
 
     private var cachedSize = Size.Unspecified
+    private var cachedInsetX = -1f
+    private var cachedInsetY = -1f
     private var cachedDirection = LayoutDirection.Ltr
     private var cachedRingWidth = -1f
     private var fillOutline: Outline? = null
@@ -188,22 +231,39 @@ private class LumaIndicationNode(
     }
 
     private fun ContentDrawScope.drawIndicated(p: Float) {
-        drawContent()
         val h = hover.value
         val f = if (showFocusRing) focus.value else 0f
-        if (p == 0f && h == 0f && f == 0f) return
+        if (p == 0f && h == 0f && f == 0f) {
+            drawContent()
+            return
+        }
 
         val ringWidth = 2.dp.toPx()
+        val insetX = horizontalInset.toPx()
+        val insetY = verticalInset.toPx()
+        val innerW = (size.width - insetX * 2f).coerceAtLeast(0f)
+        val innerH = (size.height - insetY * 2f).coerceAtLeast(0f)
         if (
-            size != cachedSize || layoutDirection != cachedDirection || ringWidth != cachedRingWidth
+            innerW != cachedSize.width ||
+                innerH != cachedSize.height ||
+                insetX != cachedInsetX ||
+                insetY != cachedInsetY ||
+                layoutDirection != cachedDirection ||
+                ringWidth != cachedRingWidth
         ) {
-            cachedSize = size
+            cachedSize = Size(innerW, innerH)
+            cachedInsetX = insetX
+            cachedInsetY = insetY
             cachedDirection = layoutDirection
             cachedRingWidth = ringWidth
-            fillOutline = shape.createOutline(size, layoutDirection, this)
+            fillOutline =
+                shape.createOutline(Size(innerW, innerH), layoutDirection, this)
             ringOutline =
                 shape.createOutline(
-                    Size(max(0f, size.width - ringWidth), max(0f, size.height - ringWidth)),
+                    Size(
+                        max(0f, innerW - ringWidth),
+                        max(0f, innerH - ringWidth),
+                    ),
                     layoutDirection,
                     this,
                 )
@@ -213,10 +273,21 @@ private class LumaIndicationNode(
         val colors = currentValueOf(LocalLumaColors)
         val alphas = currentValueOf(LocalLumaStateAlphas)
         val wash = max(p * alphas.pressed, h * alphas.hovered)
-        if (wash > 0f) drawOutline(fillOutline!!, colors.stateOverlay, alpha = wash)
+        // A labelled tab deepens its own sand pill behind crisp content; a photo receives the warm
+        // wash on top, where it reads as light on the image rather than a dirty overlay.
+        if (washBehind && wash > 0f) {
+            translate(insetX, insetY) {
+                drawOutline(fillOutline!!, colors.stateOverlay, alpha = wash)
+            }
+        }
+        drawContent()
+        if (!washBehind && wash > 0f) {
+            translate(insetX, insetY) {
+                drawOutline(fillOutline!!, colors.stateOverlay, alpha = wash)
+            }
+        }
         if (f > 0f) {
-            val inset = ringWidth / 2f
-            translate(inset, inset) {
+            translate(insetX + ringWidth / 2f, insetY + ringWidth / 2f) {
                 drawOutline(ringOutline!!, colors.focusRing, alpha = f, style = ringStroke!!)
             }
         }
