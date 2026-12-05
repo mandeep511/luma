@@ -48,7 +48,8 @@ logic lives here.
 - Everything that touches a file or a provider runs on the injected IO dispatcher and is
   cancellable. Queries use `CancellationSignal` (`cancellableBlocking`); copies check between chunks.
 - No method materializes a whole library: batches, primitive key arrays, conflated change signals.
-- The observer callbacks arrive on binder threads (`ContentObserver(null)`); consumers debounce.
+- The observer callbacks arrive on binder threads (`ContentObserver(null)`); sync consumes the
+  first signal immediately and coalesces later signals at 250ms, retaining the trailing signal.
 
 ## 6. How to extend
 - **New source kind:** implement `MediaSourceAdapter` (batched `scan`, `presentKeys`, optional

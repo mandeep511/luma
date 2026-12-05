@@ -34,16 +34,16 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import java.time.ZoneId
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -53,7 +53,7 @@ import kotlinx.coroutines.withContext
  * Orchestrates MediaStore volumes (and the optional synthetic fixture) into the catalog.
  *
  * - One worker, one pass at a time; requests arriving during a pass coalesce into one follow-up.
- * - ContentObserver bursts are debounced (camera bursts, bulk imports and mass deletes collapse).
+ * - ContentObserver bursts are coalesced with bounded latency, including continuous camera writes.
  * - Per volume: unchanged version and generation is a cheap no-op plus a deletion count check; a
  *   new generation is an incremental read; a new version, a changed grant or a first run is a full
  *   scan with reconciliation.
@@ -80,8 +80,9 @@ class CatalogLibrarySync(
     private val sourceDao = db.sourceDao()
     private val mutex = Mutex()
     private val requests = Channel<Unit>(Channel.CONFLATED)
+    private val freshMediaPending = AtomicBoolean(false)
     private val started = AtomicBoolean(false)
-    private val analysisChanges = Channel<List<Long>>(Channel.UNLIMITED)
+    private val analysisChanges = AnalysisChangeQueue()
 
     private val _version = MutableStateFlow(CatalogVersion.Initial)
     override val version: StateFlow<CatalogVersion> = _version.asStateFlow()
@@ -98,7 +99,7 @@ class CatalogLibrarySync(
             exifReader,
             System::currentTimeMillis,
             onAnalysisChanged = { ids ->
-                analysisChanges.trySend(ids)
+                analysisChanges.offer(ids)
             },
         ) { mutation ->
             _version.update { v ->
@@ -107,33 +108,59 @@ class CatalogLibrarySync(
             }
         }
 
-    @OptIn(FlowPreview::class)
     override fun start() {
         if (!started.compareAndSet(false, true)) return
         mlResults.start()
         scope.launch(io) {
-            // MediaStore's ContentObserver (debounced) is the new-photo path: sync writes the
+            // MediaStore's ContentObserver is the new-photo path: sync writes the
             // catalog row, then analysisChanges names the new/changed ids. enqueueChangedMedia
             // re-checks AI folder scope, so a new photo in a folder turned off stays in the library
             // but is not queued; the same delivery drives People's automatic maintenance.
-            for (ids in analysisChanges) {
-                try {
-                    mlGateway.enqueueChangedMedia(ids.map { app.luma.core.model.MediaId(it) })
-                } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
+            analysisChanges.collect(
+                onFailure = { error ->
                     android.util.Log.w("LumaIndex", "Could not queue changed media", error)
                 }
+            ) { ids ->
+                mlGateway.enqueueChangedMedia(ids.map { app.luma.core.model.MediaId(it) })
             }
         }
         // Durable moves interrupted by process death finish first (never losing a source).
         scope.launch(io) { moves.recover() }
-        scope.launch(io) { for (request in requests) runPass() }
-        scope.launch { observer.changes.debounce(OBSERVER_DEBOUNCE).collect { requestSync() } }
+        scope.launch(io) {
+            for (request in requests) {
+                freshMediaPending.set(false)
+                // A pass that throws must never end the worker: one unreadable volume, a revoked
+                // grant mid-scan or a locked database would otherwise freeze the library until the
+                // process restarts, which reads as "a screenshot takes ages to show up".
+                try {
+                    runPass()
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    android.util.Log.w(TAG, "Catalog pass failed; next request retries", error)
+                }
+            }
+        }
+        scope.launch {
+            // Change observation must outlive one bad callback: if the observer dies the library
+            // silently stops noticing screenshots and deletions until the process restarts.
+            while (currentCoroutineContext().isActive) {
+                try {
+                    observer.changes.mediaSyncSignals().collect { requestSync() }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    android.util.Log.w(TAG, "Change observation stopped; re-registering", error)
+                }
+                // A flow that ends or throws re-registers, but never in a tight loop.
+                delay(OBSERVER_RETRY_MILLIS)
+            }
+        }
         requestSync()
     }
 
     override fun requestSync() {
+        freshMediaPending.set(true)
         requests.trySend(Unit)
     }
 
@@ -232,7 +259,7 @@ class CatalogLibrarySync(
                     complete = syncVolume(row, level, zone) && complete
                 }
                 backfillFoldersOnce()
-                syncer.backfillExif(zone)
+                syncer.backfillExif(zone, shouldContinue = { !freshMediaPending.get() })
                 trash.purgeExpired()
             }
         } finally {
@@ -351,6 +378,7 @@ class CatalogLibrarySync(
         const val SYNTHETIC = SyntheticMediaSource.LOCATOR
         const val SYNTHETIC_BATCH = 2_000
         const val FOLDERS_BACKFILLED = "catalog.folders.backfilled.v2"
-        val OBSERVER_DEBOUNCE = 400.milliseconds
+        const val OBSERVER_RETRY_MILLIS = 2_000L
+        const val TAG = "LumaSync"
     }
 }

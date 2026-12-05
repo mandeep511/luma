@@ -19,7 +19,7 @@ import kotlinx.coroutines.flow.conflate
 /**
  * Change signals from sources (ContentObserver for MediaStore, mount broadcasts for volumes).
  * Bursts (camera burst, bulk import, mass delete) arrive as many raw events; the flow is conflated
- * and consumers debounce, so they collapse into one incremental sync, never a rescan per event.
+ * and consumers coalesce with bounded latency, never waiting indefinitely for a quiet period.
  */
 interface MediaChangeObserver {
     val changes: Flow<MediaChange>

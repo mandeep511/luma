@@ -246,10 +246,11 @@ internal class SourceSyncer(
                         changedForAnalysis.add(inserted[index])
                 }
             }
-            changedForAnalysis.addAll(
-                updates.filter { it.hidden == 0 && it.accessible == 1 }.map { it.id }
-            )
+            // Hidden/revoked updates also need delivery: the queue must forget their old work.
+            // The gateway, not the sync diff, decides whether to enqueue or remove the latest row.
+            changedForAnalysis.addAll(updates.map { it.id })
             changedForAnalysis.addAll(revive)
+            changedForAnalysis.addAll(refolderIds)
             if (updates.isNotEmpty()) dao.update(updates)
             for (chunk in revive.chunked(MAX_BIND)) dao.markAccessible(chunk)
             for (i in refolderIds.indices) dao.assignFolder(
@@ -396,14 +397,36 @@ internal class SourceSyncer(
 
     /** Hides every row of a source (grant revoked, volume detached). Nothing is deleted. */
     suspend fun hideSource(sourceId: Long): Int {
-        val n = db.withWriteTransaction { dao.markSourceInaccessible(sourceId) }
-        if (n > 0) onCommit(true)
+        val affected = ArrayList<Long>()
+        val n = db.withWriteTransaction {
+            collectSourceIds(sourceId, affected)
+            dao.markSourceInaccessible(sourceId)
+        }
+        if (n > 0) {
+            onCommit(true)
+            onAnalysisChanged(affected)
+        }
         return n
     }
 
     suspend fun deleteSource(sourceId: Long) {
-        db.withWriteTransaction { dao.deleteSource(sourceId) }
+        val affected = ArrayList<Long>()
+        db.withWriteTransaction {
+            collectSourceIds(sourceId, affected)
+            dao.deleteSource(sourceId)
+        }
         onCommit(true)
+        if (affected.isNotEmpty()) onAnalysisChanged(affected)
+    }
+
+    private suspend fun collectSourceIds(sourceId: Long, into: MutableList<Long>) {
+        var after = 0L
+        while (true) {
+            val page = dao.sourceIdsPage(sourceId, after, RECONCILE_PAGE)
+            if (page.isEmpty()) return
+            into.addAll(page)
+            after = page.last()
+        }
     }
 
     /** Recomputes the local-day columns after a zone change (rare; e.g. after travel). */
@@ -433,18 +456,28 @@ internal class SourceSyncer(
      * EXIF backfill for items whose source reported no capture time. Reads files, so it runs after
      * discovery, in small committed batches, and is cancellable between files.
      */
-    suspend fun backfillExif(zone: ZoneId, batchSize: Int = EXIF_BATCH): Int {
+    suspend fun backfillExif(
+        zone: ZoneId,
+        batchSize: Int = EXIF_BATCH,
+        shouldContinue: () -> Boolean = { true },
+    ): Int {
         if (!dao.hasExifPending()) return 0
         var upgraded = 0
         var after = 0L
         while (true) {
+            if (!shouldContinue()) break
             val candidates = dao.exifCandidates(after, batchSize)
             if (candidates.isEmpty()) break
             val now = clock()
             val found = ArrayList<Pair<Long, Long>>()
             val none = ArrayList<Long>()
+            var interrupted = false
             for (c in candidates) {
                 yield()
+                if (!shouldContinue()) {
+                    interrupted = true
+                    break
+                }
                 val millis = exif.read(c.uri, c.mimeType)
                 if (MediaDateResolver.isPlausible(millis, now)) found += c.id to millis!!
                 else none += c.id
@@ -462,6 +495,8 @@ internal class SourceSyncer(
             }
             if (found.isNotEmpty()) onCommit(true)
             upgraded += found.size
+            // Commit the files already read, leaving the rest pending for the next pass.
+            if (interrupted) break
             after = candidates.last().id
         }
         return upgraded

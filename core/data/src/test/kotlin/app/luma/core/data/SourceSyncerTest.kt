@@ -28,6 +28,63 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class SourceSyncerTest {
     @Test
+    fun sourceRevocationAndDeletionNotifyAllOwnersAfterCommit() = runBlocking {
+        val src = listSource(2_100)
+        catalog.syncer.fullScan(src, src.id, catalog.zone, true, false)
+        val ids = catalog.db.mediaDao().visibleIdsPage(0, 2_500)
+        val hidden = ids.first()
+        val row = catalog.db.mediaDao().byId(hidden)!!
+        catalog.db.mediaDao().update(listOf(row.copy(hidden = 4)))
+        val notified = ArrayList<Long>()
+        var committed = false
+        val syncer =
+            app.luma.core.data.sync.SourceSyncer(
+                catalog.db,
+                ExifDateSource { _, _ -> null },
+                System::currentTimeMillis,
+                onAnalysisChanged = {
+                    assertTrue(committed)
+                    notified.addAll(it)
+                },
+                onCommit = { committed = true },
+            )
+
+        assertEquals(2_100, syncer.hideSource(src.id))
+        assertEquals(ids.toSet(), notified.toSet())
+        assertTrue(catalog.db.mediaDao().visibleIdsPage(0, 500).isEmpty())
+        notified.clear()
+        assertEquals(0, syncer.hideSource(src.id))
+        assertTrue("unchanged revocation is a no-op", notified.isEmpty())
+
+        committed = false
+        syncer.deleteSource(src.id)
+        assertEquals(ids.toSet(), notified.toSet())
+        assertTrue(ids.all { catalog.db.mediaDao().byId(it) == null })
+    }
+
+    @Test
+    fun changingATrashedRevisionStillInvalidatesItsOldAnalysis() = runBlocking {
+        val src = listSource(1)
+        catalog.syncer.fullScan(src, src.id, catalog.zone, true, false)
+        val id = catalog.db.mediaDao().visibleIdsPage(0, 10).single()
+        val row = catalog.db.mediaDao().byId(id)!!
+        catalog.db.mediaDao().update(listOf(row.copy(hidden = 4)))
+        val notified = ArrayList<Long>()
+        val syncer =
+            app.luma.core.data.sync.SourceSyncer(
+                catalog.db,
+                ExifDateSource { _, _ -> null },
+                System::currentTimeMillis,
+                onAnalysisChanged = { notified.addAll(it) },
+                onCommit = {},
+            )
+        src.items = listOf(src.items.single().copy(revision = 2))
+        syncer.fullScan(src, src.id, catalog.zone, true, false)
+        assertEquals(listOf(id), notified)
+        assertEquals(4, catalog.db.mediaDao().byId(id)!!.hidden)
+    }
+
+    @Test
     fun deletedSourceRowsNotifyAnalysisAfterTheirCatalogCommit() = runBlocking {
         val src = listSource(10)
         catalog.syncer.fullScan(src, src.id, catalog.zone, true, false)
@@ -187,6 +244,36 @@ class SourceSyncerTest {
         assertEquals(imageFallbacks, upgraded)
         // A second pass has nothing left to read.
         assertEquals(0, catalog.syncer.backfillExif(catalog.zone))
+        assertBucketsMatchRows()
+    }
+
+    @Test
+    fun exifBackfillYieldsToFreshMediaAndResumesUnprocessedFiles() = runBlocking {
+        val src = listSource(600)
+        catalog.syncer.fullScan(src, src.id, catalog.zone, true, exifEligible = true)
+        val total =
+            src.items.count {
+                it.kind == app.luma.core.model.MediaKind.Image &&
+                    (it.dateSource == DateSource.Modified ||
+                        it.dateSource == DateSource.Added ||
+                        it.dateSource == DateSource.Unknown)
+            }
+        assertTrue(total > 1)
+        var reads = 0
+        val syncer =
+            app.luma.core.data.sync.SourceSyncer(
+                catalog.db,
+                ExifDateSource { _, _ ->
+                    reads++
+                    TestCatalog.ANCHOR - 3_000L * 86_400_000L
+                },
+                { TestCatalog.NOW },
+                onCommit = {},
+            )
+        assertEquals(1, syncer.backfillExif(catalog.zone, shouldContinue = { reads == 0 }))
+        assertEquals(1, reads)
+        assertEquals(total - 1, syncer.backfillExif(catalog.zone))
+        assertEquals(total, reads)
         assertBucketsMatchRows()
     }
 

@@ -15,6 +15,7 @@ The only layer features talk to. It implements the contracts in `app.luma.core.d
 | `CollectionsRepository`, `FavoritesRepository` | `library/CatalogCollectionsRepository.kt`, `library/CatalogFavoritesRepository.kt` |
 | `TrashRepository` | `library/CatalogTrashRepository.kt` |
 | `PhotoActionRunner` (trash, Locked move in/out, Locked delete and their consent handshake) | `action/PhotoActionRunner.kt` |
+| `PhotoActionSession` (a surface's outcome/consent/share window onto the runner) | `action/PhotoActionSession.kt` |
 | `MediaDetailsRepository`, `EditRepository` | `details/CatalogMediaDetailsRepository.kt`, `details/CatalogEditRepository.kt` |
 | `SearchRepository`, `ExploreRepository` | `search/CatalogSearchRepository.kt` (core in `SearchEngine`, `FlatVectorIndex`), `search/CatalogExploreRepository.kt` |
 | `PeopleRepository` | `people/CatalogPeopleRepository.kt` |
@@ -36,10 +37,14 @@ features ◀── repositories (Room flows + keyset pages) ◀┘
   transaction, so a `TimelineLayout` is primitive arrays. `block()` does a keyset continuation, or a
   day seek plus an in-day offset for far jumps (`TimelineSql`). `snapshotSeq` holds back newer rows.
   `CatalogVersion` tells the grid whether rows only arrived ("New items") or mutated (re-snapshot).
-- **Sync.** One worker, coalesced requests, debounced observer. Per volume it runs a no-op,
+- **Sync.** One worker, coalesced requests, immediate first observer delivery then at most one
+  latest signal per 250ms (continuous notifications cannot postpone sync indefinitely). Per volume it runs a no-op,
   incremental (generation) or full scan, then reconciles. Each batch resolves folders, keeps the
   Gallery `hidden` bits and spots external trash restores. Scope loss hides rows; it never deletes.
-  After the volumes: one-time folder backfill, EXIF date backfill, expired-trash purge.
+  After the volumes: one-time folder backfill, EXIF date backfill, expired-trash purge. EXIF
+  enrichment checks for pending fresh-media work between files, commits completed results and
+  leaves unread files pending for the next pass. Activity resume requests reconciliation even
+  when permission level is unchanged; it does not require a new observer event.
 - **Visibility.** `media.accessible` is scope. `media.hidden` is Gallery state (1 = Trash,
   2 = excluded folder). Every user-facing query filters `accessible = 1 AND hidden = 0`.
 - **Undo.** Each repository registers the inverse of a commit in `util/UndoRegistry`
