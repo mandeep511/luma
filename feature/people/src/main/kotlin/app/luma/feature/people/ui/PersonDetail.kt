@@ -728,6 +728,9 @@ private fun PhotoGrid(
     }
     Box(Modifier.fillMaxSize()) {
         val dateFormat = remember { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM) }
+        // A person's photos are date-sorted: consecutive items share a day. Format each day once
+        // instead of once per row crossing while the thumb label is drawn.
+        val dateLabels = remember { HashMap<Long, String>() }
         val headerCount =
             (if (!card.named) 1 else 0) +
                 suggestions.size +
@@ -735,10 +738,16 @@ private fun PhotoGrid(
         // The card knows the person's real photo count, and the nearby list arrives whole, so the
         // thumb maps to the whole person instead of the loaded keyset pages.
         val expectedItems = headerCount + card.photoCount + nearbyCount
-        LaunchedEffect(grid, photos, headerCount, spec.columns, cellPx, thumbnails) {
+        // Keep one prefetch instance across page appends. Keying the effect on the whole photo
+        // list cancelled and rebuilt the prefetcher at every 120-photo page, which shows up as a
+        // hitch while scrolling a large person page. The lookup reads the latest list through
+        // state so the instance itself never restarts on an append.
+        val currentPhotos by rememberUpdatedState(photos)
+        val currentHeaderCount by rememberUpdatedState(headerCount)
+        LaunchedEffect(grid, spec.columns, cellPx, thumbnails) {
             if (cellPx <= 0) return@LaunchedEffect
             val prefetch = ViewportPrefetch(thumbnails, spec.columns) { gridIndex ->
-                photos.getOrNull(gridIndex - headerCount)?.item?.let { item ->
+                currentPhotos.getOrNull(gridIndex - currentHeaderCount)?.item?.let { item ->
                     ThumbnailRequest(
                         ThumbnailKey(item.id, item.revision, 0),
                         item.uri,
@@ -752,7 +761,11 @@ private fun PhotoGrid(
                 snapshotFlow { grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
                     .distinctUntilChanged()
                     .collect { last ->
-                        prefetch.update(grid.firstVisibleItemIndex, last, headerCount + photos.size)
+                        prefetch.update(
+                            grid.firstVisibleItemIndex,
+                            last,
+                            currentHeaderCount + currentPhotos.size,
+                        )
                     }
             } finally {
                 prefetch.cancel()
@@ -769,8 +782,6 @@ private fun PhotoGrid(
         // navigation entry, so a viewer opened from this page flies from this tile, never from the
         // hidden People root behind it.
         val hiddenMediaId = remember { mutableStateOf<Long?>(null) }
-        val currentPhotos by rememberUpdatedState(photos)
-        val currentHeaderCount by rememberUpdatedState(headerCount)
         val indexOfMedia = remember {
             { id: Long ->
                 currentPhotos
@@ -813,11 +824,16 @@ private fun PhotoGrid(
                         insetEnd = bottom + 96.dp,
                         labelAt = { index ->
                             photos.getOrNull(index - headerCount)?.let { photo ->
-                                runCatching {
-                                        LocalDate.ofEpochDay(photo.item.day.toLong())
-                                            .format(dateFormat)
+                                val day = photo.item.day.toLong()
+                                dateLabels
+                                    .getOrPut(day) {
+                                        runCatching {
+                                                LocalDate.ofEpochDay(day).format(dateFormat)
+                                            }
+                                            .getOrNull()
+                                            .orEmpty()
                                     }
-                                    .getOrNull()
+                                    .takeIf { it.isNotEmpty() }
                             }
                         },
                         expectedItemCount = expectedItems,

@@ -658,6 +658,10 @@ private fun Modifier.lumaScrollIndicator(
     val haptics = LumaTheme.haptics
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val measurer = LocalLumaTextMeasurer.current
+    // The page label is replaced on many recompositions (a person page appends a page, a folder
+    // refreshes). Keeping the gesture recognizer keyed on its identity restarted a scrub mid-drag;
+    // read the latest lambda through this state instead.
+    val currentLabelAt = rememberUpdatedState(labelAt)
     val reveal = remember { Animatable(0f) }
     val metrics = remember { ScrollMetrics() }
     val geometry = remember { LumaScrollIndicatorGeometry() }
@@ -815,7 +819,7 @@ private fun Modifier.lumaScrollIndicator(
 
     return this
         .onSizeChanged { indicatorHeight = it.height }
-        .pointerInput(reader, labelAt, minScreens) {
+        .pointerInput(reader, minScreens) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
                 reader.read(size.height.toFloat(), metrics)
@@ -897,6 +901,7 @@ private fun Modifier.lumaScrollIndicator(
                         } else {
                             reader.scrollToFraction(fraction)
                         }
+                        val labelAt = currentLabelAt.value
                         if (labelAt != null) {
                             val text = labelAt(scrubIndex)
                             if (text != null && text != lastLabel) {

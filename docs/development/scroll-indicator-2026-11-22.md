@@ -221,6 +221,26 @@ thumb then faded after the 1800 ms linger. The emulator's system process later A
 resource-starved shared emulator, not the app); the host tests and these recordings are the
 qualification evidence.
 
+### Person page follow-up (5 December 2026)
+
+A person page still felt janky after the shared indicator landed. Four page-specific causes were
+removed:
+
+- **The label lambda was a `pointerInput` key.** A person page recomposes when a page lands or a
+  suggestion arrives, replacing the date lambda and restarting the gesture recognizer mid-scrub.
+  The indicator now reads the latest lambda through `rememberUpdatedState` and keys the handler only
+  on the reader and threshold.
+- **Dates were formatted per index in draw.** A person's photos are date-sorted, so the page now
+  caches the formatted label per epoch day; repeated rows on the same day do not format again.
+- **`nearbyCount` was published after the first photo page.** The thumb denominator briefly saw the
+  face count without the nearby total when the page opened. `PersonPhotos` now publishes the nearby
+  total before the first items, so the first frame already has the final denominator.
+- **The prefetch instance was keyed on the whole photo list.** Every 120-photo append cancelled and
+  rebuilt `ViewportPrefetch`. It now stays alive across appends and reads the latest photos/header
+  count through updated state, so a page landing no longer cancels the prefetch batch.
+
+`:feature:people` 73/0 and `:core:designsystem` 163/0 after the change; `:app:assembleDebug` green.
+
 ## Files
 
 | File | Role |

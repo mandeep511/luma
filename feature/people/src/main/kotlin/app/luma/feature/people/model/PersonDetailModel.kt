@@ -394,9 +394,12 @@ class PersonPhotos(
                     } else break
                 }
                 if (gen != generation) return@launch
-                items = if (replace) out.toPersistentList() else items.addAll(out)
+                // Publish the nearby total before the first photo page: the scroll indicator maps
+                // the thumb against it, and a later increase would move the thumb on a page that
+                // is already on screen.
                 val nearSize = nearby?.size ?: 0
                 nearbyCount = nearSize
+                items = if (replace) out.toPersistentList() else items.addAll(out)
                 endReached = faceExhausted && faceBuffer.isEmpty() && nearbyIndex >= nearSize
                 started = true
             } finally {
