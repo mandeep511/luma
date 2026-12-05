@@ -5,6 +5,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.setValue
@@ -42,7 +43,23 @@ class SelectionState {
         private set
 
     private val ids = MutableLongSet()
+
+    /**
+     * Selection order, not just membership. A collage and a share receipt read in the order the
+     * owner picked; a hash set would scramble it. Only explicit (non-inverted) selections carry
+     * order; select-all is a scope, and resolving it happens against the timeline.
+     */
+    private val order = ArrayList<Long>()
+
     private var version by mutableIntStateOf(0)
+
+    /**
+     * Bumped by every membership/order change. A creation started from one selection can then
+     * check, on completion, whether the owner is still looking at that same selection before
+     * clearing it. Without this an album write finishing late would wipe a newer selection.
+     */
+    var changeToken: Long by mutableLongStateOf(0L)
+        private set
 
     /** Media count in the current result, for inverted counts. Updated by the screen. */
     var total: Int by mutableIntStateOf(0)
@@ -109,15 +126,22 @@ class SelectionState {
     fun set(id: Long, selected: Boolean) {
         val inSet = selected != allSelected
         val changed = if (inSet) ids.add(id) else ids.remove(id)
-        if (changed) version++
+        if (changed) {
+            if (inSet) order.add(id)
+            else order.remove(id)
+            version++
+            changeToken++
+        }
     }
 
     fun selectAll() {
         active = true
         allSelected = true
         ids.clear()
+        order.clear()
         holds = emptyList()
         version++
+        changeToken++
     }
 
     fun clear() {
@@ -125,19 +149,26 @@ class SelectionState {
         allSelected = false
         sticky = false
         ids.clear()
+        order.clear()
         holds = emptyList()
         version++
+        changeToken++
     }
 
     /** Replaces the selection with exactly [only] (the failed subset kept for a retry). */
     fun selectOnly(only: LongArray) {
         allSelected = false
         ids.clear()
-        for (id in only) ids.add(id)
+        order.clear()
+        for (id in only) {
+            ids.add(id)
+            order.add(id)
+        }
         active = only.isNotEmpty()
         if (!active) sticky = false
         holds = emptyList()
         version++
+        changeToken++
     }
 
     // ---- The day as a batch unit (the header pivot) ------------------------------------------
@@ -165,8 +196,16 @@ class SelectionState {
             holds = holds.filter { !isEmpty(it) } + hold
         }
         var changed = false
-        for (id in hold.ids) if (ids.add(id)) changed = true
-        if (changed) version++
+        for (id in hold.ids) {
+            if (ids.add(id)) {
+                order.add(id)
+                changed = true
+            }
+        }
+        if (changed) {
+            version++
+            changeToken++
+        }
     }
 
     /**
@@ -177,8 +216,16 @@ class SelectionState {
         if (holds.none { it.day == hold.day }) return
         holds = holds.filterNot { it.day == hold.day }
         var changed = false
-        for (id in hold.ids) if (ids.remove(id)) changed = true
-        if (changed) version++
+        for (id in hold.ids) {
+            if (ids.remove(id)) {
+                order.remove(id)
+                changed = true
+            }
+        }
+        if (changed) {
+            version++
+            changeToken++
+        }
     }
 
     /** How many of [hold]'s photos are selected right now. */
@@ -239,12 +286,20 @@ class SelectionState {
         return found
     }
 
-    /** Explicit selections (when not inverted); used to resolve share targets. */
+    /**
+     * Explicit selections in the order they were picked (when not inverted); used for share
+     * targets and the collage source order. The filter also covers a stale order entry left by an
+     * older restore, so this can never hand out an id the set does not contain.
+     */
     fun explicitIds(): LongArray {
         val out = LongArray(ids.size)
         var i = 0
-        ids.forEach { out[i++] = it }
-        return out
+        for (id in order) if (ids.contains(id)) out[i++] = id
+        // An older saved state may have ids but no order; keep those, after the ordered ones.
+        if (i != ids.size) {
+            ids.forEach { id -> if (order.none { it == id }) out[i++] = id }
+        }
+        return if (i == out.size) out else out.copyOf(i)
     }
 
     /** An immutable copy for an action that outlives the next toggle (share, trash). */
@@ -262,6 +317,7 @@ class SelectionState {
                         s.sticky,
                         s.explicitIds(),
                         s.encodeHolds(),
+                        s.order.toLongArray(),
                     )
                 },
                 restore = { saved ->
@@ -273,6 +329,7 @@ class SelectionState {
                         allSelected = list.getOrNull(1) as? Boolean ?: false
                         sticky = list.getOrNull(2) as? Boolean ?: false
                         (list.getOrNull(3) as? LongArray)?.forEach { ids.add(it) }
+                        (list.getOrNull(5) as? LongArray)?.forEach { if (it in ids) order.add(it) }
                         holds = decodeHolds(list.getOrNull(4) as? LongArray)
                     }
                 },

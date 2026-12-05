@@ -1,0 +1,180 @@
+Applications Graphics Acceleration Info:
+Uptime: 13498297 Realtime: 13498297
+
+** Graphics info for pid 4874 [app.luma.gallery] **
+
+Stats since: 13491098455000ns
+Total frames rendered: 19
+Janky frames: 9 (47.37%)
+Janky frames (legacy): 13 (68.42%)
+50th percentile: 32ms
+90th percentile: 73ms
+95th percentile: 73ms
+99th percentile: 73ms
+Number Missed Vsync: 3
+Number High input latency: 5
+Number Slow UI thread: 6
+Number Slow bitmap uploads: 0
+Number Slow issue draw commands: 7
+Number Frame deadline missed: 9
+Number Frame deadline missed (legacy): 12
+HISTOGRAM: 5ms=0 6ms=0 7ms=0 8ms=1 9ms=3 10ms=0 11ms=0 12ms=1 13ms=1 14ms=0 15ms=0 16ms=0 17ms=0 18ms=1 19ms=0 20ms=0 21ms=0 22ms=0 23ms=0 24ms=0 25ms=0 26ms=0 27ms=1 28ms=0 29ms=0 30ms=1 31ms=0 32ms=1 34ms=0 36ms=0 38ms=0 40ms=0 42ms=0 44ms=0 46ms=2 48ms=0 53ms=1 57ms=1 61ms=0 65ms=1 69ms=2 73ms=2 77ms=0 81ms=0 85ms=0 89ms=0 93ms=0 97ms=0 101ms=0 105ms=0 109ms=0 113ms=0 117ms=0 121ms=0 125ms=0 129ms=0 133ms=0 150ms=0 200ms=0 250ms=0 300ms=0 350ms=0 400ms=0 450ms=0 500ms=0 550ms=0 600ms=0 650ms=0 700ms=0 750ms=0 800ms=0 850ms=0 900ms=0 950ms=0 1000ms=0 1050ms=0 1100ms=0 1150ms=0 1200ms=0 1250ms=0 1300ms=0 1350ms=0 1400ms=0 1450ms=0 1500ms=0 1550ms=0 1600ms=0 1650ms=0 1700ms=0 1750ms=0 1800ms=0 1850ms=0 1900ms=0 1950ms=0 2000ms=0 2050ms=0 2100ms=0 2150ms=0 2200ms=0 2250ms=0 2300ms=0 2350ms=0 2400ms=0 2450ms=0 2500ms=0 2550ms=0 2600ms=0 2650ms=0 2700ms=0 2750ms=0 2800ms=0 2850ms=0 2900ms=0 2950ms=0 3000ms=0 3050ms=0 3100ms=0 3150ms=0 3200ms=0 3250ms=0 3300ms=0 3350ms=0 3400ms=0 3450ms=0 3500ms=0 3550ms=0 3600ms=0 3650ms=0 3700ms=0 3750ms=0 3800ms=0 3850ms=0 3900ms=0 3950ms=0 4000ms=0 4050ms=0 4100ms=0 4150ms=0 4200ms=0 4250ms=0 4300ms=0 4350ms=0 4400ms=0 4450ms=0 4500ms=0 4550ms=0 4600ms=0 4650ms=0 4700ms=0 4750ms=0 4800ms=0 4850ms=0 4900ms=0 4950ms=0
+50th gpu percentile: 7ms
+90th gpu percentile: 25ms
+95th gpu percentile: 4950ms
+99th gpu percentile: 4950ms
+GPU HISTOGRAM: 1ms=0 2ms=0 3ms=3 4ms=6 5ms=0 6ms=0 7ms=1 8ms=0 9ms=1 10ms=1 11ms=0 12ms=0 13ms=0 14ms=0 15ms=0 16ms=0 17ms=0 18ms=1 19ms=0 20ms=1 21ms=0 22ms=1 23ms=1 24ms=1 25ms=1 4950ms=1
+
+Pipeline=Skia (OpenGL)
+Memory policy:
+  Max surface area: 2592000
+  Max resource usage: 124.42MB (x48)
+  Background retention: 50% (altUiHidden = true)
+  GPU Context timeout: 10
+Contexts: 1 (stopped = 0)
+CPU Caches:
+  Glyph Cache: 174.53 KB (1 entry)
+  Glyph Count: 44 
+Total CPU memory usage:
+  178714 bytes, 174.53 KB (0.00 bytes is purgeable)
+GPU Caches:
+  Other:
+    Other: 10.00 KB (1 entry)
+    Buffer Object: 2.50 KB (4 entries)
+    StencilAttachment: 124.00 KB (5 entries)
+  Image:
+    Texture: 8.11 MB (34 entries)
+  Scratch:
+    RenderTarget: 1.91 MB (15 entries)
+    Buffer Object: 174.00 KB (5 entries)
+    Texture: 2.07 MB (33 entries)
+Total GPU memory usage:
+  12994007 bytes, 12.39 MB (2.12 MB is purgeable)
+
+GraphicBufferAllocator buffers:
+            Handle |         Size |     W (Stride) x H | Layers |   Format |      Usage | Requestor
+    0x76039fc45a60 |      unknown | 1080 (   0) x 2400 |      1 |        1 | 0x     b00 | VRI[MainActivity]#0(BLAST Consumer)0
+    0x76039fc499d0 |      unknown | 1080 (   0) x 2400 |      1 |        1 | 0x     b00 | VRI[MainActivity]#0(BLAST Consumer)0
+    0x76039fc4f5b0 |      unknown |  352 (   0) x  352 |      1 |        1 | 0x     100 | AHardwareBuffer pid [4874]
+    0x76039fc50d50 |      unknown |  352 (   0) x  352 |      1 |        1 | 0x     100 | AHardwareBuffer pid [4874]
+    0x76039fc50ff0 |      unknown |  352 (   0) x  352 |      1 |        1 | 0x     100 | AHardwareBuffer pid [4874]
+    0x76039fc51f40 |      unknown |  352 (   0) x  352 |      1 |        1 | 0x     100 | AHardwareBuffer pid [4874]
+    0x76039fc54b70 |      unknown |  352 (   0) x  352 |      1 |        1 | 0x     100 | AHardwareBuffer pid [4874]
+    0x76039fc55740 |      unknown |  352 (   0) x  352 |      1 |        1 | 0x     100 | AHardwareBuffer pid [4874]
+    0x76039fc55890 |      unknown |  480 (   0) x  480 |      1 |        1 | 0x     100 | AHardwareBuffer pid [4874]
+    0x76039fc55c10 |      unknown |  352 (   0) x  352 |      1 |        1 | 0x     100 | AHardwareBuffer pid [4874]
+    0x76039fc57b90 |      unknown |  352 (   0) x  352 |      1 |        1 | 0x     100 | AHardwareBuffer pid [4874]
+    0x76039fc5ac90 |      unknown |  352 (   0) x  352 |      1 |        1 | 0x     100 | AHardwareBuffer pid [4874]
+    0x76039fc5b1d0 |      unknown |  352 (   0) x  352 |      1 |        1 | 0x     100 | AHardwareBuffer pid [4874]
+    0x76039fc617c0 |      unknown |  352 (   0) x  352 |      1 |        1 | 0x     100 | AHardwareBuffer pid [4874]
+    0x76039fc618a0 |      unknown |  352 (   0) x  352 |      1 |        1 | 0x     100 | AHardwareBuffer pid [4874]
+    0x76039fc61ad0 |      unknown | 1080 (   0) x 2400 |      1 |        1 | 0x     b00 | VRI[MainActivity]#0(BLAST Consumer)0
+    0x76039fc61c20 |      unknown |  352 (   0) x  352 |      1 |        1 | 0x     100 | AHardwareBuffer pid [4874]
+    0x76039fc62400 |      unknown |  352 (   0) x  352 |      1 |        1 | 0x     100 | AHardwareBuffer pid [4874]
+    0x76039fc628d0 |      unknown |  352 (   0) x  352 |      1 |        1 | 0x     100 | AHardwareBuffer pid [4874]
+    0x76039fc62a20 |      unknown |  352 (   0) x  352 |      1 |        1 | 0x     100 | AHardwareBuffer pid [4874]
+    0x76039fc62be0 |      unknown |  352 (   0) x  352 |      1 |        1 | 0x     100 | AHardwareBuffer pid [4874]
+    0x76039fc62da0 |      unknown |  352 (   0) x  352 |      1 |        1 | 0x     100 | AHardwareBuffer pid [4874]
+    0x76039fc63b30 |      unknown |  352 (   0) x  352 |      1 |        1 | 0x     100 | AHardwareBuffer pid [4874]
+    0x76039fc63cf0 |      unknown |  352 (   0) x  352 |      1 |        1 | 0x     100 | AHardwareBuffer pid [4874]
+    0x76039fc64700 |      unknown |  352 (   0) x  352 |      1 |        1 | 0x     100 | AHardwareBuffer pid [4874]
+    0x76039fc64b60 |      unknown |  352 (   0) x  352 |      1 |        1 | 0x     100 | AHardwareBuffer pid [4874]
+    0x76039fc64f50 |      unknown |  352 (   0) x  352 |      1 |        1 | 0x     100 | AHardwareBuffer pid [4874]
+    0x76039fc65260 |      unknown |  352 (   0) x  352 |      1 |        1 | 0x     100 | AHardwareBuffer pid [4874]
+    0x76039fc65420 |      unknown |  352 (   0) x  352 |      1 |        1 | 0x     100 | AHardwareBuffer pid [4874]
+    0x76039fc65b20 |      unknown |  480 (   0) x  480 |      1 |        1 | 0x     100 | AHardwareBuffer pid [4874]
+Total allocated by GraphicBufferAllocator (estimate): 0.00 KB
+Imported gralloc buffers:
++ name:AHardwareBuffer pid [4874], id:1599, size:4.00KiB, w/h:352x352, usage: 0x100, req fmt:1, fourcc/mod:875708993/0, dataspace: 0x0, compressed: false
++ name:AHardwareBuffer pid [4874], id:1598, size:4.00KiB, w/h:352x352, usage: 0x100, req fmt:1, fourcc/mod:875708993/0, dataspace: 0x0, compressed: false
++ name:AHardwareBuffer pid [4874], id:1597, size:4.00KiB, w/h:352x352, usage: 0x100, req fmt:1, fourcc/mod:875708993/0, dataspace: 0x0, compressed: false
++ name:AHardwareBuffer pid [4874], id:1595, size:4.00KiB, w/h:352x352, usage: 0x100, req fmt:1, fourcc/mod:875708993/0, dataspace: 0x0, compressed: false
++ name:AHardwareBuffer pid [4874], id:1594, size:4.00KiB, w/h:352x352, usage: 0x100, req fmt:1, fourcc/mod:875708993/0, dataspace: 0x0, compressed: false
++ name:AHardwareBuffer pid [4874], id:1593, size:4.00KiB, w/h:352x352, usage: 0x100, req fmt:1, fourcc/mod:875708993/0, dataspace: 0x0, compressed: false
++ name:AHardwareBuffer pid [4874], id:1592, size:4.00KiB, w/h:352x352, usage: 0x100, req fmt:1, fourcc/mod:875708993/0, dataspace: 0x0, compressed: false
++ name:AHardwareBuffer pid [4874], id:1579, size:4.00KiB, w/h:352x352, usage: 0x100, req fmt:1, fourcc/mod:875708993/0, dataspace: 0x0, compressed: false
++ name:AHardwareBuffer pid [4874], id:1590, size:4.00KiB, w/h:352x352, usage: 0x100, req fmt:1, fourcc/mod:875708993/0, dataspace: 0x0, compressed: false
++ name:AHardwareBuffer pid [4874], id:1585, size:4.00KiB, w/h:352x352, usage: 0x100, req fmt:1, fourcc/mod:875708993/0, dataspace: 0x0, compressed: false
++ name:AHardwareBuffer pid [4874], id:1586, size:4.00KiB, w/h:480x480, usage: 0x100, req fmt:1, fourcc/mod:875708993/0, dataspace: 0x0, compressed: false
++ name:AHardwareBuffer pid [4874], id:1589, size:4.00KiB, w/h:352x352, usage: 0x100, req fmt:1, fourcc/mod:875708993/0, dataspace: 0x0, compressed: false
++ name:AHardwareBuffer pid [4874], id:1576, size:4.00KiB, w/h:352x352, usage: 0x100, req fmt:1, fourcc/mod:875708993/0, dataspace: 0x0, compressed: false
++ name:AHardwareBuffer pid [4874], id:1583, size:4.00KiB, w/h:352x352, usage: 0x100, req fmt:1, fourcc/mod:875708993/0, dataspace: 0x0, compressed: false
++ name:AHardwareBuffer pid [4874], id:1581, size:4.00KiB, w/h:352x352, usage: 0x100, req fmt:1, fourcc/mod:875708993/0, dataspace: 0x0, compressed: false
++ name:AHardwareBuffer pid [4874], id:1580, size:4.00KiB, w/h:352x352, usage: 0x100, req fmt:1, fourcc/mod:875708993/0, dataspace: 0x0, compressed: false
++ name:AHardwareBuffer pid [4874], id:1591, size:4.00KiB, w/h:352x352, usage: 0x100, req fmt:1, fourcc/mod:875708993/0, dataspace: 0x0, compressed: false
++ name:AHardwareBuffer pid [4874], id:1578, size:4.00KiB, w/h:352x352, usage: 0x100, req fmt:1, fourcc/mod:875708993/0, dataspace: 0x0, compressed: false
++ name:AHardwareBuffer pid [4874], id:1582, size:4.00KiB, w/h:352x352, usage: 0x100, req fmt:1, fourcc/mod:875708993/0, dataspace: 0x0, compressed: false
++ name:AHardwareBuffer pid [4874], id:1577, size:4.00KiB, w/h:352x352, usage: 0x100, req fmt:1, fourcc/mod:875708993/0, dataspace: 0x0, compressed: false
++ name:AHardwareBuffer pid [4874], id:1596, size:4.00KiB, w/h:352x352, usage: 0x100, req fmt:1, fourcc/mod:875708993/0, dataspace: 0x0, compressed: false
++ name:AHardwareBuffer pid [4874], id:1588, size:4.00KiB, w/h:352x352, usage: 0x100, req fmt:1, fourcc/mod:875708993/0, dataspace: 0x0, compressed: false
++ name:AHardwareBuffer pid [4874], id:1584, size:4.00KiB, w/h:480x480, usage: 0x100, req fmt:1, fourcc/mod:875708993/0, dataspace: 0x0, compressed: false
++ name:AHardwareBuffer pid [4874], id:1575, size:4.00KiB, w/h:352x352, usage: 0x100, req fmt:1, fourcc/mod:875708993/0, dataspace: 0x0, compressed: false
++ name:VRI[MainActivity]#0(BLAST Consumer)0, id:1570, size:4.00KiB, w/h:1080x2400, usage: 0xb00, req fmt:1, fourcc/mod:875708993/0, dataspace: 0x8810000, compressed: false
++ name:AHardwareBuffer pid [4874], id:1574, size:4.00KiB, w/h:352x352, usage: 0x100, req fmt:1, fourcc/mod:875708993/0, dataspace: 0x0, compressed: false
++ name:AHardwareBuffer pid [4874], id:1572, size:4.00KiB, w/h:352x352, usage: 0x100, req fmt:1, fourcc/mod:875708993/0, dataspace: 0x0, compressed: false
++ name:VRI[MainActivity]#0(BLAST Consumer)0, id:1571, size:4.00KiB, w/h:1080x2400, usage: 0xb00, req fmt:1, fourcc/mod:875708993/0, dataspace: 0x8810000, compressed: false
++ name:AHardwareBuffer pid [4874], id:1587, size:4.00KiB, w/h:352x352, usage: 0x100, req fmt:1, fourcc/mod:875708993/0, dataspace: 0x0, compressed: false
++ name:VRI[MainActivity]#0(BLAST Consumer)0, id:1569, size:4.00KiB, w/h:1080x2400, usage: 0xb00, req fmt:1, fourcc/mod:875708993/0, dataspace: 0x8810000, compressed: false
+Total imported by gralloc: 120.00KiB
+
+Profile data in ms:
+
+	app.luma.gallery/app.luma.app.MainActivity/android.view.ViewRootImpl@951e3ff (visibility=0)
+Window: app.luma.gallery/app.luma.app.MainActivity
+Stats since: 13491098445400ns
+Total frames rendered: 19
+Janky frames: 9 (47.37%)
+Janky frames (legacy): 13 (68.42%)
+50th percentile: 32ms
+90th percentile: 73ms
+95th percentile: 73ms
+99th percentile: 73ms
+Number Missed Vsync: 3
+Number High input latency: 5
+Number Slow UI thread: 6
+Number Slow bitmap uploads: 0
+Number Slow issue draw commands: 7
+Number Frame deadline missed: 9
+Number Frame deadline missed (legacy): 12
+HISTOGRAM: 5ms=0 6ms=0 7ms=0 8ms=1 9ms=3 10ms=0 11ms=0 12ms=1 13ms=1 14ms=0 15ms=0 16ms=0 17ms=0 18ms=1 19ms=0 20ms=0 21ms=0 22ms=0 23ms=0 24ms=0 25ms=0 26ms=0 27ms=1 28ms=0 29ms=0 30ms=1 31ms=0 32ms=1 34ms=0 36ms=0 38ms=0 40ms=0 42ms=0 44ms=0 46ms=2 48ms=0 53ms=1 57ms=1 61ms=0 65ms=1 69ms=2 73ms=2 77ms=0 81ms=0 85ms=0 89ms=0 93ms=0 97ms=0 101ms=0 105ms=0 109ms=0 113ms=0 117ms=0 121ms=0 125ms=0 129ms=0 133ms=0 150ms=0 200ms=0 250ms=0 300ms=0 350ms=0 400ms=0 450ms=0 500ms=0 550ms=0 600ms=0 650ms=0 700ms=0 750ms=0 800ms=0 850ms=0 900ms=0 950ms=0 1000ms=0 1050ms=0 1100ms=0 1150ms=0 1200ms=0 1250ms=0 1300ms=0 1350ms=0 1400ms=0 1450ms=0 1500ms=0 1550ms=0 1600ms=0 1650ms=0 1700ms=0 1750ms=0 1800ms=0 1850ms=0 1900ms=0 1950ms=0 2000ms=0 2050ms=0 2100ms=0 2150ms=0 2200ms=0 2250ms=0 2300ms=0 2350ms=0 2400ms=0 2450ms=0 2500ms=0 2550ms=0 2600ms=0 2650ms=0 2700ms=0 2750ms=0 2800ms=0 2850ms=0 2900ms=0 2950ms=0 3000ms=0 3050ms=0 3100ms=0 3150ms=0 3200ms=0 3250ms=0 3300ms=0 3350ms=0 3400ms=0 3450ms=0 3500ms=0 3550ms=0 3600ms=0 3650ms=0 3700ms=0 3750ms=0 3800ms=0 3850ms=0 3900ms=0 3950ms=0 4000ms=0 4050ms=0 4100ms=0 4150ms=0 4200ms=0 4250ms=0 4300ms=0 4350ms=0 4400ms=0 4450ms=0 4500ms=0 4550ms=0 4600ms=0 4650ms=0 4700ms=0 4750ms=0 4800ms=0 4850ms=0 4900ms=0 4950ms=0
+50th gpu percentile: 7ms
+90th gpu percentile: 25ms
+95th gpu percentile: 4950ms
+99th gpu percentile: 4950ms
+GPU HISTOGRAM: 1ms=0 2ms=0 3ms=3 4ms=6 5ms=0 6ms=0 7ms=1 8ms=0 9ms=1 10ms=1 11ms=0 12ms=0 13ms=0 14ms=0 15ms=0 16ms=0 17ms=0 18ms=1 19ms=0 20ms=1 21ms=0 22ms=1 23ms=1 24ms=1 25ms=1 4950ms=1
+
+
+
+---PROFILEDATA---
+Flags,FrameTimelineVsyncId,IntendedVsync,Vsync,InputEventId,HandleInputStart,AnimationStart,PerformTraversalsStart,DrawStart,FrameDeadline,FrameStartTime,FrameInterval,WorkloadTarget,SyncQueued,SyncStart,IssueDrawCommandsStart,SwapBuffers,FrameCompleted,DequeueBufferDuration,QueueBufferDuration,GpuCompleted,SwapBuffersCompleted,DisplayPresentTime,CommandSubmissionCompleted,
+0,450924,13494504783338,13494504783338,0,13494506801000,13494506817600,13494510140800,13494510399500,13494521450004,13494506790800,16666666,16666666,13494514505800,13494515809900,13494516055800,13494521215300,13494524166600,244400,496300,13494524166600,13494523858400,0,13494521215300,
+0,450948,13495721449956,13495721449956,0,13495722936900,13495722953600,13495723604100,13495723671700,13495738116622,13495722925700,16666666,16666666,13495724237400,13495724759900,13495724898100,13495727821500,13495730830200,91400,1161000,13495730830200,13495730389200,0,13495727821500,
+0,450963,13495888116616,13495888116616,0,13495890427600,13495890446400,13495890948100,13495891021900,13495904783282,13495890416900,16666666,16666666,13495891491600,13495892189500,13495892319200,13495894086600,13495902773700,79200,725800,13495902773700,13495896088500,0,13495894086600,
+0,450978,13496004783278,13496004783278,0,13496006926000,13496006944700,13496007437300,13496007495300,13496021449944,13496006905400,16666666,16666666,13496007963100,13496008437100,13496009080200,13496011400000,13496014554500,568500,368300,13496014554500,13496013234900,0,13496011400000,
+0,450986,13496021449944,13496021449944,0,13496023886200,13496023910600,13496025063100,13496025139200,13496038116610,13496023873300,16666666,16666666,13496025798600,13496026265400,13496026396600,13496029790600,13496052347800,473800,766900,13496052347800,13496049386700,0,13496029790600,
+0,451001,13496088116608,13496088116608,0,13496090109200,13496090125500,13496090576400,13496090642000,13496104783274,13496090098700,16666666,16666666,13496091108300,13496091608100,13496092108100,13496094723200,13496097666700,82500,775100,13496097666700,13496096871100,0,13496094723200,
+0,451016,13496121449940,13496121449940,0,13496123782800,13496123801300,13496124948600,13496125010600,13496138116606,13496123770900,16666666,16666666,13496125555300,13496128901900,13496129040400,13496131474700,13496134213300,92500,686500,13496134213300,13496133130500,0,13496131474700,
+0,451024,13496138116606,13496138116606,0,13496139523500,13496139541300,13496140721300,13496140797900,13496154783272,13496139511000,16666666,16666666,13496141233800,13496141640000,13496141775300,13496144160100,13496165859900,85400,338700,13496165859900,13496162980400,0,13496144160100,
+0,451039,13496188116604,13496188116604,0,13496189839800,13496189862300,13496190351200,13496190452900,13496204783270,13496189830100,16666666,16666666,13496190863300,13496191269700,13496191409400,13496194747400,13496200775700,440700,961300,13496200775700,13496197698100,0,13496194747400,
+0,451054,13496621449920,13496621449920,0,13496623048600,13496623065400,13496631283800,13496631633600,13496638116586,13496623039400,16666666,16666666,13496645975300,13496647398600,13496647633300,13496651047300,13496655339500,73100,1741900,13496654929300,13496655339500,0,13496651047300,
+0,451061,13496638116586,13496638116586,0,13496649374800,13496649391700,13496656027500,13496656089500,13496688116584,13496649363300,16666666,16666666,13496661551000,13496662489400,13496662618200,13496665681900,13496685461700,1022000,582600,13496685461700,13496682888900,0,13496665681900,
+0,451069,13496654783252,13496654783252,0,13496663434800,13496663454400,13496665617400,13496665858000,13496704783250,13496663424200,16666666,16666666,13496665988600,13496683505700,13496683708200,13496688432000,13496718633100,19761600,867000,13496705880800,13496718633100,0,13496688432000,
+0,451076,13496671449918,13496671449918,0,13496685430700,13496685453000,13496688506700,13496688572900,13496738116582,13496685411900,16666666,16666666,13496689157500,13496719213800,13496719364000,13496740570100,13496765563600,71600,380500,13496765563600,13496762034600,0,13496740570100,
+0,451091,13496688116584,13496704783250,0,13496720232500,13496720249700,13496720827000,13496720892300,13496788116580,13496720183700,16666666,16666666,13496721709700,13496762685600,13496762825600,13496766659000,13496798338200,30722900,316300,13496769774300,13496798338200,0,13496766659000,
+0,451100,13496721449916,13496754783248,0,13496763779500,13496763803900,13496764441800,13496764507600,13496804783246,13496763719700,16666666,16666666,13496765168100,13496800683100,13496800814700,13496803066400,13496830281000,72200,904500,13496830281000,13496823263900,0,13496803066400,
+0,451108,13496771449914,13496788116580,0,13496801293500,13496801316500,13496801840600,13496801905900,13496854783244,13496801249400,16666666,16666666,13496802066800,13496823848200,13496824127100,13496827810400,13496865685500,36095100,530500,13496830944700,13496865685500,0,13496827810400,
+0,451116,13496804783246,13496821449912,0,13496825204000,13496825232200,13496826166600,13496826258300,13496871449910,13496824964200,16666666,16666666,13496826399600,13496866393400,13496866523900,13496868784800,13496898399200,27658500,392900,13496872607100,13496898399200,0,13496868784800,
+0,451124,13496838116578,13496854783244,0,13496866975300,13496866993000,13496867522500,13496867575600,13496904783242,13496866930700,16666666,16666666,13496867716100,13496899214300,13496899464300,13496902273900,13496925674900,76700,521100,13496925674900,13496923392300,0,13496902273900,
+0,451133,13496871449910,13496888116576,0,13496900178500,13496900199400,13496901052400,13496901102900,13496954783240,13496900133300,16666666,16666666,13496901250600,13496923930200,13496925106300,13496928119000,13496964311400,28238200,358400,13496937352800,13496964311400,0,13496928119000,
+---PROFILEDATA---
+
+
+View hierarchy:
+
+  app.luma.gallery/app.luma.app.MainActivity/android.view.ViewRootImpl@951e3ff
+  8 views, 13.28 kB of render nodes
+
+
+Total ViewRootImpl   : 1
+Total attached Views : 8
+Total RenderNode     : 13.28 kB (used) / 37.35 kB (capacity)

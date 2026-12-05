@@ -1,0 +1,80 @@
+{
+  "measuredAt": "2026-12-04T00:03:03.499Z",
+  "device": {
+    "serial": "emulator-5554",
+    "model": "sdk_gphone64_x86_64",
+    "api": "36"
+  },
+  "package": "app.luma.gallery",
+  "seed": 3000,
+  "libraryCount": 3000,
+  "collage": {
+    "openMs": 55569,
+    "saveMs": 6502,
+    "buckets": {
+      "open": {
+        "gfx": {
+          "frames": 122,
+          "janky": 83,
+          "jankyPercent": 68.03,
+          "p50": 53,
+          "p90": 73,
+          "p95": 105,
+          "p99": 200,
+          "missedVsync": 43,
+          "slowUiThread": 51,
+          "slowBitmapUpload": 0
+        },
+        "pssKb": 106354
+      },
+      "edit": {
+        "gfx": {
+          "frames": 31,
+          "janky": 17,
+          "jankyPercent": 54.84,
+          "p50": 44,
+          "p90": 69,
+          "p95": 81,
+          "p99": 93,
+          "missedVsync": 5,
+          "slowUiThread": 11,
+          "slowBitmapUpload": 0
+        },
+        "pssKb": 113516
+      },
+      "save": {
+        "gfx": {
+          "frames": 15,
+          "janky": 9,
+          "jankyPercent": 60,
+          "p50": 40,
+          "p90": 65,
+          "p95": 69,
+          "p99": 69,
+          "missedVsync": 2,
+          "slowUiThread": 5,
+          "slowBitmapUpload": 0
+        },
+        "pssKb": 229917
+      }
+    }
+  },
+  "collection": {
+    "writeMs": 23170,
+    "bucket": {
+      "gfx": {
+        "frames": 117,
+        "janky": 61,
+        "jankyPercent": 52.14,
+        "p50": 44,
+        "p90": 85,
+        "p95": 105,
+        "p99": 150,
+        "missedVsync": 28,
+        "slowUiThread": 32,
+        "slowBitmapUpload": 0
+      },
+      "pssKb": 110359
+    }
+  }
+}

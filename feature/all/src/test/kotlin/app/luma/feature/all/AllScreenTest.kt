@@ -3,16 +3,17 @@ package app.luma.feature.all
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
@@ -28,6 +29,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -38,6 +40,7 @@ import androidx.room3.Room
 import app.luma.core.common.Outcome
 import app.luma.core.data.CatalogMediaRepository
 import app.luma.core.data.CatalogTimelineRepository
+import app.luma.core.data.TimelineRepository
 import app.luma.core.data.api.ShareFacts
 import app.luma.core.data.api.ShareFactsRepository
 import app.luma.core.data.api.VaultMoveResult
@@ -62,9 +65,13 @@ import app.luma.core.media.MediaChangeObserver
 import app.luma.core.media.MediaPermissions
 import app.luma.core.media.date.ExifDateReader
 import app.luma.core.media.mediastore.MediaStoreVolumes
+import app.luma.core.model.CollectionId
 import app.luma.core.model.MediaAccessLevel
+import app.luma.core.model.MediaCollection
 import app.luma.core.model.MediaId
 import app.luma.core.model.MediaItem
+import app.luma.core.model.MediaSort
+import app.luma.core.model.TimelineLayout
 import app.luma.core.model.UndoToken
 import app.luma.core.preferences.SettingKeys
 import app.luma.designsystem.theme.LumaTheme
@@ -232,13 +239,17 @@ class AllScreenTest {
     /** Owned by a store so tearDown can clear it before the database closes. */
     private val store = ViewModelStore()
 
-    private fun viewModel(thumbnails: ThumbnailPipeline = pipeline): AllViewModel =
+    private fun viewModel(
+        thumbnails: ThumbnailPipeline = pipeline,
+        timeline: TimelineRepository = CatalogTimelineRepository(db, Dispatchers.Default),
+        collections: app.luma.core.data.api.CollectionsRepository = NoCollections,
+    ): AllViewModel =
         ViewModelProvider.create(
                 store,
                 viewModelFactory {
                     initializer {
                         AllViewModel(
-                            CatalogTimelineRepository(db, Dispatchers.Default),
+                            timeline,
                             VaultTimelineRepository(db, Dispatchers.Default),
                             CatalogMediaRepository(db.mediaDao(), NoVaultSession),
                             sync,
@@ -246,6 +257,7 @@ class AllScreenTest {
                             NoVaultSession,
                             NoVaultSetup,
                             NoShareFacts,
+                            collections,
                             trash,
                             thumbnails,
                             settings,
@@ -326,6 +338,39 @@ class AllScreenTest {
     }
 
     private fun total() = compositions.values.sumOf { it.get() }
+
+    @Test
+    fun coldCatalogWaitPaintsASkeletonUntilRealRowsAreReady() {
+        val gate = CompletableDeferred<Unit>()
+        val catalog = CatalogTimelineRepository(db, Dispatchers.Default)
+        val blocked =
+            object : TimelineRepository by catalog {
+                override suspend fun layout(sort: MediaSort): TimelineLayout {
+                    gate.await()
+                    return catalog.layout(sort)
+                }
+            }
+        val vm = viewModel(timeline = blocked)
+        rule.setContent {
+            LumaTheme(reducedMotion = true) {
+                AllScreen(onOpenMedia = {}, viewModel = vm)
+            }
+        }
+        rule.onNodeWithContentDescription("View options").assertIsDisplayed()
+        val loading = rule.onNodeWithTag("all_loading_grid").assertIsDisplayed()
+        assertFalse("the data gate must still be holding the catalog", vm.ready)
+        // Prove the body paints placeholders, not just a tagged empty container. Reduced motion
+        // makes the shared skeleton static, so this also covers its non-shimmering path.
+        val pixels = loading.captureToImage().toPixelMap()
+        val colors = mutableSetOf<Long>()
+        for (y in 0 until pixels.height step 16) {
+            for (x in 0 until pixels.width step 16) colors += pixels[x, y].value.toLong()
+        }
+        assertTrue("cold loading must paint a contact sheet", colors.size > 1)
+        gate.complete(Unit)
+        rule.waitUntil(WARMUP_TIMEOUT) { vm.ready && vm.window.layout.mediaCount == 3_000 }
+        rule.onNodeWithTag("all_loading_grid").assertDoesNotExist()
+    }
 
     @Test
     fun hostAccessPanelReplacesTheLegacyPanelWhenNoPhotosAreVisible() {
@@ -521,19 +566,13 @@ class AllScreenTest {
     fun aDayHeaderDoesNotBlockTheGridScroll() {
         show()
         val before =
-            rule.onAllNodesWithContentDescription("Photo")[0]
-                .getUnclippedBoundsInRoot()
-                .top
-                .value
+            rule.onAllNodesWithContentDescription("Photo")[0].getUnclippedBoundsInRoot().top.value
         // The header owns a long-press recognizer; it must stay passive, so a drag that starts on
         // the date still reaches the grid instead of becoming a dead strip.
         rule.onNodeWithTag(dayHeaderTag(0)).performTouchInput { swipeUp() }
         rule.waitForIdle()
         val after =
-            rule.onAllNodesWithContentDescription("Photo")[0]
-                .getUnclippedBoundsInRoot()
-                .top
-                .value
+            rule.onAllNodesWithContentDescription("Photo")[0].getUnclippedBoundsInRoot().top.value
         assertTrue("a header drag must scroll the grid: $before -> $after", after < before)
     }
 
@@ -556,6 +595,25 @@ class AllScreenTest {
             assertTrue(spans[0].start >= 0f && spans[0].endInclusive <= 1f)
             assertTrue(spans[0].endInclusive > spans[0].start)
         }
+    }
+
+    @Test
+    fun createCollectionWritesTheSelectionInPickOrder() {
+        val collections = RecordingCollections()
+        val vm = viewModel(collections = collections)
+        rule.runOnUiThread { vm.onScreenStart(GridSurface.Library, null, null) }
+        rule.waitUntil(WARMUP_TIMEOUT) { vm.ready && vm.window.layout.mediaCount >= 3 }
+        val first = requireNotNull(vm.window.peek(0)).id
+        val second = requireNotNull(vm.window.peek(1)).id
+        // Picked in reverse: the write must follow the owner's order, not id order.
+        val selection = SelectionState()
+        selection.start(second.value)
+        selection.set(first.value, true)
+        vm.createCollection("Trip", selection.snapshot(), vm.window.layout, selection.changeToken)
+        rule.waitUntil(WARMUP_TIMEOUT) { collections.created.isNotEmpty() }
+        val (name, ids) = collections.created.single()
+        assertEquals("Trip", name)
+        assertEquals(listOf(second, first), ids)
     }
 
     @Test
@@ -590,22 +648,30 @@ class AllScreenTest {
         assertEquals("selection must not reflow the grid", before, after)
     }
 
-    /** Every selected photo carries the viewer affordance; two selections must show two. */
+    /** While selecting, every tile carries the viewer affordance: selected or not. */
     @Test
-    fun everySelectedPhotoCarriesTheViewerAffordance() {
+    fun everyPhotoCarriesTheViewerAffordanceWhileSelecting() {
         val selection = SelectionState()
         show(selection = selection)
         rule.onAllNodesWithContentDescription("Photo")[0].performTouchInput { longClick() }
         rule.mainClock.advanceTimeBy(300)
         rule.waitForIdle()
-        rule.onAllNodesWithContentDescription("Open in viewer").assertCountEquals(1)
+        val photos = rule.onAllNodesWithContentDescription("Photo").fetchSemanticsNodes().size
+        val open =
+            rule.onAllNodesWithContentDescription("Open in viewer").fetchSemanticsNodes().size
+        assertTrue(
+            "every composed tile carries the affordance (open=$open, photos=$photos)",
+            open >= photos,
+        )
 
-        // Tap a second photo in selection mode; it must get its own disc, not only the anchor.
+        // Tap a second photo in selection mode; both stay selected and both keep their disc.
         rule.onAllNodesWithContentDescription("Photo")[1].performClick()
         rule.mainClock.advanceTimeBy(300)
         rule.waitForIdle()
         assertEquals(2, selection.count)
-        rule.onAllNodesWithContentDescription("Open in viewer").assertCountEquals(2)
+        val openAfter =
+            rule.onAllNodesWithContentDescription("Open in viewer").fetchSemanticsNodes().size
+        assertTrue("no tile loses the affordance (open=$openAfter)", openAfter >= photos)
     }
 
     @Test
@@ -616,7 +682,7 @@ class AllScreenTest {
         rule.onAllNodesWithContentDescription("Photo")[0].performTouchInput { longClick() }
         rule.mainClock.advanceTimeBy(300)
         rule.waitForIdle()
-        rule.onNodeWithContentDescription("Open in viewer").performClick()
+        rule.onAllNodesWithContentDescription("Open in viewer")[0].performClick()
         rule.runOnIdle {
             assertTrue("expand opens the pressed photo", opened != null)
             assertTrue("the grid stays in selection mode for Back", selection.active)
@@ -633,8 +699,8 @@ class AllScreenTest {
 
         rule.onAllNodesWithContentDescription("Photo")[0].performTouchInput { longClick() }
         rule.waitForIdle()
-        // Density-independent reachability: the bar's Open exists even where a tile has no
-        // expand disc (dense grids), and it is the leading action.
+        // The bar's Open is the full-size reachability path at every density; the tile discs are
+        // the direct path, and they now exist on every tile while selecting.
         rule.onNodeWithText("Open").assertExists().performClick()
         rule.runOnIdle {
             assertEquals(first, opened)
@@ -775,7 +841,7 @@ class AllScreenTest {
         rule.onAllNodesWithContentDescription("Photo")[0].performTouchInput { longClick() }
         rule.onNodeWithText("Use photos").assertIsNotEnabled()
         rule.onNodeWithText("Share").assertDoesNotExist()
-        rule.onNodeWithText("All").assertDoesNotExist()
+        rule.onNodeWithContentDescription("View options").assertDoesNotExist()
         rule.onNodeWithContentDescription("Cancel selection").performClick()
         rule.waitForIdle()
         assertTrue(cancelled)
@@ -830,6 +896,37 @@ class AllScreenTest {
         assertTrue(
             "The rail must not occlude photo accessibility nodes: $bounds",
             (bounds.right - bounds.left).value <= 48f,
+        )
+    }
+
+    @Test
+    fun noWideSilentSemanticsNodeCoversThePhotoGrid() {
+        show()
+        val density = rule.density
+        // The date rail's drawing layer is full-width. It must not become a semantics node: on
+        // device a blank node of that size covered the grid and Android exported only the rows
+        // above and below it (6 of ~15 tiles). A real tile is clickable or labelled, and the grid
+        // itself has children, so a wide childless node with neither is an overlay leak.
+        val wideLimit = with(density) { 150.dp.toPx() }
+        val silent =
+            rule
+                .onAllNodes(
+                    SemanticsMatcher("wide blank-description overlay") { node ->
+                        val description =
+                            if (node.config.contains(SemanticsProperties.ContentDescription))
+                                node.config[SemanticsProperties.ContentDescription]
+                            else null
+                        node.boundsInRoot.width > wideLimit &&
+                            node.boundsInRoot.height > wideLimit &&
+                            !description.isNullOrEmpty() &&
+                            description.all { it.isBlank() }
+                    },
+                    useUnmergedTree = true,
+                )
+                .fetchSemanticsNodes()
+        assertTrue(
+            "no full-size silent node may sit over the grid: ${silent.map { it.boundsInRoot }}",
+            silent.isEmpty(),
         )
     }
 
@@ -1098,4 +1195,102 @@ private object NoShareFacts : ShareFactsRepository {
     override suspend fun facts(ids: List<MediaId>) = ShareFacts(0, 0, 0, 0)
 
     override suspend fun items(ids: List<MediaId>): List<MediaItem> = emptyList()
+}
+
+/** Collections are irrelevant to the All grid tests; the sheet sees an honest empty catalog. */
+/** Records the exact collection write so the Create flow can be asserted. */
+private class RecordingCollections : app.luma.core.data.api.CollectionsRepository {
+    val created = mutableListOf<Pair<String, List<MediaId>>>()
+
+    override fun observeCollections() = MutableStateFlow(emptyList<MediaCollection>())
+
+    override fun observeCollection(id: CollectionId) = MutableStateFlow<MediaCollection?>(null)
+
+    override fun observeCollectionsOf(id: MediaId) = MutableStateFlow(emptyList<CollectionId>())
+
+    override suspend fun mediaPage(
+        id: CollectionId,
+        sort: MediaSort,
+        after: app.luma.core.model.TimelineItem?,
+        limit: Int,
+    ) = emptyList<app.luma.core.model.TimelineItem>()
+
+    override suspend fun createManual(name: String, initial: List<MediaId>): Outcome<CollectionId> {
+        created += name to initial
+        return Outcome.Success(CollectionId(100L + created.size))
+    }
+
+    override suspend fun createLive(
+        name: String,
+        query: app.luma.core.model.SearchQuery,
+    ): Outcome<CollectionId> = Outcome.Failure(app.luma.core.common.LumaError.NotFound)
+
+    override suspend fun rename(id: CollectionId, name: String): Outcome<Unit> =
+        Outcome.Failure(app.luma.core.common.LumaError.NotFound)
+
+    override suspend fun updateQuery(
+        id: CollectionId,
+        query: app.luma.core.model.SearchQuery,
+    ): Outcome<Unit> = Outcome.Failure(app.luma.core.common.LumaError.NotFound)
+
+    override suspend fun setCover(id: CollectionId, cover: MediaId?): Outcome<Unit> =
+        Outcome.Failure(app.luma.core.common.LumaError.NotFound)
+
+    override suspend fun setPinned(id: CollectionId, pinned: Boolean): Outcome<Unit> =
+        Outcome.Failure(app.luma.core.common.LumaError.NotFound)
+
+    override suspend fun add(id: CollectionId, items: List<MediaId>) =
+        Outcome.Success(UndoToken(1L))
+
+    override suspend fun remove(id: CollectionId, items: List<MediaId>) =
+        Outcome.Success(UndoToken(1L))
+
+    override suspend fun delete(id: CollectionId) = Outcome.Success(UndoToken(1L))
+
+    override suspend fun undo(token: UndoToken) = Outcome.Success(Unit)
+}
+
+private object NoCollections : app.luma.core.data.api.CollectionsRepository {
+    override fun observeCollections() = MutableStateFlow(emptyList<MediaCollection>())
+
+    override fun observeCollection(id: CollectionId) = MutableStateFlow<MediaCollection?>(null)
+
+    override fun observeCollectionsOf(id: MediaId) = MutableStateFlow(emptyList<CollectionId>())
+
+    override suspend fun mediaPage(
+        id: CollectionId,
+        sort: MediaSort,
+        after: app.luma.core.model.TimelineItem?,
+        limit: Int,
+    ) = emptyList<app.luma.core.model.TimelineItem>()
+
+    override suspend fun createManual(name: String, initial: List<MediaId>) =
+        Outcome.Failure(app.luma.core.common.LumaError.NotFound)
+
+    override suspend fun createLive(name: String, query: app.luma.core.model.SearchQuery) =
+        Outcome.Failure(app.luma.core.common.LumaError.NotFound)
+
+    override suspend fun rename(id: CollectionId, name: String) =
+        Outcome.Failure(app.luma.core.common.LumaError.NotFound)
+
+    override suspend fun updateQuery(id: CollectionId, query: app.luma.core.model.SearchQuery) =
+        Outcome.Failure(app.luma.core.common.LumaError.NotFound)
+
+    override suspend fun setCover(id: CollectionId, cover: MediaId?) =
+        Outcome.Failure(app.luma.core.common.LumaError.NotFound)
+
+    override suspend fun setPinned(id: CollectionId, pinned: Boolean) =
+        Outcome.Failure(app.luma.core.common.LumaError.NotFound)
+
+    override suspend fun add(id: CollectionId, items: List<MediaId>) =
+        Outcome.Failure(app.luma.core.common.LumaError.NotFound)
+
+    override suspend fun remove(id: CollectionId, items: List<MediaId>) =
+        Outcome.Failure(app.luma.core.common.LumaError.NotFound)
+
+    override suspend fun delete(id: CollectionId) =
+        Outcome.Failure(app.luma.core.common.LumaError.NotFound)
+
+    override suspend fun undo(token: UndoToken) =
+        Outcome.Failure(app.luma.core.common.LumaError.NotFound)
 }

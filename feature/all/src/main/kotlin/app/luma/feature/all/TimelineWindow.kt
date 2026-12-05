@@ -84,11 +84,25 @@ class TimelineWindow(
         }
     }
 
+    /** Waits for speculative metadata only; visible cells and navigation never wait on this. */
+    suspend fun awaitLoaded(from: Int, to: Int) {
+        if (to < from || layout.mediaCount == 0) return
+        ensureLoaded(from, to)
+        val end = layout.mediaCount - 1
+        val firstBlock = from.coerceIn(0, end) / BLOCK
+        val lastBlock = to.coerceIn(0, end) / BLOCK
+        for (block in firstBlock..lastBlock) slots.getOrNull(block)?.job?.join()
+    }
+
     /**
      * Loads the blocks around [ordinal] of [next] and then publishes [next] together with them.
      * Suspends until the anchor's rows are resident.
      */
-    suspend fun replace(next: TimelineLayout, ordinal: Int) {
+    suspend fun replace(
+        next: TimelineLayout,
+        ordinal: Int,
+        canPublish: () -> Boolean = { true },
+    ): Boolean {
         val fresh = arrayOfNulls<Slot>(blockCount(next))
         if (next.mediaCount > 0) {
             val center = ordinal.coerceIn(0, next.mediaCount - 1) / BLOCK
@@ -99,12 +113,16 @@ class TimelineWindow(
                 previous = block.items.lastOrNull()
             }
         }
+        // A new gesture may have begun while the block queries were suspended. Never swap
+        // insert geometry under it, even if the caller was idle before the first read.
+        if (!canPublish()) return false
         Snapshot.withMutableSnapshot {
             slots.forEach { it?.job?.cancel() }
             slots = fresh
             layout = next
             stale = false
         }
+        return true
     }
 
     private fun slotFor(block: Int): Slot? {

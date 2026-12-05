@@ -1,0 +1,129 @@
+{
+  "measuredAt": "2026-12-04T16:52:49.336Z",
+  "device": {
+    "serial": "51031VDAQ0008S",
+    "model": "Pixel 9",
+    "api": "37"
+  },
+  "package": "app.luma.gallery",
+  "seed": 0,
+  "libraryCount": 22065,
+  "collage": {
+    "openMs": 68662,
+    "saveMs": 7748,
+    "routeMs": 6675,
+    "buckets": {
+      "open": {
+        "gfx": {
+          "frames": 205,
+          "janky": 6,
+          "jankyPercent": 2.93,
+          "p50": 8,
+          "p90": 11,
+          "p95": 17,
+          "p99": 40,
+          "missedVsync": 0,
+          "slowUiThread": 5,
+          "slowBitmapUpload": 0
+        },
+        "pssKb": 194778
+      },
+      "edit": {
+        "gfx": {
+          "frames": 29,
+          "janky": 3,
+          "jankyPercent": 10.34,
+          "p50": 6,
+          "p90": 25,
+          "p95": 34,
+          "p99": 36,
+          "missedVsync": 0,
+          "slowUiThread": 3,
+          "slowBitmapUpload": 0
+        },
+        "pssKb": 190185
+      },
+      "save": {
+        "gfx": {
+          "frames": 20,
+          "janky": 1,
+          "jankyPercent": 5,
+          "p50": 5,
+          "p90": 9,
+          "p95": 19,
+          "p99": 19,
+          "missedVsync": 0,
+          "slowUiThread": 1,
+          "slowBitmapUpload": 0
+        },
+        "pssKb": 233932
+      },
+      "route": {
+        "gfx": {
+          "frames": 15,
+          "janky": 1,
+          "jankyPercent": 6.67,
+          "p50": 8,
+          "p90": 19,
+          "p95": 24,
+          "p99": 24,
+          "missedVsync": 0,
+          "slowUiThread": 1,
+          "slowBitmapUpload": 0
+        },
+        "pssKb": 191933
+      }
+    }
+  },
+  "editor": {
+    "openMs": 8014,
+    "buckets": {
+      "open": {
+        "gfx": {
+          "frames": 10,
+          "janky": 1,
+          "jankyPercent": 10,
+          "p50": 10,
+          "p90": 53,
+          "p95": 53,
+          "p99": 53,
+          "missedVsync": 0,
+          "slowUiThread": 1,
+          "slowBitmapUpload": 0
+        },
+        "pssKb": 238291
+      },
+      "adjust": {
+        "gfx": {
+          "frames": 8,
+          "janky": 1,
+          "jankyPercent": 12.5,
+          "p50": 10,
+          "p90": 28,
+          "p95": 28,
+          "p99": 28,
+          "missedVsync": 0,
+          "slowUiThread": 1,
+          "slowBitmapUpload": 0
+        },
+        "pssKb": 246044
+      },
+      "drag": {
+        "gfx": {
+          "frames": 15,
+          "janky": 1,
+          "jankyPercent": 6.67,
+          "p50": 10,
+          "p90": 23,
+          "p95": 36,
+          "p99": 36,
+          "missedVsync": 0,
+          "slowUiThread": 1,
+          "slowBitmapUpload": 0
+        },
+        "pssKb": 248752
+      }
+    }
+  },
+  "collection": null
+}

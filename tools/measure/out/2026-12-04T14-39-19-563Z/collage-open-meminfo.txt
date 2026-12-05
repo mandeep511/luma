@@ -1,0 +1,5 @@
+Applications Memory Usage (in Kilobytes):
+Uptime: 1244689 Realtime: 1244689
+
+** MEMINFO in pid 5785 [app.luma.gallery] **
+Got IoException! java.io.IOException: Timeout

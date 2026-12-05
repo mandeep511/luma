@@ -44,6 +44,7 @@ import app.luma.designsystem.component.LumaTileExpandButton
 import app.luma.designsystem.component.LumaTileSelection
 import app.luma.designsystem.component.lumaScrollIndicator
 import app.luma.designsystem.theme.LumaTheme
+import kotlinx.coroutines.flow.collectLatest
 
 /** Item kinds, as constants so `contentType` never allocates and cells are recycled per kind. */
 internal object GridContentType {
@@ -309,10 +310,11 @@ private fun MediaCell(
                         failure == ThumbnailResult.Failed.Reason.SourceUnavailable,
             )
     val onExpand = actions.onExpand
-    // The expand affordance is a second target inside the cell, present on **every** selected
-    // tile. Dense grids shrink its target rather than dropping it, so a photo never loses the one
-    // way to inspect it without toggling.
-    val expandable = onExpand != null && selection.active && selected
+    // The expand affordance is a second target inside the cell, present on **every** tile while
+    // the grid is selecting. Dense grids shrink its target rather than dropping it, so a photo
+    // never loses the one way to inspect it without toggling its ring.
+    val expandable = onExpand != null && selection.active
+    val expandSubdued = !selected
     val compactExpand = cellPx < with(LocalDensity.current) { EXPAND_MIN_CELL.toPx() }
     // One lambda per item binding and hole value, so a hole change makes the tile node redraw. The
     // node disables auto-invalidation; the value in the key is the explicit edge.
@@ -354,6 +356,7 @@ private fun MediaCell(
                 contentDescription = stringResource(R.string.all_open_in_viewer),
                 onClick = { onExpand?.invoke(item) },
                 compact = compactExpand,
+                subdued = expandSubdued,
                 modifier = Modifier.align(Alignment.BottomEnd),
             )
             // A selected tile already wears its selection ring; the reveal halo would be a second
@@ -412,13 +415,14 @@ internal fun PrefetchEffect(
         var handle: PrefetchHandle? = null
         var last = grid.firstVisibleItemIndex
         try {
-            snapshotFlow { grid.firstVisibleItemIndex }
-                .collect { first ->
+            snapshotFlow { window.layout to grid.firstVisibleItemIndex }
+                .collectLatest { (layout, first) ->
+                    handle?.cancel()
+                    handle = null
                     val forward = first >= last
                     last = first
-                    val layout = window.layout
                     val visible = grid.layoutInfo.visibleItemsInfo
-                    if (visible.isEmpty() || layout.mediaCount == 0) return@collect
+                    if (visible.isEmpty() || layout.mediaCount == 0) return@collectLatest
                     val edge =
                         (if (forward) visible.last().index else visible.first().index) -
                             AllViewModel.FIRST_TIMELINE_INDEX
@@ -430,13 +434,15 @@ internal fun PrefetchEffect(
                     val span = PREFETCH_ROWS * columns
                     val from = if (forward) o + 1 else (o - span).coerceAtLeast(0)
                     val to = if (forward) (o + span).coerceAtMost(layout.mediaCount - 1) else o - 1
-                    window.ensureLoaded(
+                    if (to < from) return@collectLatest
+                    window.awaitLoaded(
                         from - TimelineWindow.BLOCK / 4,
                         to + TimelineWindow.BLOCK / 4,
                     )
-                    if (to < from) return@collect
+                    if (window.layout !== layout) return@collectLatest
                     val requests = ArrayList<ThumbnailRequest>(to - from + 1)
-                    for (ordinal in from..to) {
+                    val ahead = if (forward) from..to else to downTo from
+                    for (ordinal in ahead) {
                         val item = window.peek(ordinal) ?: continue
                         requests +=
                             ThumbnailRequest(
@@ -447,7 +453,6 @@ internal fun PrefetchEffect(
                                 LoadPriority.Prefetch,
                             )
                     }
-                    handle?.cancel()
                     handle = pipeline.prefetch(requests)
                 }
         } finally {

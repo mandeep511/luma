@@ -1,0 +1,67 @@
+Applications Memory Usage (in Kilobytes):
+Uptime: 11994722 Realtime: 11994722
+
+** MEMINFO in pid 28373 [app.luma.gallery] **
+                   Pss  Private  Private  SwapPss      Rss     Heap     Heap     Heap
+                 Total    Dirty    Clean    Dirty    Total     Size    Alloc     Free
+                ------   ------   ------   ------   ------   ------   ------   ------
+  Native Heap   169693   169556       76       68   170404   188900   178695     6065
+  Dalvik Heap    11671     6100     5440       42    12176    13211     6606     6605
+ Dalvik Other     3359     2468       52        2     4628                           
+        Stack      852      852        0        0      856                           
+       Ashmem      183        0        0        0      412                           
+    Other dev       36        4       12        0      308                           
+     .so mmap    20801     1104    12460       39    44928                           
+    .jar mmap    11479        0     3088        0    40108                           
+    .apk mmap     6758        0      800        0    12848                           
+    .ttf mmap      582        0      292        0      980                           
+    .dex mmap      196        0        0        0     1112                           
+    .oat mmap     2588        0      532        0    11984                           
+    .art mmap     7075     1624     4056      350    20488                           
+   Other mmap     1454        4      620        0     2824                           
+      Unknown      749      652        4        0     1100                           
+        TOTAL   237977   182364    27432      501   325156   202111   185301    12670
+ 
+ App Summary
+                       Pss(KB)                        Rss(KB)
+                        ------                         ------
+           Java Heap:    11780                          32664
+         Native Heap:   169556                         170404
+                Code:    18304                         113636
+               Stack:      852                            856
+            Graphics:        0                              0
+       Private Other:     9304
+              System:    28181
+             Unknown:                                    7596
+ 
+           TOTAL PSS:   237977            TOTAL RSS:   325156       TOTAL SWAP PSS:      501
+ 
+ Objects
+               Views:        8         ViewRootImpl:        1
+         AppContexts:        5           Activities:        1
+              Assets:       21        AssetManagers:        0
+       Local Binders:       32        Proxy Binders:       62
+       Parcel memory:       10         Parcel count:       43
+    Death Recipients:        2             WebViews:        0
+ 
+ Native Allocations
+                         Count                       Total(kB)
+                        ------                         ------
+   Bitmap (malloced):       34                          32420
+Bitmap (nonmalloced):       27                            108
+    Other (malloced):      798                             74
+ Other (nonmalloced):      104                             74
+ 
+ SQL
+         MEMORY_USED:      389
+  PAGECACHE_OVERFLOW:      135          MALLOC_SIZE:       46
+ 
+ DATABASES
+      pgsz     dbsz   Lookaside(b) cache hits cache misses cache size  Dbname
+PER CONNECTION STATS
+         4      104             98   141   140    25  /data/user/0/app.luma.gallery/no_backup/androidx.work.workdb
+         4        8                    0     0     0    (attached) temp
+         4      104             76    13    32     8  /data/user/0/app.luma.gallery/no_backup/androidx.work.workdb (1)
+POOL STATS
+     cache hits  cache misses    cache size  Dbname
+            154           176           330  /data/user/0/app.luma.gallery/no_backup/androidx.work.workdb

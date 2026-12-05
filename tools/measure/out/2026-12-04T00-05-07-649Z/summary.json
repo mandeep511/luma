@@ -1,0 +1,96 @@
+{
+  "measuredAt": "2026-12-04T00:08:04.935Z",
+  "device": {
+    "serial": "emulator-5554",
+    "model": "sdk_gphone64_x86_64",
+    "api": "36"
+  },
+  "package": "app.luma.gallery",
+  "seed": 3000,
+  "libraryCount": 3000,
+  "collage": {
+    "openMs": 55476,
+    "saveMs": 6395,
+    "routeMs": 5697,
+    "buckets": {
+      "open": {
+        "gfx": {
+          "frames": 127,
+          "janky": 79,
+          "jankyPercent": 62.2,
+          "p50": 53,
+          "p90": 81,
+          "p95": 93,
+          "p99": 121,
+          "missedVsync": 43,
+          "slowUiThread": 46,
+          "slowBitmapUpload": 1
+        },
+        "pssKb": 108151
+      },
+      "edit": {
+        "gfx": {
+          "frames": 33,
+          "janky": 18,
+          "jankyPercent": 54.55,
+          "p50": 42,
+          "p90": 69,
+          "p95": 69,
+          "p99": 73,
+          "missedVsync": 6,
+          "slowUiThread": 11,
+          "slowBitmapUpload": 0
+        },
+        "pssKb": 115597
+      },
+      "save": {
+        "gfx": {
+          "frames": 15,
+          "janky": 9,
+          "jankyPercent": 60,
+          "p50": 48,
+          "p90": 69,
+          "p95": 69,
+          "p99": 69,
+          "missedVsync": 4,
+          "slowUiThread": 6,
+          "slowBitmapUpload": 0
+        },
+        "pssKb": 232148
+      },
+      "route": {
+        "gfx": {
+          "frames": 10,
+          "janky": 6,
+          "jankyPercent": 60,
+          "p50": 61,
+          "p90": 81,
+          "p95": 81,
+          "p99": 81,
+          "missedVsync": 3,
+          "slowUiThread": 4,
+          "slowBitmapUpload": 0
+        },
+        "pssKb": 116607
+      }
+    }
+  },
+  "collection": {
+    "writeMs": 22681,
+    "bucket": {
+      "gfx": {
+        "frames": 110,
+        "janky": 61,
+        "jankyPercent": 55.45,
+        "p50": 46,
+        "p90": 73,
+        "p95": 125,
+        "p99": 150,
+        "missedVsync": 30,
+        "slowUiThread": 30,
+        "slowBitmapUpload": 0
+      },
+      "pssKb": 111745
+    }
+  }
+}

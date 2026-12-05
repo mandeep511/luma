@@ -49,6 +49,7 @@
     <string name="all_day_all_selected">All %1$s selected</string>
     <string name="all_day_some_selected">%1$s of %2$s selected</string>
     <string name="all_select_all">Select all</string>
+    <string name="all_selection_mode">Select</string>
     <string name="all_open">Open</string>
     <string name="all_open_in_viewer">Open in viewer</string>
     <string name="all_deselect_all">Deselect all</string>
@@ -76,26 +77,6 @@
     <string name="all_use_photos">Use photos</string>
     <string name="all_more_settings">More in Settings</string>
 
-    <plurals name="all_share_receipt_title">
-        <item quantity="one">Share %s photo?</item>
-        <item quantity="other">Share %s photos?</item>
-    </plurals>
-    <plurals name="all_share_receipt_count">
-        <item quantity="one">%s photo</item>
-        <item quantity="other">%s photos</item>
-    </plurals>
-    <plurals name="all_share_receipt_location">
-        <item quantity="one">%s with a location</item>
-        <item quantity="other">%s with a location</item>
-    </plurals>
-    <plurals name="all_share_receipt_location_unknown">
-        <item quantity="one">Location not checked for %s photo</item>
-        <item quantity="other">Location not checked for %s photos</item>
-    </plurals>
-    <string name="all_share_receipt_library_note">The originals stay in your library.</string>
-    <string name="all_share_receipt_locked_note">Sharing makes a copy outside Locked. The originals stay in Locked until you move or delete them.</string>
-    <string name="all_share_receipt_confirm">Share originals</string>
-
     <string name="all_locked">Locked</string>
     <plurals name="all_locked_count">
         <item quantity="one">%s photo</item>
@@ -120,4 +101,37 @@
     <string name="all_locked_sheet_description">Locked is separate from any app lock. Your screen lock is the only key.</string>
     <string name="all_locked_move_failed">Couldn\'t move this photo.</string>
     <string name="all_locked_move_no_space">Not enough space to move this photo.</string>
+
+    <!-- Create. Collection is this app's album: the words below follow the existing Collections vocabulary
+         photos together, a collage turns them into one image. -->
+    <string name="create_action">Create</string>
+    <string name="create_collection_title">Collection</string>
+    <string name="create_collection_supporting">Photos stay where they are</string>
+    <string name="create_collage_title">Collage</string>
+    <plurals name="create_collage_count">
+        <item quantity="one">%1$d photo</item>
+        <item quantity="other">%1$d photos</item>
+    </plurals>
+    <string name="create_collage_supporting">Turn 2–9 photos into one image</string>
+    <string name="create_collage_unavailable">Choose 2–9 photos for a collage</string>
+    <string name="create_collage_too_many">9 photos at most</string>
+    <string name="create_collage_select_individually">Select photos individually</string>
+    <string name="create_collage_unavailable_here">Collage isn’t available from this view</string>
+    <string name="create_new_collection">New collection</string>
+    <string name="create_collection_name">Collection name</string>
+    <string name="create_collection_name_hint">Trip, family, a good day…</string>
+    <plurals name="create_collection_body">
+        <item quantity="one">The selected photo joins a new collection. The file stays exactly where it is.</item>
+        <item quantity="other">The selected %1$d photos join a new collection. The files stay exactly where they are.</item>
+    </plurals>
+    <string name="create_collection_confirm">Create collection</string>
+    <string name="create_collection_progress">Creating collection</string>
+    <string name="create_collection_created">Created “%1$s” · %2$s</string>
+    <string name="create_collection_failed">Couldn’t create that collection.</string>
+    <string name="create_collection_empty">No collections yet</string>
+    <string name="create_collection_empty_body">Create one from this selection; it will appear in Folders.</string>
+    <string name="create_add_to_collection">Add to collection</string>
+    <string name="create_added_to_collection">Added %1$s to “%2$s”</string>
+    <string name="create_collage_save_failed">Couldn’t save this collage.</string>
+    <string name="create_select_all">Select all</string>
 </resources>

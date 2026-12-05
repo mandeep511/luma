@@ -59,6 +59,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -75,9 +76,7 @@ import app.luma.core.model.MediaId
 import app.luma.core.model.MediaKind
 import app.luma.core.model.MediaSort
 import app.luma.core.model.PhotoAction
-import app.luma.core.model.PhotoActions
 import app.luma.core.model.PhotoSpace
-import app.luma.core.model.PhotoSurface
 import app.luma.core.model.TimelineItem
 import app.luma.core.model.TimelineLayout
 import app.luma.designsystem.component.LumaActionBar
@@ -91,9 +90,9 @@ import app.luma.designsystem.component.LumaSearchField
 import app.luma.designsystem.component.LumaSelectionTopBar
 import app.luma.designsystem.component.LumaSnackbarHostState
 import app.luma.designsystem.component.LumaStatePanel
-import app.luma.designsystem.component.LumaToolbarAction
 import app.luma.designsystem.component.RootPaging
 import app.luma.designsystem.component.rememberLumaRootInsets
+import app.luma.designsystem.component.rootSwipeGuard
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.gesture.LumaGridDragSelection
 import app.luma.designsystem.gesture.LumaGridGestureHandler
@@ -103,12 +102,12 @@ import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.photo.photoActionConfirmBody
 import app.luma.designsystem.photo.photoActionConfirmLabel
 import app.luma.designsystem.photo.photoActionConfirmTitle
-import app.luma.designsystem.photo.photoActionLabel
 import app.luma.designsystem.theme.LumaDurations
 import app.luma.designsystem.theme.LumaEasing
 import app.luma.designsystem.theme.LumaHapticEvent
 import app.luma.designsystem.theme.LumaMotion
 import app.luma.designsystem.theme.LumaTheme
+import app.luma.feature.all.create.SelectionActionSheet
 import dev.zacsweers.metrox.viewmodel.metroViewModel
 import java.text.NumberFormat
 import kotlin.math.roundToInt
@@ -160,6 +159,12 @@ fun AllScreen(
      */
     onOpenMediaInSelection: ((MediaId) -> Unit)? = null,
     /**
+     * Opens the collage editor with an explicit photo set. Null hides the Collage creation on the
+     * picker and Locked surfaces, where a collage would need a destination this screen does not
+     * own.
+     */
+    onCreateCollage: ((List<Long>) -> Unit)? = null,
+    /**
      * The selection, hoisted so the host can also show it in the viewer above this screen and so it
      * survives a process death with the grid that owns it. Defaults to a fresh saveable instance
      * for previews and tests.
@@ -196,6 +201,12 @@ fun AllScreen(
         (@Composable
         (access: MediaAccessLevel, onResult: (MediaAccessLevel) -> Unit) -> Unit)? =
         null,
+    /**
+     * True only in debug/benchmark/non-minified builds that carry the synthetic fixture source. The
+     * fixture library needs no photo permission, so a seeded build must be able to show it without
+     * turning the recovery panel into a wall; the catalog still owns the truth (rows > 0).
+     */
+    fixtureLibrary: Boolean = false,
     /** The Memories line in the scrolling header; `:app` supplies it only on the root All task. */
     memoriesLine: (@Composable () -> Unit)? = null,
     /**
@@ -279,7 +290,8 @@ fun AllScreen(
     // composition; the tile reads the id through its own derived flag.
     val revealPulse = remember(scope) { RevealPulse(scope) }
 
-    val controller = remember(grid, window) { LazyGridController(grid, window) }
+    val pinch = remember { PinchState() }
+    val controller = remember(grid, window, pinch) { LazyGridController(grid, window, pinch) }
     DisposableEffect(vm, controller) {
         vm.attach(controller)
         onDispose { vm.detach(controller) }
@@ -301,22 +313,40 @@ fun AllScreen(
     }
     LaunchedEffect(firstGrid, onFirstGrid) {
         if (onFirstGrid == null) return@LaunchedEffect
-        while (true) {
+        // Only the first useful viewport is being probed: once every visible tile has pixels, the
+        // 5 Hz sampler has nothing left to say and must not keep taking the thumbnail-cache lock
+        // on the main thread for the life of the screen.
+        do {
             firstGrid.sample(android.os.SystemClock.uptimeMillis())
+            if (firstGrid.viewportCompletedAtMs != null) break
             delay(200)
-        }
+        } while (true)
     }
     LaunchedEffect(grid, pipeline) {
-        snapshotFlow { grid.isScrollInProgress }
+        snapshotFlow { grid.isScrollInProgress || pinch.active }
             .distinctUntilChanged()
-            .collect { pipeline.setInteracting(it) }
+            .collect {
+                pipeline.setInteracting(it)
+                if (!it) vm.onGridIdle()
+            }
     }
 
     val status by vm.status.collectAsStateWithLifecycle()
     val vaultCount by vm.vaultCount.collectAsState()
     val unlockMethod by vm.unlockMethod.collectAsState()
+    val collections by vm.collectionOptions.collectAsStateWithLifecycle()
     val layout = window.layout
     SideEffect { selection.total = layout.mediaCount }
+    // The sheet closes only after the catalog really holds the collection; closing optimistically
+    // would
+    // discard the selection before a failure could be explained.
+    LaunchedEffect(vm) {
+        vm.collectionCreated.collect { created ->
+            // A write can finish after the owner has moved to a different selection. Only clear
+            // the selection the write actually started from; never wipe a newer one.
+            if (selection.changeToken == created.selectionToken) selection.clear()
+        }
+    }
 
     // Locked search is a filename filter over the locked set, not the library search surface.
     var lockedQuery by rememberSaveable { mutableStateOf("") }
@@ -367,8 +397,7 @@ fun AllScreen(
         if (
             request.revealAlways &&
                 (!vm.ready ||
-                    (layout.mediaCount == 0 &&
-                        (status.syncing || !status.discoveryComplete)))
+                    (layout.mediaCount == 0 && (status.syncing || !status.discoveryComplete)))
         )
             return@LaunchedEffect
         val applied = vm.revealOnReturn(request, returnOffsetPx)
@@ -600,7 +629,6 @@ fun AllScreen(
                         .roundToInt()
             }
         }
-    val pinch = remember { PinchState() }
     val gestures =
         remember(grid, window, selection, pinch, view, haptics, scope) {
             AllGestureHandler(grid, window, selection, pinch, view, haptics, scope) {
@@ -682,9 +710,12 @@ fun AllScreen(
         dock = dock,
         dockVisible = surface == GridSurface.Library && picker == null && !selection.active,
         snackbar = snackbar,
+        // Only an explicit root switch owns the body arrival; child returns stay at rest.
+        // All has no local body scope to animate.
+        arrivalKey = null,
         swipe =
             if (surface == GridSurface.Library)
-                paging?.swipe(pagingEnabled, grid.isScrollInProgress)
+                paging?.swipe(pagingEnabled, grid.isScrollInProgress || pinch.active)
             else null,
         overlays = {
             ViewOptionsSheet(
@@ -771,7 +802,9 @@ fun AllScreen(
                 vm.ready &&
                 hostPanel != null &&
                 when (status.access) {
-                    MediaAccessLevel.None -> true
+                    // A fixture build may show its seeded synthetic rows without photo permission.
+                    // With no rows it still falls through to the recovery panel.
+                    MediaAccessLevel.None -> !(fixtureLibrary && window.layout.mediaCount > 0)
                     MediaAccessLevel.Partial -> window.layout.mediaCount == 0
                     MediaAccessLevel.Full -> false
                 }
@@ -810,6 +843,23 @@ fun AllScreen(
                                         onSettings = openSettings,
                                     )
                                 }
+                            else {
+                                // No catalog geometry exists yet. Show its contact-sheet shape
+                                // immediately; the first-run handoff still owns its overlay above
+                                // this screen and only receives real tiles through AllFirstGrid.
+                                Box(
+                                    Modifier.weight(1f)
+                                        .fillMaxWidth()
+                                        .padding(
+                                            start = rootInsets.start,
+                                            end = rootInsets.end,
+                                            bottom = rootInsets.contentBottom,
+                                        )
+                                        .testTag("all_loading_grid")
+                                ) {
+                                    DiscoveringPlaceholder(columns)
+                                }
+                            }
                         }
                     else -> {
                         androidx.compose.foundation.layout.Column(Modifier.fillMaxSize()) {
@@ -817,7 +867,12 @@ fun AllScreen(
                             if (picker != null) {
                                 LumaSelectionTopBar(
                                     title =
-                                        if (picker.multiple) selectionTitle(selection)
+                                        if (picker.multiple)
+                                            pluralStringResource(
+                                                R.plurals.all_selected_count,
+                                                selection.count,
+                                                selection.count,
+                                            )
                                         else stringResource(R.string.all_pick_photo),
                                     onClose = picker.onCancel,
                                     closeContentDescription =
@@ -900,7 +955,8 @@ fun AllScreen(
                                     // tile's draw so clearing it always redraws the tile.
                                     hiddenMediaId = firstGrid.hiddenMediaId,
                                     // The photo a deliberate "Show in All" just landed on wears one
-                                    // quiet ring while the eye finds it; every other cell ignores it.
+                                    // quiet ring while the eye finds it; every other cell ignores
+                                    // it.
                                     revealMediaId = revealPulse.mediaId,
                                     // The date header is the batch handle while selecting.
                                     onToggleDay = if (picker == null) onToggleDay else null,
@@ -924,10 +980,16 @@ fun AllScreen(
                                                 Modifier.graphicsLayer {
                                                         alpha = if (selection.active) 0f else 1f
                                                     }
+                                                    // The photographic header is not a paging
+                                                    // surface: a horizontal drag that begins on the
+                                                    // title, the Memories shelf or the gap between
+                                                    // them belongs to that region, not to All ↔
+                                                    // Folders ↔ Explore.
+                                                    .rootSwipeGuard()
                                                     .then(
                                                         if (selection.active) {
                                                             Modifier.pointerInput(Unit) {
-                                                                    detectTapGestures { }
+                                                                    detectTapGestures {}
                                                                 }
                                                                 .clearAndSetSemantics {}
                                                         } else Modifier
@@ -1052,7 +1114,9 @@ fun AllScreen(
         // under the finger or turn a still press into a range.
         if (picker == null && selection.active) {
             LumaSelectionTopBar(
-                title = selectionTitle(selection),
+                // The count lives in the bottom sheet's own header, next to the actions it applies
+                // to. Repeating it here would give the screen two sources for one fact.
+                title = stringResource(R.string.all_selection_mode),
                 onClose = selection::clear,
                 closeContentDescription = stringResource(R.string.all_cancel_selection),
                 modifier =
@@ -1061,7 +1125,7 @@ fun AllScreen(
                         .background(LumaTheme.colors.canvas)
                         // The bar floats over the grid: make its whole footprint a hit target
                         // so a tap between its controls cannot reach a photo underneath.
-                        .pointerInput(Unit) { detectTapGestures { } },
+                        .pointerInput(Unit) { detectTapGestures {} },
                 actions = {
                     Box(Modifier.padding(end = 8.dp)) {
                         LumaLinkButton(
@@ -1104,10 +1168,14 @@ fun AllScreen(
         if (picker != null) {
             PickerChrome(picker, selection)
         } else if (selection.active) {
-            SelectionChrome(
+            SelectionActionSheet(
                 selection = selection,
                 space =
                     if (surface == GridSurface.Locked) PhotoSpace.Locked else PhotoSpace.Library,
+                collections = collections,
+                collectionBusy = vm.collectionBusy,
+                creationsAllowed = surface == GridSurface.Library,
+                collageAvailable = onCreateCollage != null,
                 // The always-available way into the selection viewer, independent of cell density.
                 // Same contract as the tile's expand affordance: the viewer keeps selection mode
                 // alive whatever happens inside it, so Back lands on a grid still selecting.
@@ -1129,6 +1197,21 @@ fun AllScreen(
                                 locked = surface == GridSurface.Locked,
                             )
                     }
+                },
+                onAddToCollection = { collection ->
+                    vm.addSelectionToCollection(
+                        collection,
+                        selection.snapshot(),
+                        layout,
+                        selection.changeToken,
+                    )
+                },
+                onCreateCollection = { name ->
+                    vm.createCollection(name, selection.snapshot(), layout, selection.changeToken)
+                },
+                onCreateCollage = { ids ->
+                    selection.clear()
+                    onCreateCollage?.invoke(ids)
                 },
                 onMoveToLocked =
                     if (surface == GridSurface.Library) {
@@ -1155,6 +1238,7 @@ fun AllScreen(
                 // the dialog can never widen a select-all.
                 onTrash = { pendingTrash = PendingTrash(selection.snapshot(), layout) },
                 trashEnabled = { !vm.trashing },
+                onRetryCollections = vm::retryCollections,
             )
         }
 
@@ -1393,100 +1477,6 @@ private fun android.content.Context.findActivity(): Activity? {
     return current as? Activity
 }
 
-/** Selection count (its own leaf: the count changes, nothing else recomposes) and actions. */
-@Composable
-private fun BoxScope.SelectionChrome(
-    selection: SelectionState,
-    space: PhotoSpace,
-    onOpen: ((Long) -> Unit)?,
-    onShare: () -> Unit,
-    onMoveToLocked: (() -> Unit)?,
-    onMoveOut: (() -> Unit)?,
-    onDelete: (() -> Unit)?,
-    onTrash: () -> Unit,
-    trashEnabled: () -> Boolean,
-) {
-    // The same provider the viewer uses. A scope rule (move-out only in Locked, move-in only in the
-    // library, delete being trash vs permanent) is decided here, once.
-    val offers =
-        remember(space) {
-            PhotoActions.offers(PhotoSurface.GridBatch, space, MediaKind.Image, false)
-        }
-    fun offered(action: PhotoAction): Boolean = offers.any { it.action == action }
-    val canAct = selection.count > 0
-    // Exactly one explicitly selected photo: the bar offers a full-size Open next to Share and
-    // the scope action. This is the path that works in every density; the tile affordance is only
-    // a bonus in cells large enough to carry a second target. Null on picker tasks (no viewer).
-    val openId = if (canAct) onOpen?.let { selection.onlySelected() } else null
-    LumaActionBar(
-        modifier =
-            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 12.dp)
-    ) {
-        if (openId != null && onOpen != null) {
-            LumaToolbarAction(
-                icon = LumaIcons.FitScreen,
-                label = stringResource(R.string.all_open),
-                onClick = { onOpen(openId) },
-                // Equal shares keep the bar inside a 360dp screen at font scale 2.0; labels
-                // ellipsize rather than clip, and the 64dp min height keeps every target >48dp.
-                modifier = Modifier.weight(1f),
-            )
-        }
-        if (offered(PhotoAction.Share)) {
-            LumaToolbarAction(
-                icon = LumaIcons.Share,
-                label = photoActionLabel(PhotoAction.Share, space),
-                onClick = onShare,
-                enabled = canAct && !selection.allSelected,
-                modifier = Modifier.weight(1f),
-            )
-        }
-        if (space == PhotoSpace.Locked) {
-            if (offered(PhotoAction.MoveOutOfLocked)) {
-                LumaToolbarAction(
-                    icon = LumaIcons.FolderFilled,
-                    label = photoActionLabel(PhotoAction.MoveOutOfLocked, space),
-                    onClick = { onMoveOut?.invoke() },
-                    enabled = canAct,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            // Destructive, so it is one step behind a bar action and away from the resting thumb
-            // until the confirm names the consequence.
-            if (offered(PhotoAction.Delete)) {
-                LumaToolbarAction(
-                    icon = LumaIcons.Trash,
-                    label = photoActionLabel(PhotoAction.Delete, space),
-                    onClick = { onDelete?.invoke() },
-                    enabled = canAct && !selection.allSelected,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        } else {
-            if (offered(PhotoAction.MoveToLocked)) {
-                onMoveToLocked?.let { move ->
-                    LumaToolbarAction(
-                        icon = LumaIcons.Lock,
-                        label = photoActionLabel(PhotoAction.MoveToLocked, space),
-                        onClick = move,
-                        enabled = canAct && !selection.allSelected,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-            if (offered(PhotoAction.Delete)) {
-                LumaToolbarAction(
-                    icon = LumaIcons.Trash,
-                    label = photoActionLabel(PhotoAction.Delete, space),
-                    onClick = onTrash,
-                    enabled = canAct && trashEnabled(),
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-    }
-}
-
 /** The shared confirmation for a destructive or scope-changing photo action. */
 @Composable
 private fun PhotoActionConfirmDialog(
@@ -1508,27 +1498,6 @@ private fun PhotoActionConfirmDialog(
         onConfirm = onConfirm,
         onDismissRequest = onDismiss,
     )
-}
-
-@Composable
-private fun selectionTitle(selection: SelectionState): String {
-    val count = selection.count
-    val numbers = remember { NumberFormat.getIntegerInstance() }
-    if (selection.allSelected) {
-        // Inverted select-all is the whole result, not a day: name it as a scope, not a guess.
-        return stringResource(R.string.all_selected_all, numbers.format(count))
-    }
-    val days = selection.heldDayCount()
-    if (days > 0) {
-        // "24 photos · one day": the photos that are in, and the one thing they have in common.
-        // Both numbers are tabular, so the sentence does not jitter as photos are taken or dropped.
-        val photos = pluralStringResource(R.plurals.all_count, count, numbers.format(count))
-        val scope =
-            if (days == 1) stringResource(R.string.all_scope_one_day)
-            else pluralStringResource(R.plurals.all_scope_days, days, numbers.format(days))
-        return stringResource(R.string.all_scope_joiner, photos, scope)
-    }
-    return pluralStringResource(R.plurals.all_selected_count, count, numbers.format(count))
 }
 
 /**
@@ -1628,8 +1597,14 @@ private fun launchSweep(scope: CoroutineScope, sweep: DaySweep, motion: LumaMoti
 private class LazyGridController(
     private val grid: LazyGridState,
     private val window: TimelineWindow,
+    private val pinch: PinchState,
 ) : GridController {
     override fun anchor(): GridAnchor? = currentAnchor(grid, window)
+
+    override fun isInteracting(): Boolean = grid.isScrollInProgress || pinch.active
+
+    override fun headerOffsetPx(): Int =
+        if (grid.firstVisibleItemIndex == 0) grid.firstVisibleItemScrollOffset else 0
 
     override fun isAtTop(): Boolean =
         grid.firstVisibleItemIndex <= AllViewModel.FIRST_TIMELINE_INDEX &&

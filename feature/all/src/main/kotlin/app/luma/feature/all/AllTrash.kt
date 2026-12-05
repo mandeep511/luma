@@ -45,6 +45,19 @@ internal sealed interface AllMessage {
 
     data class DeletedFromLocked(val count: Int) : AllMessage
 
+    /** A new collection was written; Undo removes the collection, never the photos. */
+    data class CollectionCreated(
+        val id: app.luma.core.model.CollectionId,
+        val name: String,
+        val count: Int,
+    ) : AllMessage
+
+    data class AddedToCollection(
+        val count: Int,
+        val name: String,
+        val undo: UndoToken?,
+    ) : AllMessage
+
     /** The action found nothing left to do (already moved/deleted elsewhere). */
     data object NothingMoved : AllMessage
 
@@ -113,6 +126,25 @@ internal fun AllMessage.render(res: Resources): RenderedMessage =
             RenderedMessage(
                 photoActionMessage(res, PhotoActionMessage.DeletedFromLocked, count),
                 null,
+            )
+        is AllMessage.CollectionCreated ->
+            RenderedMessage(
+                res.getString(
+                    R.string.create_collection_created,
+                    name,
+                    res.getQuantityString(R.plurals.all_count, count, count),
+                ),
+                res.getString(app.luma.designsystem.R.string.photo_action_undo),
+            )
+        is AllMessage.AddedToCollection ->
+            RenderedMessage(
+                res.getString(
+                    R.string.create_added_to_collection,
+                    res.getQuantityString(R.plurals.all_count, count, count),
+                    name,
+                ),
+                if (undo != null) res.getString(app.luma.designsystem.R.string.photo_action_undo)
+                else null,
             )
         AllMessage.NothingMoved ->
             RenderedMessage(

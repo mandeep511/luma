@@ -1,6 +1,5 @@
 package app.luma.feature.all
 
-import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -15,7 +14,6 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -25,11 +23,11 @@ import app.luma.core.model.MediaSort
 import app.luma.core.model.TimelineDay
 import app.luma.core.model.TimelineLayout
 import app.luma.designsystem.component.LumaBottomSheet
-import app.luma.designsystem.component.LumaButton
-import app.luma.designsystem.component.LumaButtonStyle
 import app.luma.designsystem.component.LumaDivider
 import app.luma.designsystem.component.LumaListRow
 import app.luma.designsystem.component.LumaSegmentedControl
+import app.luma.designsystem.component.LumaShareFacts
+import app.luma.designsystem.component.LumaShareReceiptSheet
 import app.luma.designsystem.component.lumaScrollIndicator
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.theme.LumaTheme
@@ -159,6 +157,9 @@ private fun LockedRow(count: Flow<Int>?, onClick: () -> Unit) {
  * The receipt before Android's chooser. Shared by the library and Locked so the consequence is
  * named in one place: count, bytes, known locations, and unknown locations called unknown. In
  * Locked the note must also say that a share creates a copy outside the folder's protection.
+ *
+ * The words live in `core:designsystem`'s [LumaShareReceiptSheet], so People and Search show the
+ * same receipt All and Locked show.
  */
 @Composable
 internal fun ShareReceiptSheet(
@@ -168,75 +169,21 @@ internal fun ShareReceiptSheet(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    if (!visible) return
-    val context = LocalContext.current
-    val numbers = remember { NumberFormat.getIntegerInstance() }
-    val count = facts.count
-    LumaBottomSheet(
+    LumaShareReceiptSheet(
         visible = visible,
-        onDismissRequest = onDismiss,
-        title =
-            pluralStringResource(
-                R.plurals.all_share_receipt_title,
-                count,
-                numbers.format(count),
-            ),
-    ) {
-        Column(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            LumaText(
-                pluralStringResource(
-                    R.plurals.all_share_receipt_count,
-                    count,
-                    numbers.format(count),
-                ) + " · " + Formatter.formatShortFileSize(context, facts.bytes),
-                style = LumaTheme.typography.title,
-            )
-            if (facts.withLocation > 0) {
-                LumaText(
-                    pluralStringResource(
-                        R.plurals.all_share_receipt_location,
-                        facts.withLocation,
-                        numbers.format(facts.withLocation),
-                    ),
-                    style = LumaTheme.typography.body,
-                    color = LumaTheme.colors.contentSecondary,
+        facts =
+            remember(facts) {
+                LumaShareFacts(
+                    count = facts.count,
+                    bytes = facts.bytes,
+                    withLocation = facts.withLocation,
+                    locationUnknown = facts.locationUnknown,
                 )
-            }
-            if (facts.locationUnknown > 0) {
-                LumaText(
-                    pluralStringResource(
-                        R.plurals.all_share_receipt_location_unknown,
-                        facts.locationUnknown,
-                        numbers.format(facts.locationUnknown),
-                    ),
-                    style = LumaTheme.typography.body,
-                    color = LumaTheme.colors.contentSecondary,
-                )
-            }
-            LumaText(
-                stringResource(
-                    if (locked) R.string.all_share_receipt_locked_note
-                    else R.string.all_share_receipt_library_note
-                ),
-                style = LumaTheme.typography.body,
-                color = if (locked) LumaTheme.colors.content else LumaTheme.colors.contentSecondary,
-            )
-            LumaButton(
-                text = stringResource(R.string.all_share_receipt_confirm),
-                onClick = onConfirm,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            LumaButton(
-                text = stringResource(R.string.all_cancel),
-                onClick = onDismiss,
-                style = LumaButtonStyle.Text,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-    }
+            },
+        locked = locked,
+        onConfirm = onConfirm,
+        onDismiss = onDismiss,
+    )
 }
 
 @Immutable private class MonthEntry(val monthKey: Int, val firstDayIndex: Int, val count: Int)

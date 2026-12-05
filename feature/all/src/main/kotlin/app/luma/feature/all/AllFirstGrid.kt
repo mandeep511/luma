@@ -171,6 +171,7 @@ internal class AllFirstGridState(
     }
 
     override fun setHidden(mediaId: Long?) {
+        android.util.Log.i("LumaViewer", "hole=$mediaId")
         hidden.value = mediaId
     }
 

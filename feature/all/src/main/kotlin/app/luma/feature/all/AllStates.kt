@@ -31,7 +31,7 @@ import app.luma.designsystem.component.LumaIconButton
 import app.luma.designsystem.component.LumaIconButtonStyle
 import app.luma.designsystem.component.LumaLabelChip
 import app.luma.designsystem.component.LumaLinkButton
-import app.luma.designsystem.component.LumaRootHeader
+import app.luma.designsystem.component.LumaRootBar
 import app.luma.designsystem.component.LumaSettingsAction
 import app.luma.designsystem.component.LumaSkeletonGrid
 import app.luma.designsystem.component.LumaStateKind
@@ -45,10 +45,11 @@ import app.luma.designsystem.theme.LumaTheme
 import java.text.NumberFormat
 
 /**
- * Title block (mock 01): serif "All", the accessible-library count and View options. The count is
- * the number of items the grant lets us show; under partial access a quiet link says so and offers
- * to choose more, so a small library never reads as missing photos. Reads its own state, so a
- * changing count recomposes this block only.
+ * Title block (mock 01): the real library count, View options, and a quiet partial-access link. The
+ * dock already says "All", so the destination is not repeated in display type. The count is the
+ * number of items the grant lets us show; under partial access the link says so and offers to choose
+ * more, so a small library never reads as missing photos. Reads its own state, so a changing count
+ * recomposes this block only.
  */
 @Composable
 internal fun AllTitle(
@@ -60,9 +61,11 @@ internal fun AllTitle(
 ) {
     val numbers = remember { NumberFormat.getIntegerInstance() }
     Column(Modifier.fillMaxWidth().lumaHeaderLight()) {
-        LumaRootHeader(
-            title = stringResource(R.string.all_title),
-            subtitle =
+        LumaRootBar(
+            // The grid carries OUTER_INSET on both sides; the count should still sit on the same
+            // optical margin as the fixed Folders and Explore bars.
+            leadingOffsetX = -OUTER_INSET,
+            leading =
                 if (mediaCount > 0)
                     pluralStringResource(
                         R.plurals.all_count,

@@ -17,6 +17,7 @@ import app.luma.core.data.TimelineRepository
 import app.luma.core.data.action.PhotoActionOutcome
 import app.luma.core.data.action.PhotoActionRunner
 import app.luma.core.data.action.PhotoConsentRequest
+import app.luma.core.data.api.CollectionsRepository
 import app.luma.core.data.api.ShareFacts
 import app.luma.core.data.api.ShareFactsRepository
 import app.luma.core.data.api.TrashRepository
@@ -24,6 +25,8 @@ import app.luma.core.data.api.VaultRepository
 import app.luma.core.data.api.VaultSession
 import app.luma.core.data.vault.VaultTimelineRepository
 import app.luma.core.imageloading.ThumbnailPipeline
+import app.luma.core.model.CollectionId
+import app.luma.core.model.MediaCollection
 import app.luma.core.model.MediaId
 import app.luma.core.model.MediaSort
 import app.luma.core.model.TimelineItem
@@ -38,16 +41,19 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -66,6 +72,24 @@ enum class GridSurface {
 /** Where the grid is: the anchored item plus its pixel offset from the viewport top. */
 data class GridAnchor(val anchor: TimelineAnchor, val offsetPx: Int)
 
+/** Collection chooser state. [failed] is separate from an honestly empty list. */
+data class CollectionsUi(
+    val items: List<MediaCollection> = emptyList(),
+    val loaded: Boolean = false,
+    val failed: Boolean = false,
+)
+
+/** Emitted once after the catalog really holds the new collection. */
+data class CreatedCollection(
+    val id: CollectionId,
+    val name: String,
+    val count: Int,
+    /**
+     * The selection generation the write started from; the screen clears only if it still matches.
+     */
+    val selectionToken: Long,
+)
+
 /**
  * What the ViewModel needs from the grid while it is on screen. Implemented by the screen over its
  * `LazyGridState`; registered only while composed, so the ViewModel never outlives a view.
@@ -74,6 +98,12 @@ interface GridController {
     fun anchor(): GridAnchor?
 
     fun isAtTop(): Boolean
+
+    /** Direct scrolling or pinch owns geometry until idle. */
+    fun isInteracting(): Boolean = false
+
+    /** Preserve a partially scrolled title/shelf when no media anchor is visible yet. */
+    fun headerOffsetPx(): Int = 0
 
     /** Positions the grid before the next frame (same frame as the layout swap). */
     fun scrollTo(gridIndex: Int, offsetPx: Int)
@@ -91,6 +121,7 @@ class AllViewModel(
     private val vaultSession: VaultSession,
     private val vaultSetup: VaultSetupStore,
     private val shareFactsRepository: ShareFactsRepository,
+    private val collections: CollectionsRepository,
     private val trash: TrashRepository,
     val thumbnails: ThumbnailPipeline,
     private val settings: SettingsStore,
@@ -133,6 +164,24 @@ class AllViewModel(
     var densityLoaded: Boolean by mutableStateOf(false)
         private set
 
+    /**
+     * The collection list, read only when the Create sheet is open. It is a cached catalog
+     * observation, not a storage walk; a failure keeps the list usable and says so instead of
+     * showing "no collections" as if the user had none.
+     */
+    private val collectionState = MutableStateFlow(CollectionsUi())
+    val collectionOptions: StateFlow<CollectionsUi> = collectionState.asStateFlow()
+
+    /** One collection write at a time; the sheet disables its actions instead of queueing taps. */
+    var collectionBusy: Boolean by mutableStateOf(false)
+        private set
+
+    /** One-shot completion so the sheet can close only after the collection really exists. */
+    val collectionCreated: MutableSharedFlow<CreatedCollection> =
+        MutableSharedFlow(extraBufferCapacity = 1)
+
+    private var collectionJob: Job? = null
+
     init {
         viewModelScope.launch {
             settings.awaitLoaded()
@@ -148,6 +197,25 @@ class AllViewModel(
             settings.observe(SettingKeys.AppearanceGridColumns).collect {
                 columnState.value = gridColumns(it)
             }
+        }
+        loadCollections()
+    }
+
+    /**
+     * Re-subscribes the cached collection observation after a failure. Safe to call while loaded.
+     */
+    fun retryCollections() {
+        loadCollections()
+    }
+
+    private fun loadCollections() {
+        collectionJob?.cancel()
+        collectionState.value = CollectionsUi(loaded = false)
+        collectionJob = viewModelScope.launch {
+            collections
+                .observeCollections()
+                .catch { collectionState.value = CollectionsUi(loaded = true, failed = true) }
+                .collect { collectionState.value = CollectionsUi(it, loaded = true) }
         }
     }
 
@@ -202,9 +270,12 @@ class AllViewModel(
     private val trashCountState = MutableStateFlow(0)
     val trashCount: StateFlow<Int> = trashCountState.asStateFlow()
 
-    /** Inserts arrived after the current snapshot; shown behind a quiet "New items" action. */
+    /** Inserts waiting for the current gesture to settle or the covered grid to reattach. */
     var newItemsPending: Boolean by mutableStateOf(false)
         private set
+
+    /** Retries staged inserts until they publish; see [stageNewItems]. */
+    private var newItemsRetry: Job? = null
 
     /** First layout has been published (even if empty). */
     var ready: Boolean by mutableStateOf(false)
@@ -255,6 +326,49 @@ class AllViewModel(
         pendingScroll?.let { (index, offset) -> controller.scrollTo(index, offset) }
         pendingScroll = null
         detachedAnchor = null
+        // Inserts that arrived while another route covered the grid were deferred (below), so the
+        // covered timeline does no database or composition work. Refresh once, now that it is
+        // visible again, using the position captured at detach.
+        if (newItemsPending) onGridIdle()
+    }
+
+    /**
+     * Stage new items that could not be published now (covered grid, gesture in flight) and retry
+     * until they land.
+     *
+     * The idle callback is not guaranteed: a retained root page does not re-attach, and a grid the
+     * finger never touches again never reports another idle. Without the retry, a screenshot taken
+     * while All was covered waits for an unrelated event - which is exactly the "new photo shows up
+     * late" report. Publishing still defers while the grid is being manipulated, so this can never
+     * move the timeline under a finger.
+     */
+    private fun stageNewItems() {
+        newItemsPending = true
+        if (newItemsRetry?.isActive == true) return
+        newItemsRetry =
+            viewModelScope.launch {
+                // Back off while nothing changes: a grid that stays covered or in a gesture must
+                // not pay a layout query every tick, but it must also never be forgotten.
+                var wait = NEW_ITEMS_RETRY
+                while (newItemsPending) {
+                    delay(wait)
+                    onGridIdle()
+                    wait = (wait * 2).coerceAtMost(NEW_ITEMS_RETRY_MAX)
+                }
+            }
+    }
+
+    /** Publish deferred insertions once, preserving the current photo instead of jumping to top. */
+    fun onGridIdle() {
+        if (!newItemsPending) return
+        viewModelScope.launch {
+            relayoutMutex.withLock {
+                val active = controller
+                if (newItemsPending && active != null && !active.isInteracting()) {
+                    keepAnchor(deferInsert = true)
+                }
+            }
+        }
     }
 
     fun detach(controller: GridController) {
@@ -508,6 +622,82 @@ class AllViewModel(
         }
     }
 
+    /**
+     * Creates a manual collection from the pinned selection and reports it only after the catalog
+     * has the row. Select-all is resolved off Main, exactly like trash, so a 12 000-photo result
+     * cannot freeze the sheet. The media is never moved or copied.
+     */
+    fun createCollection(
+        name: String,
+        snapshot: SelectionSnapshot,
+        layout: TimelineLayout,
+        selectionToken: Long,
+    ) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty() || collectionBusy) return
+        collectionBusy = true
+        viewModelScope.launch {
+            try {
+                val ids = resolve(snapshot, layout)
+                if (ids.isEmpty()) {
+                    outbox.trySend(AllMessage.Failed(LumaError.NotFound))
+                    return@launch
+                }
+                when (val result = collections.createManual(trimmed, ids)) {
+                    is Outcome.Success -> {
+                        outbox.trySend(
+                            AllMessage.CollectionCreated(result.value, trimmed, ids.size)
+                        )
+                        collectionCreated.tryEmit(
+                            CreatedCollection(result.value, trimmed, ids.size, selectionToken)
+                        )
+                    }
+                    is Outcome.Failure -> outbox.trySend(AllMessage.Failed(result.error))
+                }
+            } finally {
+                collectionBusy = false
+            }
+        }
+    }
+
+    /** Adds [snapshot] to an existing collection; already-present photos are ignored. */
+    fun addSelectionToCollection(
+        collection: MediaCollection,
+        snapshot: SelectionSnapshot,
+        layout: TimelineLayout,
+        selectionToken: Long,
+    ) {
+        if (collectionBusy) return
+        collectionBusy = true
+        viewModelScope.launch {
+            try {
+                val ids = resolve(snapshot, layout)
+                if (ids.isEmpty()) {
+                    outbox.trySend(AllMessage.Failed(LumaError.NotFound))
+                    return@launch
+                }
+                when (val result = collections.add(collection.id, ids)) {
+                    is Outcome.Success -> {
+                        outbox.trySend(
+                            AllMessage.AddedToCollection(ids.size, collection.name, result.value)
+                        )
+                        collectionCreated.tryEmit(
+                            CreatedCollection(
+                                collection.id,
+                                collection.name,
+                                ids.size,
+                                selectionToken,
+                            )
+                        )
+                    }
+                    is Outcome.Failure -> outbox.trySend(AllMessage.Failed(result.error))
+                }
+            } finally {
+                collectionBusy = false
+            }
+        }
+    }
+
     /** Result of the system consent dialog for [ticket]. */
     fun onConsentResult(ticket: Long, granted: Boolean) {
         viewModelScope.launch { handle(trashRunner.onConsent(ticket, granted)) }
@@ -526,6 +716,22 @@ class AllViewModel(
                 }
             }
             is AllMessage.MovedToLocked -> message.undo?.let(::undoVault)
+            is AllMessage.CollectionCreated ->
+                viewModelScope.launch {
+                    when (val outcome = collections.delete(message.id)) {
+                        is Outcome.Success -> Unit
+                        is Outcome.Failure -> outbox.trySend(AllMessage.Failed(outcome.error))
+                    }
+                }
+            is AllMessage.AddedToCollection ->
+                message.undo?.let { token ->
+                    viewModelScope.launch {
+                        when (val outcome = collections.undo(token)) {
+                            is Outcome.Success -> Unit
+                            is Outcome.Failure -> outbox.trySend(AllMessage.Failed(outcome.error))
+                        }
+                    }
+                }
             else -> Unit
         }
     }
@@ -590,11 +796,19 @@ class AllViewModel(
                 relayoutMutex.withLock {
                     val c = controller
                     when {
+                        // A mutation (a photo left, a day changed) must settle even under a viewer:
+                        // the covered grid has to be right when it comes back. These are rare.
                         v.hasMutationsSince(snapshotVersion) -> keepAnchor()
                         !v.hasInsertsSince(snapshotVersion) -> Unit
-                        window.layout.mediaCount == 0 || c == null || c.isAtTop() ->
-                            publish(null, 0, toTop = true)
-                        else -> newItemsPending = true
+                        // Pure inserts while All is covered by the viewer or another route are
+                        // deferred: reloading three blocks, swapping the layout and scrolling a
+                        // grid nobody can see competes with the viewer's flight and decode. The
+                        // pending flag publishes from attach(), from the next idle, or from the
+                        // bounded retry - whichever comes first.
+                        c == null || c.isInteracting() -> stageNewItems()
+                        window.layout.mediaCount == 0 || c.isAtTop() ->
+                            publish(null, 0, toTop = true, deferInsert = true)
+                        else -> keepAnchor(deferInsert = true)
                     }
                 }
                 delay(COALESCE)
@@ -637,22 +851,47 @@ class AllViewModel(
         }
     }
 
-    private suspend fun keepAnchor() {
+    private suspend fun keepAnchor(deferInsert: Boolean = false) {
         val current = controller?.anchor() ?: detachedAnchor
-        publish(current?.anchor, current?.offsetPx ?: 0, toTop = current == null)
+        publish(
+            current?.anchor,
+            current?.offsetPx ?: controller?.headerOffsetPx() ?: 0,
+            toTop = current == null,
+            deferInsert = deferInsert,
+        )
     }
 
     /** Snapshot the catalog, pre-load around the anchor, then swap and position in one frame. */
-    private suspend fun publish(anchor: TimelineAnchor?, offsetPx: Int, toTop: Boolean) {
+    private suspend fun publish(
+        anchor: TimelineAnchor?,
+        offsetPx: Int,
+        toTop: Boolean,
+        deferInsert: Boolean = false,
+    ) {
+        val active = controller
+        val position = active?.anchor()
+        val headerOffset = active?.headerOffsetPx()
         val version = sync.version.value.counter
         val next = timelineForSurface.layout(sort)
         val ordinal = if (anchor != null && !toTop) timeline.ordinalOf(next, anchor) else 0
-        window.replace(next, ordinal)
+        val published = window.replace(next, ordinal) {
+            !deferInsert ||
+                (active != null && controller === active && !active.isInteracting() &&
+                    active.anchor() == position && active.headerOffsetPx() == headerOffset)
+        }
+        if (!published) {
+            stageNewItems()
+            // The gesture may already have ended during the read. In that case its idle event
+            // preceded this pending flag; retry from the latest anchor rather than waiting again.
+            onGridIdle()
+            return
+        }
         snapshotVersion = version
         newItemsPending = false
         traceSection("All.position") {
             val target =
-                if (toTop || next.mediaCount == 0) 0 to 0
+                if (next.mediaCount == 0) 0 to 0
+                else if (toTop) 0 to offsetPx
                 else (FIRST_TIMELINE_INDEX + next.itemIndexOfOrdinal(ordinal)) to offsetPx
             val c = controller
             if (c != null) c.scrollTo(target.first, target.second) else pendingScroll = target
@@ -667,6 +906,8 @@ class AllViewModel(
         /** Grid index of the first timeline item (index 0 is the title block). */
         const val FIRST_TIMELINE_INDEX = 1
         private val COALESCE = 250.milliseconds
+    private val NEW_ITEMS_RETRY = 350.milliseconds
+    private val NEW_ITEMS_RETRY_MAX = 2.seconds
         private const val RESOLVE_PAGE = 1_000
     }
 }

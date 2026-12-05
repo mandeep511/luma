@@ -51,6 +51,17 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
+/**
+ * The latest layout landmarks for a running scrub. Plain fields, not snapshot state: a discovery
+ * relayout must update the mapping without cancelling the pointer input under the finger.
+ */
+private class RailGestureLandmarks {
+    var layout: TimelineLayout = TimelineLayout.Empty
+    var last: Int = 1
+    var months: FloatArray = FloatArray(0)
+    var years: FloatArray = FloatArray(0)
+}
+
 /** Scrub state shared by the rail's draw lambdas and its gesture. */
 @Stable
 internal class RailState {
@@ -183,6 +194,14 @@ internal fun DateRail(
             out
         }
 
+    // A scrub reads the newest landmarks every frame instead of restarting when discovery
+    // publishes a new layout. The gesture is owned until the finger lifts.
+    val gestureLandmarks = remember { RailGestureLandmarks() }
+    gestureLandmarks.layout = layout
+    gestureLandmarks.last = last
+    gestureLandmarks.months = monthFractions
+    gestureLandmarks.years = yearFractions
+
     LaunchedEffect(rail, motion, held) {
         if (held) {
             // A held day is a mark in time: the rail comes up and stays while the day is held,
@@ -279,13 +298,14 @@ internal fun DateRail(
                 }
                 .then(
                     if (scrubbable && interactive)
-                        Modifier.pointerInput(
-                            layout,
-                            motion,
-                            scrub,
-                            monthFractions,
-                            yearFractions,
-                        ) {
+                        Modifier.pointerInput(motion, scrub) {
+                            // The gesture owns these locals for its lifetime; each pointer event
+                            // refreshes them from the latest layout. A discovery relayout can no
+                            // longer cancel the scrub (the previous key restarted pointerInput).
+                            var layout: TimelineLayout = gestureLandmarks.layout
+                            var last: Int = gestureLandmarks.last
+                            var monthFractions: FloatArray = gestureLandmarks.months
+                            var yearFractions: FloatArray = gestureLandmarks.years
                             val thumbHalf = scrub.thumbHeight.toPx() / 2f
                             val track = (size.height - thumbHalf * 2f).coerceAtLeast(1f)
                             val minSpacingPx = scrub.minDetentSpacing.toPx()
@@ -324,6 +344,10 @@ internal fun DateRail(
                                     try {
                                         while (true) {
                                             val event = awaitPointerEvent()
+                                            layout = gestureLandmarks.layout
+                                            last = gestureLandmarks.last
+                                            monthFractions = gestureLandmarks.months
+                                            yearFractions = gestureLandmarks.years
                                             val c =
                                                 event.changes.fastFirstOrNull { it.id == down.id }
                                             if (c == null || !c.pressed) {
