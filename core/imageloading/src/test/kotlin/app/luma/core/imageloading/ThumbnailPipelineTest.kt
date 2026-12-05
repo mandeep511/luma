@@ -8,10 +8,18 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -60,6 +68,24 @@ class ByteLruCacheTest {
         val cache = ByteLruCache<String, ByteArray>(10) { it.size.toLong() }
         cache.put("big", ByteArray(11))
         assertEquals(0, cache.count)
+    }
+
+    @Test
+    fun concurrentPutsAndGetsLeaveOneConsistentIndex() {
+        val cache = ByteLruCache<Int, ByteArray>(10_000) { it.size.toLong() }
+        val writer =
+            Thread {
+                repeat(2_000) { cache.put(it % 40, ByteArray(256)) }
+            }
+        writer.start()
+        repeat(2_000) {
+            // A contended read must never block forever or return a wrong-sized value.
+            cache[it % 40]?.let { value -> assertEquals(256, value.size) }
+        }
+        writer.join(5_000)
+        assertFalse("the writer must finish", writer.isAlive)
+        // The order map and the lock-free index agree once the writer is done.
+        assertEquals(cache.count, (0 until 40).count { cache[it] != null })
     }
 
     @Test
@@ -119,6 +145,54 @@ class ThumbnailPipelineTest {
 
     private fun pipeline(decoder: FakeDecoder, disk: ThumbnailDiskCache? = null) =
         LumaThumbnailPipeline(decoder, disk, budgets, scope, Dispatchers.IO.limitedParallelism(1))
+
+    @Test
+    fun speculativeBatchesCannotCreateUnboundedDecodeJobsOrExceedThePixelBudget() = runBlocking {
+        val decoder = FakeDecoder()
+        val decodeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val p = LumaThumbnailPipeline(decoder, null, budgets, decodeScope, Dispatchers.IO)
+            p.prefetch(List(128) { i -> request(i + 1L, px = 128, priority = LoadPriority.Prefetch) })
+            withTimeout(5_000) { decodeScope.coroutineContext.job.children.toList().joinAll() }
+            assertEquals(32, decoder.decodes.get())
+            assertTrue(p.memoryBytes <= budgets.memoryCacheBytes)
+            assertNull(p.peek(request(33, px = 128).key, 128, 128))
+        } finally {
+            decodeScope.cancel()
+        }
+    }
+
+    @Test
+    fun aNativeDecodeThatFinishesAfterCancellationDoesNotWarmAnObsoleteViewport() = runBlocking {
+        val entered = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        val released = AtomicInteger()
+        val delegate = FakeDecoder()
+        val decoder = object : ThumbnailDecoder by delegate {
+            override suspend fun decode(uri: String, sizePx: Int): DecodedThumbnail =
+                withContext(NonCancellable) {
+                    entered.complete(Unit)
+                    finish.await()
+                    delegate.decode(uri, sizePx)
+                }
+            override fun release(scratch: Bitmap) { released.incrementAndGet() }
+        }
+        val decodeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val p = LumaThumbnailPipeline(decoder, null, budgets, decodeScope, Dispatchers.IO)
+            val waiter = async { p.load(request(44)) }
+            entered.await()
+            waiter.cancelAndJoin()
+            finish.complete(Unit)
+            withTimeout(5_000) { decodeScope.coroutineContext.job.children.toList().joinAll() }
+            assertNull(p.peek(request(44).key, 340, 340))
+            assertEquals(0L, p.memoryBytes)
+            assertEquals(1, released.get())
+        } finally {
+            finish.complete(Unit)
+            decodeScope.cancel()
+        }
+    }
 
     @Test
     fun aDecodedThumbnailIsServedFromMemoryAndPeekable() = runBlocking {

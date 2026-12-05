@@ -7,6 +7,9 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 /**
@@ -91,13 +94,15 @@ class LumaThumbnailPipeline(
 
     override fun prefetch(requests: List<ThumbnailRequest>): PrefetchHandle {
         if (requests.isEmpty()) return PrefetchHandle {}
-        val jobs = requests.map { r ->
-            scope.launch {
+        val jobs = requests.take(MAX_PREFETCH_REQUESTS).mapIndexed { order, r ->
+            // Admission happens in viewport order before leaving the caller; the actual decode
+            // always runs in the scheduler's IO scope. Worker dispatch order cannot reshuffle it.
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 val px = maxOf(r.widthPx, r.heightPx)
                 val cached = cacheFor(r.key)[r.key]
                 if (cached != null && ThumbnailSizes.isSharpEnough(cached, px)) return@launch
                 try {
-                    scheduler.submit(Work(r.key, ThumbnailSizes.bucketFor(px)), r.uri, r.priority)
+                    scheduler.submit(Work(r.key, ThumbnailSizes.bucketFor(px)), r.uri, r.priority, order)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
@@ -160,6 +165,7 @@ class LumaThumbnailPipeline(
             disk.lookup(name)?.let { file ->
                 val hit = decoder.decodeFile(file, work.sizePx)
                 if (hit != null) {
+                    discardIfCanceled(hit)
                     hit.scratch?.let(decoder::release)
                     remember(work.key, hit.display)
                     return ThumbnailResult.Ready(hit.display, false)
@@ -173,6 +179,9 @@ class LumaThumbnailPipeline(
             } catch (e: ThumbnailDecodeException) {
                 return ThumbnailResult.Failed(e.reason)
             }
+        // Native decoders can finish after their caller canceled. Do not admit those obsolete
+        // pixels to memory or queue encoding for a viewport that has already gone away.
+        discardIfCanceled(decoded)
         remember(work.key, decoded.display)
         val scratch = decoded.scratch
         if (scratch != null) {
@@ -195,6 +204,15 @@ class LumaThumbnailPipeline(
         return ThumbnailResult.Ready(decoded.display, false)
     }
 
+    private suspend fun discardIfCanceled(decoded: DecodedThumbnail) {
+        try {
+            currentCoroutineContext().ensureActive()
+        } catch (canceled: CancellationException) {
+            decoded.scratch?.let(decoder::release)
+            throw canceled
+        }
+    }
+
     /** Keeps the larger of the cached and the new bitmap for [key]. */
     private fun remember(key: ThumbnailKey, bitmap: Bitmap) =
         traceSection("Thumb.cachePut") {
@@ -209,5 +227,7 @@ class LumaThumbnailPipeline(
 
     private companion object {
         const val MAX_PENDING_WRITES = 6
+        /** At most a few rows; a caller cannot pin an unbounded list of speculative jobs. */
+        const val MAX_PREFETCH_REQUESTS = 32
     }
 }

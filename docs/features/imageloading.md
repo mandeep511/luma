@@ -47,6 +47,7 @@ node detach ─► scope cancelled ─► waiter released ─► queued work rem
 - **Memory LRU.** Byte-bounded by `CacheBudgets.memoryCacheBytes` (24, 40 or 64 MiB). One bitmap per key, the largest kept.
   - `peek` accepts a cached bitmap at least half the wanted size, so density changes never flash.
   - `isSharpEnough` decides whether to upgrade.
+  - Lookups never queue behind a decoder. A `get` takes the exact LRU order when the lock is free and touches recency; if a decode insert holds it, `get` answers from a lock-free `ConcurrentHashMap` value index instead of blocking Main. Puts, removals and trims update both structures inside one critical section, so the fast path can never see a half-applied insert.
 - **Disk cache.**
   - One file per key and bucket; the name is a hash of id, revision, rotation, recipe and size.
   - Writes go to `.tmp` and are renamed into place.
@@ -68,6 +69,7 @@ node detach ─► scope cancelled ─► waiter released ─► queued work rem
 | 32px size buckets | Neighbouring cell sizes share entries; a 3-column cell (about 340px) never pays for 512px. |
 | Write-behind disk cache, bounded | Encoding never delays a visible cell, and long flings don't pin scratch bitmaps. |
 | Revision in the key | Edits and changed bytes produce new keys; nothing needs purging. |
+| A contended `peek` reads a lock-free index | The cache is read on Main inside a cell's attach/draw path while up to four decoder threads insert and evict. Waiting for the order lock made a fling compete with decode bookkeeping; the index keeps the visible cell's hit path independent of writers. The order stays exact when it can be read. |
 
 ## 5. Performance contracts
 
@@ -102,6 +104,6 @@ node detach ─► scope cancelled ─► waiter released ─► queued work rem
 | Test | Covers |
 |---|---|
 | `LaneSchedulerTest` (10) | Lane order, reserved slot, newest first, coalescing, queued and running cancellation, shared-waiter safety, promotion, bulk pause, dropping. |
-| `ThumbnailPipelineTest` (6, Robolectric) | Memory hits and peek, soft peek with upgrade, single decode under concurrency, typed failures, disk tier after a trim, disk budget and re-index. |
-| `ByteLruCacheTest` (5) | LRU order, replacement accounting, trim fraction, oversize values, size buckets. |
+| `ThumbnailPipelineTest` (9, Robolectric) | Memory hits and peek, soft peek with upgrade, single decode under concurrency, typed failures, disk tier after a trim, disk budget and re-index, trim levels. |
+| `ByteLruCacheTest` (6) | LRU order, replacement accounting, trim fraction, oversize values, size buckets, and concurrent puts/gets leaving one consistent index. |
 | `CacheBudgetsTest` | Tiering by memory class. |

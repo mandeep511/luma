@@ -13,7 +13,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Lane order, reserved capacity, LIFO, coalescing and waiter-counted cancellation. */
+/** Visible admission order, speculative LIFO, reserved capacity and waiter-counted cancellation. */
 class LaneSchedulerTest {
     /** Fake decode work: records start order and blocks until released. */
     private class Gates {
@@ -65,7 +65,7 @@ class LaneSchedulerTest {
     }
 
     @Test
-    fun newestRequestWinsWithinALane() = runTest {
+    fun coldVisibleCellsStartInAdmissionOrderInsteadOfBackward() = runTest {
         val gates = Gates()
         val s = scheduler(max = 1, gates)
         backgroundScope.async { s.submit("busy", Unit, LoadPriority.Visible) }
@@ -74,11 +74,67 @@ class LaneSchedulerTest {
             s.submit(k, Unit, LoadPriority.Visible)
         }
         runCurrent()
-        for (k in listOf("busy", "c", "b", "a")) {
+        for (k in listOf("busy", "a", "b", "c")) {
             gates.release(k)
             runCurrent()
         }
-        assertEquals(listOf("busy", "c", "b", "a"), gates.started)
+        assertEquals(listOf("busy", "a", "b", "c"), gates.started)
+    }
+
+    @Test
+    fun newViewportDoesNotWaitForCanceledOldVisibleCells() = runTest {
+        val gates = Gates()
+        val s = scheduler(max = 1, gates)
+        backgroundScope.async { s.submit("running", Unit, LoadPriority.Visible) }
+        runCurrent()
+        val old = listOf("old-a", "old-b").map { key ->
+            backgroundScope.async { s.submit(key, Unit, LoadPriority.Visible) }
+        }
+        runCurrent()
+        old.forEach { it.cancel() }
+        runCurrent()
+        backgroundScope.async { s.submit("new-a", Unit, LoadPriority.Visible) }
+        backgroundScope.async { s.submit("new-b", Unit, LoadPriority.Visible) }
+        runCurrent()
+        gates.release("running")
+        runCurrent()
+        gates.release("new-a")
+        runCurrent()
+        assertEquals(listOf("running", "new-a", "new-b"), gates.started)
+    }
+
+    @Test
+    fun speculativeWorkStillFavorsTheNewestScrollDemand() = runTest {
+        val gates = Gates()
+        val s = scheduler(max = 1, gates)
+        backgroundScope.async { s.submit("busy", Unit, LoadPriority.Visible) }
+        runCurrent()
+        for (key in listOf("old", "near", "latest")) {
+            backgroundScope.async { s.submit(key, Unit, LoadPriority.Prefetch) }
+        }
+        runCurrent()
+        for (key in listOf("busy", "latest", "near", "old")) {
+            gates.release(key)
+            runCurrent()
+        }
+        assertEquals(listOf("busy", "latest", "near", "old"), gates.started)
+    }
+
+    @Test
+    fun rankedViewportPrefetchStartsNearestBeforeFartherRows() = runTest {
+        val gates = Gates()
+        val s = scheduler(max = 1, gates)
+        backgroundScope.async { s.submit("busy", Unit, LoadPriority.Visible) }
+        runCurrent()
+        backgroundScope.async { s.submit("far", Unit, LoadPriority.Prefetch, queueOrder = 9) }
+        backgroundScope.async { s.submit("near", Unit, LoadPriority.Prefetch, queueOrder = 0) }
+        backgroundScope.async { s.submit("middle", Unit, LoadPriority.Prefetch, queueOrder = 4) }
+        runCurrent()
+        for (key in listOf("busy", "near", "middle", "far")) {
+            gates.release(key)
+            runCurrent()
+        }
+        assertEquals(listOf("busy", "near", "middle", "far"), gates.started)
     }
 
     @Test

@@ -19,8 +19,9 @@ class WorkDroppedException : IllegalStateException("Queued work dropped")
  *   [LoadPriority.Prefetch] task, which always starts before [LoadPriority.Bulk].
  * - **Reserved capacity.** Prefetch and bulk together may occupy at most `maxConcurrent - 1` slots
  *   (bulk at most half), so a visible cell never waits for a speculative decode to finish.
- * - **Newest first** within a lane (LIFO): during a fling the cells now on screen win over the ones
- *   that already scrolled past.
+ * - **Visible order.** Current cells start in admission order (FIFO), so a cold viewport fills
+ *   from its first bound cells instead of working backward. Detaching/reusing a cell cancels its
+ *   obsolete request. Speculative lanes remain newest first so changed scroll demand wins.
  * - **Coalescing.** Concurrent requests for the same key share one execution. Its priority is the
  *   highest any waiter asked for (a queued prefetch is promoted when a cell becomes visible).
  * - **Cancellation.** Work is cancelled as soon as its last waiter goes away: removed from the
@@ -37,7 +38,12 @@ class LaneScheduler<K : Any, P, V>(
         require(maxConcurrent >= 1)
     }
 
-    private inner class Task(val key: K, val payload: P, var priority: LoadPriority) {
+    private inner class Task(
+        val key: K,
+        val payload: P,
+        var priority: LoadPriority,
+        var queueOrder: Int,
+    ) {
         var waiters = 0
         var job: Job? = null
         var lowLane = false
@@ -73,12 +79,18 @@ class LaneScheduler<K : Any, P, V>(
      * Runs (or joins) the work for [key] and returns its result. Cancelling the caller withdraws
      * this waiter only.
      */
-    suspend fun submit(key: K, payload: P, priority: LoadPriority): V {
+    suspend fun submit(
+        key: K,
+        payload: P,
+        priority: LoadPriority,
+        queueOrder: Int = Int.MAX_VALUE,
+    ): V {
         val task =
             synchronized(lock) {
                 val existing = tasks[key]
                 val t =
                     if (existing != null) {
+                        if (existing.job == null) existing.queueOrder = minOf(existing.queueOrder, queueOrder)
                         if (existing.job == null && priority < existing.priority) {
                             queues[existing.priority.ordinal].remove(existing)
                             existing.priority = priority
@@ -86,7 +98,7 @@ class LaneScheduler<K : Any, P, V>(
                         }
                         existing
                     } else {
-                        Task(key, payload, priority).also {
+                        Task(key, payload, priority, queueOrder).also {
                             tasks[key] = it
                             queues[priority.ordinal].addLast(it)
                         }
@@ -189,11 +201,11 @@ class LaneScheduler<K : Any, P, V>(
 
     /** Next task to admit under the lane and capacity rules, or null. Caller holds [lock]. */
     private fun pollNext(): Task? {
-        queues[LoadPriority.Visible.ordinal].removeLastOrNull()?.let {
+        queues[LoadPriority.Visible.ordinal].removeFirstOrNull()?.let {
             return it
         }
         if (runningLow >= lowCap) return null
-        queues[LoadPriority.Prefetch.ordinal].removeLastOrNull()?.let {
+        pollPrefetch()?.let {
             it.lowLane = true
             return it
         }
@@ -202,5 +214,16 @@ class LaneScheduler<K : Any, P, V>(
             it.lowLane = true
             it.bulkLane = true
         }
+    }
+
+    /** Explicit viewport batches rank nearest first; unranked speculative work stays LIFO. */
+    private fun pollPrefetch(): Task? {
+        val queue = queues[LoadPriority.Prefetch.ordinal]
+        if (queue.isEmpty()) return null
+        var best = queue.lastIndex
+        for (i in queue.lastIndex - 1 downTo 0) {
+            if (queue[i].queueOrder < queue[best].queueOrder) best = i
+        }
+        return queue.removeAt(best)
     }
 }
