@@ -34,6 +34,21 @@ class MemoriesViewModel(
 class MemoryStoryViewModel(
     repository: MemoriesRepository,
     val thumbnails: ThumbnailPipeline,
+    trash: app.luma.core.data.api.TrashRepository,
+    vault: app.luma.core.data.api.VaultRepository,
+    shareFacts: app.luma.core.data.api.ShareFactsRepository,
+    media: app.luma.core.data.MediaRepository,
 ) : ViewModel() {
     val controller = MemoryStoryController(repository, viewModelScope)
+    private val actions =
+        app.luma.core.data.action.PhotoActionSession(
+            trash,
+            vault,
+            shareFacts,
+            media,
+            viewModelScope,
+        )
+
+    suspend fun shareUri(id: app.luma.core.model.MediaId): String? =
+        actions.shareUris(longArrayOf(id.value)).firstOrNull()
 }

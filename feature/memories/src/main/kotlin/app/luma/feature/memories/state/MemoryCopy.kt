@@ -4,6 +4,7 @@ import app.luma.core.model.MediaId
 import app.luma.core.model.MemoryCard
 import app.luma.core.model.MemoryId
 import app.luma.core.model.MemoryItem
+import app.luma.core.model.MemoryTitleSource
 import app.luma.core.model.MemoryType
 import app.luma.core.model.MemoryWindowKind
 import app.luma.core.model.PersonId
@@ -57,6 +58,8 @@ data class MemoryCardCopy(
     val years: ImmutableList<Int>,
     /** One TalkBack node; the reason is the first thing it says. */
     val description: String,
+    /** Structured selection evidence, never derived from a user-editable title. */
+    val basis: String,
 ) {
     /** 0..1, only meaningful when some but not all items are seen. */
     val seenFraction: Float
@@ -114,8 +117,30 @@ object MemoryCopy {
                 "${kickerLabel(kicker)}. $title. $meta." +
                     (if (partSeen) " Partly seen." else "") +
                     " Opens this memory.",
+            basis = basisOf(card, years),
         )
     }
+
+    private fun basisOf(card: MemoryCard, years: List<Int>): String =
+        when (card.type) {
+            MemoryType.OnThisDay -> {
+                val date = DayMonth.format(dateOf(card.windowStartDay))
+                if (card.approximateDate) "Photos taken near $date in an earlier year."
+                else "Photos taken on $date in earlier years."
+            }
+            MemoryType.RecentWeek -> "Photos taken in the last seven days."
+            MemoryType.RecentMonth -> "Photos taken between ${dateRange(card.windowStartDay, card.windowEndDay)}."
+            MemoryType.PersonOverYears ->
+                if (years.size >= 2) "Photos of one named person from ${years.min()} to ${years.max()}."
+                else "Photos of one named person across years."
+            MemoryType.Trip -> "Photos taken together over ${dateRange(card.windowStartDay, card.windowEndDay)}."
+            MemoryType.Place -> card.geo?.placeName?.takeIf { it.isNotBlank() }?.let { "Photos taken in $it." }
+                ?: "Photos grouped by where they were taken."
+            MemoryType.SimilarShots -> "Similar photos taken close together."
+            MemoryType.AnnualRecap -> "Photos taken in ${dateOf(card.windowStartDay).year}."
+            MemoryType.Themed -> card.theme?.label?.takeIf { it.isNotBlank() }?.let { "Grouped by the $it theme." }
+                ?: "Grouped by what is in the photos."
+        }
 
     fun kickerOf(card: MemoryCard): MemoryKicker =
         when (card.type) {
@@ -127,6 +152,8 @@ object MemoryCopy {
             MemoryType.Trip -> MemoryKicker.Trip
             MemoryType.Place -> MemoryKicker.Place
             MemoryType.SimilarShots -> MemoryKicker.SimilarShots
+            MemoryType.Themed -> MemoryKicker.Theme
+            MemoryType.AnnualRecap -> MemoryKicker.Annual
             else -> MemoryKicker.Memory
         }
 
@@ -146,19 +173,21 @@ object MemoryCopy {
         }
 
     fun titleOf(card: MemoryCard): String =
-        when (card.type) {
-            MemoryType.OnThisDay -> {
-                val reference = dateOf(card.windowStartDay)
-                val year = card.anchorYear
-                when {
-                    card.approximateDate -> "Around ${DayMonth.format(reference)}"
-                    year != null -> FullDate.format(reference.withYear(year))
-                    else -> DayMonth.format(reference)
+        if (card.titleSource == MemoryTitleSource.User) card.title
+        else
+            when (card.type) {
+                MemoryType.OnThisDay -> {
+                    val reference = dateOf(card.windowStartDay)
+                    val year = card.anchorYear
+                    when {
+                        card.approximateDate -> "Around ${DayMonth.format(reference)}"
+                        year != null -> FullDate.format(reference.withYear(year))
+                        else -> DayMonth.format(reference)
+                    }
                 }
+                MemoryType.RecentWeek -> dateRange(card.windowStartDay, card.windowEndDay)
+                else -> card.title
             }
-            MemoryType.RecentWeek -> dateRange(card.windowStartDay, card.windowEndDay)
-            else -> card.title
-        }
 
     fun metaOf(card: MemoryCard, years: List<Int>): String {
         val count = photos(card.itemCount)
@@ -237,12 +266,14 @@ object MemoryCopy {
     fun typeLabel(type: MemoryType): String =
         when (type) {
             MemoryType.OnThisDay -> "On this day"
-            MemoryType.RecentWeek -> "Weekends"
+            MemoryType.RecentWeek -> "This week"
             MemoryType.RecentMonth -> "Months"
             MemoryType.PersonOverYears -> "People"
             MemoryType.Trip -> "Trips"
             MemoryType.Place -> "Places"
             MemoryType.SimilarShots -> "Similar shots"
+            MemoryType.Themed -> "Themes"
+            MemoryType.AnnualRecap -> "Year in review"
             else -> type.name
         }
 
@@ -256,5 +287,10 @@ object MemoryCopy {
             MemoryType.RecentWeek,
             MemoryType.RecentMonth,
             MemoryType.PersonOverYears,
+            MemoryType.Trip,
+            MemoryType.Place,
+            MemoryType.SimilarShots,
+            MemoryType.AnnualRecap,
+            MemoryType.Themed,
         )
 }

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -35,6 +36,7 @@ import app.luma.designsystem.component.LumaButton
 import app.luma.designsystem.component.LumaChildScaffold
 import app.luma.designsystem.component.LumaImage
 import app.luma.designsystem.component.LumaLinkButton
+import app.luma.designsystem.component.LumaSkeletonGrid
 import app.luma.designsystem.component.LumaStateKind
 import app.luma.designsystem.component.LumaStateMaterial
 import app.luma.designsystem.component.LumaStatePanel
@@ -68,7 +70,13 @@ internal fun MemoriesPersonContent(
         )
     LumaChildScaffold(title = "Over the years", onBack = onBack, modifier = modifier) {
         when (state) {
-            MemoryStoryState.Loading -> Unit
+            MemoryStoryState.Loading ->
+                LumaSkeletonGrid(
+                    modifier = Modifier.fillMaxSize().padding(16.dp),
+                    columns = 2,
+                    rows = 3,
+                    withLabels = true,
+                )
             MemoryStoryState.Unavailable ->
                 LumaStatePanel(
                     kind = LumaStateKind.Empty,

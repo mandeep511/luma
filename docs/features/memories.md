@@ -1,7 +1,33 @@
-# Memories (`:core:data` + `:core:database`)
+# Memories (`:feature:memories` + `:core:data` + `:core:database`)
+
+## 3 December 2026 surface update
+
+The approved design is in `docs/superpowers/specs/2026-12-03-motion-memories-design.md`.
+All owns the photographic discovery surface: a bounded shelf of up to six ready stories with real
+covers, keeping the repository's order, respecting Show on All. Explore deliberately keeps only a
+quiet page-level row (never a second shelf), so Memories stays reachable when the shelf is off or
+has no ready covers. Each cover opens its own story, while See all opens Memories.
+Person stories retain their chronology route. The shelf region claims horizontal drags, so a swipe
+over the carousel or its caption row scrolls the shelf instead of changing the root page.
+During shelf dragging, additions and reordering
+wait; missing stories disappear immediately and retained stories use their current cover details.
+
+The Memories page gives the first story a landscape lead image and uses compact pairs below when
+width and font size permit. Empty, disabled and loading states describe the whole memories system,
+not only anniversaries. Provider switches cover every live generator. User titles remain visible
+for date-based memories instead of being overwritten by UI date formatting.
+
+Stories advance manually. Previous/Next controls complement paging and the filmstrip. Share photo
+rechecks current membership through the repository before invoking the app's existing share flow;
+it opens the Android chooser for a filtered original URI. It does not export a rendered story
+or create a location-stripped copy; original-share metadata limitations remain explicit. Cover and title
+editing, hide, remove-from-memory and Undo continue through the existing repository operations.
+
+Verification is pending central build/test integration; this section records intended behavior,
+not device performance evidence.
 
 ## 1. What it does
-Rediscovery backend for Gallery/Luma: **on this day**, rolling **week** and **month** recaps, a **person over years** chronology, **trips and places** from EXIF coordinates, **similar-shot** bursts, an **annual recap** with checkable counts, and **themed** stories from existing object labels. The engine is metadata/local-signal first; no network, no reverse geocoder, no fabricated city or person. There is no Compose screen, route or `:app` wiring here; the UI agent owns surfaces. Policy (hidden dates, hidden people, hidden places, disabled types, scope/trash) is applied by one gate on membership, cover, counts, titles, export and notifications.
+Rediscovery backend for Gallery/Luma: **on this day**, rolling **week** and **month** recaps, a **person over years** chronology, **trips and places** from EXIF coordinates, **similar-shot** bursts, an **annual recap** with checkable counts, and **themed** stories from existing object labels. The engine is metadata/local-signal first; no network, no reverse geocoder, no fabricated city or person. Native Compose surfaces live in `:feature:memories`, with routes wired by `:app`. Policy (hidden dates, hidden people, hidden places, disabled types, scope/trash) is applied by one gate on membership, cover, counts, titles, export and notifications.
 
 ## 2. Entry points
 | Symbol | File |
@@ -137,8 +163,8 @@ The surface is its own feature module, not part of `feature:search`: Search owns
 | `MemoriesStoryRoute(storyId, origin…, startAtItemId)` | `MemoriesStoryScreen` | Overlay above the page/person; the page stays composed |
 
 Host wiring:
-- Explore receives `MemoriesExploreCard` as a slot (`memoriesCard`) from `:app`; Explore never imports the feature. The card shows up to three covers and the reason or an honest "No memories yet".
-- All receives `AllMemoriesLine` as the `memoriesLine` slot inside its scrolling title item. It appears only for an exact On this day story and only while the stored toggle is on; a tap opens that story directly, with no source rect.
+- Explore receives `MemoriesExploreEntry` as a slot (`memoriesEntry`) from `:app`; Explore never imports the feature. It is one list row with the honest state caption and no covers: the photographic shelf belongs to All and is never duplicated. The row stays when Show on All is off or no story is ready, so the page and its settings remain reachable.
+- All receives `AllMemoriesLine` as the `memoriesLine` slot inside its scrolling title item. It shows the photographic shelf of up to six ready stories only while the stored Show on All toggle is on; the shelf region claims horizontal drags, and a cover opens its own story with its measured rectangle (See all opens the page).
 - `MainActivity` owns the manifest filters for `gallery://memories` (page), `gallery://memories/story/{storyId}` and `gallery://memories/person/{personId}`. It parses the URI into a `MemoriesLink` and hands it to `:app`, which resolves before pushing any route.
 - `MemoriesDeepLinks` is the one parser/resolver for deep links, notification taps and widget taps. It returns ready/neutral; suppressed, expired and missing all produce the neutral page notice with no title, reason or name. `routesFor` puts a story or person above the page so Back lands on the page.
 - A notification tap is a `gallery://memories/story/{storyId}` `PendingIntent`, so it uses exactly the same resolver as an external link. A widget tap opens the page.

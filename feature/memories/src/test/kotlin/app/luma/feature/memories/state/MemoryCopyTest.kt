@@ -10,6 +10,35 @@ import org.junit.Test
 class MemoryCopyTest {
 
     @Test
+    fun editedTitleIsShownForDateBasedMemories() {
+        for (type in listOf(MemoryType.OnThisDay, MemoryType.RecentWeek)) {
+            val card =
+                MemoryFixtures.card(type = type)
+                    .copy(
+                        title = "Our Sunday walk",
+                        titleSource = app.luma.core.model.MemoryTitleSource.User,
+                    )
+            assertEquals("Our Sunday walk", MemoryCopy.card(card).title)
+        }
+    }
+
+    @Test
+    fun editedTitleNeverBecomesTheEvidenceForAMemory() {
+        for (type in MemoryType.entries) {
+            val card = MemoryFixtures.card(type = type).copy(
+                title = "Our picnic",
+                titleSource = app.luma.core.model.MemoryTitleSource.User,
+            )
+            assertFalse(MemoryCopy.card(card).basis.contains("Our picnic"))
+        }
+        val anniversary = MemoryFixtures.card().copy(
+            title = "Our picnic",
+            titleSource = app.luma.core.model.MemoryTitleSource.User,
+        )
+        assertTrue(MemoryCopy.card(anniversary).basis.contains("14 November"))
+    }
+
+    @Test
     fun onThisDay_exact_singleYear() {
         val copy = MemoryCopy.card(MemoryFixtures.card())
         assertEquals(MemoryKicker.OnThisDay, copy.kicker)

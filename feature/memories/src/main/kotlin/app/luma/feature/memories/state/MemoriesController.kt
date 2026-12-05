@@ -187,6 +187,22 @@ class MemoryStoryController(
         scope.launch { repository.markSeen(id, mediaId) }
     }
 
+    /** Re-read the policy gate at the tap, rather than sharing a stale pager snapshot. */
+    fun sharePhoto(mediaId: MediaId, onShare: suspend (MediaId) -> Unit) {
+        val id = storyId ?: return
+        scope.launch {
+            val current = repository.story(id)
+            if (current?.items?.any { it.mediaId == mediaId } == true) onShare(mediaId)
+            else _messages.emit(MemoriesMessage("This photo is no longer in this memory."))
+        }
+    }
+
+    fun shareUnavailable() {
+        scope.launch {
+            _messages.emit(MemoriesMessage("This photo couldn't be shared. Try again."))
+        }
+    }
+
     fun setCover(mediaId: MediaId) {
         val id = storyId ?: return
         scope.launch {

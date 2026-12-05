@@ -40,6 +40,26 @@ sealed interface MemoryStoryState {
 /** Pure mapping from engine output to what the page may say. */
 object MemoriesStateMapping {
 
+    /**
+     * Repository order is already ranked and policy-filtered; only usable covers earn shelf space.
+     */
+    fun shelf(feed: MemoriesFeed?): List<MemoryCard> = shelfCandidates(feed).take(6)
+
+    /** Keep eligibility separate from display capping so a ranking change is not a removal. */
+    fun shelfCandidates(feed: MemoriesFeed?): List<MemoryCard> =
+        if (feed?.state != MemoriesState.Ready) emptyList()
+        else
+            feed.cards
+                .asSequence()
+                .filter {
+                    !it.isDismissed &&
+                        it.itemCount > 0 &&
+                        it.coverMediaId != null &&
+                        !it.coverUri.isNullOrBlank()
+                }
+                .distinctBy { it.id }
+                .toList()
+
     fun page(
         feed: MemoriesFeed?,
         materializing: Boolean,
@@ -80,12 +100,12 @@ object MemoriesStateMapping {
         "On this day · ${MemoryCopy.titleOf(it)}"
     }
 
-    /** The Explore card's supporting line: the reason, or an honest absence. */
+    /** The Explore entry's supporting line: the reason, or an honest absence. */
     fun exploreCaption(feed: MemoriesFeed?, failed: Boolean): String =
         when {
             failed -> "Gallery couldn't read your memories just now."
             feed == null -> "Looking through your photos"
-            feed.state == MemoriesState.Disabled -> "On this day is off"
+            feed.state == MemoriesState.Disabled -> "Memories are off"
             feed.state == MemoriesState.Empty -> "No memories yet"
             feed.state == MemoriesState.NotReady -> "Looking through your photos"
             else -> {
@@ -94,4 +114,15 @@ object MemoriesStateMapping {
                 else MemoryCopy.card(card).let { "${it.kickerLabel} · ${it.title}" }
             }
         }
+}
+
+/** Keep a moving shelf's order, never its stale cover or suppressed membership. */
+internal fun stableMemoryShelf(
+    previous: List<MemoryCard>,
+    current: List<MemoryCard>,
+    scrolling: Boolean,
+): List<MemoryCard> {
+    if (!scrolling) return current.take(6)
+    val eligible = current.associateBy { it.id }
+    return previous.mapNotNull { eligible[it.id] }
 }

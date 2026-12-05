@@ -96,7 +96,7 @@ internal fun MemorySettingsSheet(
             )
             LumaSwitchRow(
                 title = "Show on All",
-                supporting = "One line above your photos when there's a memory from today.",
+                supporting = "Photographic memories above your timeline.",
                 checked = controller.showOnAll,
                 onCheckedChange = controller::setShowOnAllEnabled,
             )

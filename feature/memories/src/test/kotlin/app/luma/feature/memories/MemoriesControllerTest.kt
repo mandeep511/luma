@@ -17,6 +17,22 @@ import org.junit.Test
 class MemoriesControllerTest {
 
     @Test
+    fun shareRechecksMembershipBeforeOpeningTheChooser() = runTest {
+        val repo = FakeMemoriesRepository()
+        val controller = MemoryStoryController(repo, controllerScope())
+        val shared = mutableListOf<MediaId>()
+        controller.start(MemoryId("on_this_day:2026-11-14"))
+        advanceUntilIdle()
+        controller.sharePhoto(MediaId(1)) { shared += it }
+        advanceUntilIdle()
+        assertEquals(listOf(MediaId(1)), shared)
+        repo.storyFlow.value = null
+        controller.sharePhoto(MediaId(2)) { shared += it }
+        advanceUntilIdle()
+        assertEquals(listOf(MediaId(1)), shared)
+    }
+
+    @Test
     fun start_materializesOnce_andReadsTheFeed() = runTest {
         val repo = FakeMemoriesRepository()
         val scope = controllerScope()

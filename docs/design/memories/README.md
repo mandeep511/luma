@@ -24,8 +24,8 @@ It is not a second library. It is a **reading list made from the library you alr
 
 | Surface | Entry | What it shows |
 |---|---|---|
-| Explore | **Memories** space, pinned by default, editable like any other space | Today's cover, or an honest one-line state; opens the page |
-| All | One line in the scrolling header, only when a today story exists | "On this day · 14 November 2021"; opens that memory; 48dp; can be turned off |
+| All | A bounded photographic shelf in the scrolling header, switchable off | Up to six ready stories with real covers, a short title and the reason; a cover opens its story, See all opens the page |
+| Explore | One quiet page row, no covers | The honest state line ("On this day · 14 November 2021" or "No memories yet"); opens the page and keeps settings reachable |
 | Story | Child task screen | The photos, one at a time |
 | People (P1) | "Over the years" on a person page | That person's chronology |
 | Search, Folders, Viewer | No change | Memories never interrupt finding or viewing |
@@ -34,9 +34,9 @@ It is not a second library. It is a **reading list made from the library you alr
 
 **Why not a fourth root tab.** The root is for finding. A fourth destination makes the app about the past and breaks the All / Folders / Explore contract in the spec.
 
-**Why not a shelf on All.** A shelf pushes photos down and competes with them. One line in the header scrolls away with the title, so the grid geometry never changes.
+**Why the shelf lives in All's header.** It scrolls away with the title item, so the grid geometry never changes; it gives the photos their voice without becoming a fourth destination or a feed. Explore deliberately does not repeat it: one discovery surface, one page-level door.
 
-**Why Explore.** Task spaces already live there (People, Wardrobe, Documents). Memories is a task space, not a destination in the same sense as All. It needs no setup, so an empty Memories card is an honest state, not a fabricated module.
+**Why Explore still has a row.** The page, its settings and its history must remain reachable when the owner turns the shelf off or has no ready story. A row is the honest minimum; a second shelf would be duplication.
 
 ## Principles
 

@@ -72,6 +72,7 @@ internal fun MemoryCardView(
     onMore: () -> Unit,
     modifier: Modifier = Modifier,
     onVisible: () -> Unit = {},
+    coverAspectRatio: Float? = null,
 ) {
     val colors = LumaTheme.colors
     val motion = LumaTheme.motion
@@ -86,14 +87,17 @@ internal fun MemoryCardView(
             if (pressed) motion.pressIn else motion.pressOut,
             label = "memory-press",
         )
-    val wash by animateFloatAsState(if (pressed) 0.06f else 0f, motion.pressIn, label = "wash")
+    // Animate 0..1 and apply the 6% wash in the layer: the press must not recompose the card (and
+    // its text and cover) once per frame.
+    val wash = animateFloatAsState(if (pressed) 1f else 0f, motion.pressIn, label = "wash")
 
     val aspect =
-        when (copy.variant) {
-            MemoryCardVariant.Hero -> 4f / 5f
-            MemoryCardVariant.Standard -> 3f / 2f
-            MemoryCardVariant.Portrait -> 1f
-        }
+        coverAspectRatio
+            ?: when (copy.variant) {
+                MemoryCardVariant.Hero -> 4f / 5f
+                MemoryCardVariant.Standard -> 3f / 2f
+                MemoryCardVariant.Portrait -> 1f
+            }
     val shape = LumaTheme.shapes.image
 
     Column(
@@ -155,7 +159,7 @@ internal fun MemoryCardView(
                 val widthPx = constraints.maxWidth
                 val heightPx = (constraints.maxWidth / aspect).toInt()
                 val sizePx = max(widthPx, heightPx)
-                val painter = remember(copy.coverMediaId) { ThumbnailPainter() }
+                val painter = remember(copy.coverMediaId, copy.coverUri, copy.coverRevision) { ThumbnailPainter() }
                 LumaImage(
                     painter,
                     shape = shape,
@@ -173,9 +177,11 @@ internal fun MemoryCardView(
                                 sizePx = sizePx,
                             ),
                 )
-                if (wash > 0f) {
-                    Box(Modifier.fillMaxSize().background(colors.accent.copy(alpha = wash), shape))
-                }
+                Box(
+                    Modifier.fillMaxSize()
+                        .graphicsLayer { alpha = wash.value * WASH_ALPHA }
+                        .background(colors.accent, shape)
+                )
                 if (copy.partSeen) {
                     Box(
                         Modifier.align(Alignment.BottomStart)
@@ -214,3 +220,6 @@ internal fun MemoryCardView(
         )
     }
 }
+
+/** The card press wash: the same quiet 6% accent as the shared indication, applied as a layer. */
+private const val WASH_ALPHA = 0.06f

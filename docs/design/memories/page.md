@@ -8,8 +8,8 @@ Related: [`README.md`](README.md) · [`features.md`](features.md) · [`copy.md`]
 
 | Entry | Behaviour |
 |---|---|
-| Explore › Memories | Pushes `MemoriesRoute` above Explore. Explore keeps its scroll. |
-| All header line | Opens today's story directly, not the page. Back returns to All with its exact date, photo, sort and offset. |
+| Explore › Memories row | Pushes `MemoriesRoute` above Explore. Explore keeps its scroll. The row is the page door, not a second shelf. |
+| All shelf cover | Opens that story directly, not the page. Back returns to All with its exact date, photo, sort and offset. See all opens the page. |
 | People › person › Over the years (P1) | Pushes the person chronology directly. Back returns to the person. |
 | Deep link / widget / notification | Resolves to a story, a person, or the page. A story is pushed above the page, so Back lands on the page. Never opens a raw media file. |
 | Story → Back | Returns to the card that opened it, in the same scroll position. A story opened from All returns to All; one opened from a notification, widget or link returns to the page. Both fade because there is no source card. |
@@ -274,8 +274,8 @@ Exact copy is in [`copy.md`](copy.md). A state never renders placeholder cards; 
 | Book (vertical hinge) | Single column | Photo on the larger half; caption on the other | Years on one half, photos on the other |
 | Desktop window | Pointer hover reveals overflow; keyboard covers every action | 48dp arrows on the sides; Esc closes | Focus order preserved |
 
-- **Explore card:** the Memories space card follows Explore's rules (2 columns at Medium, 3 at Expanded), shows up to three covers as a triptych, and its supporting line is the reason ("On this day · 14 November 2021") or an honest "No memories yet". On a library with no photos at all the card is omitted, because there is nothing to explain; it returns with the first photo.
-- **All header line:** part of the scrolling title item. `body` 14/20 in `content` (not bronze), one line at normal scale, wraps to two at 2.0, trailing 12dp chevron; 48dp target; hidden while picking photos and when the setting is off. It opens the today story directly; Back returns to All.
+- **Explore row:** one quiet list row, never covers. Its supporting line is the reason ("On this day · 14 November 2021") or an honest "No memories yet". It stays when the shelf is off or empty so the page is reachable; a second photographic shelf is duplication.
+- **All shelf:** part of the scrolling title item, so the grid geometry never changes. It shows up to six ready stories as photographic covers with a short title and reason, and a partial next cover signals horizontal browsing; See all opens the page. The shelf region claims horizontal drags so a swipe over it or its caption never changes the root page. Hidden while picking photos and when the setting is off. A cover opens its story; Back returns to All.
 - **Minimum window 320 × 320:** one column, 16dp margins, covers keep their aspect; the caption band can take up to 45% of the height, and the plate takes the rest.
 - **Posture changes** re-measure only. The story keeps its item; the page keeps its anchor (story id + pixel offset).
 

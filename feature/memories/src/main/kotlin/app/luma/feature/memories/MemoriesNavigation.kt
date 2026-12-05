@@ -1,8 +1,12 @@
 package app.luma.feature.memories
 
+import android.content.ClipData
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.navigation3.runtime.NavKey
 import app.luma.core.model.MemoryId
 import app.luma.core.model.PersonId
@@ -10,6 +14,8 @@ import app.luma.feature.memories.ui.MemoriesContent
 import app.luma.feature.memories.ui.MemoriesPersonContent
 import app.luma.feature.memories.ui.MemoriesStoryContent
 import dev.zacsweers.metrox.viewmodel.metroViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 
 /**
@@ -85,6 +91,7 @@ fun MemoriesStoryScreen(
     viewModel: MemoryStoryViewModel = metroViewModel(),
 ) {
     val controller = viewModel.controller
+    val context = LocalContext.current
     LaunchedEffect(controller, route.storyId) { controller.start(MemoryId(route.storyId)) }
     MemoriesStoryContent(
         controller = controller,
@@ -102,6 +109,31 @@ fun MemoriesStoryScreen(
         onBack = onBack,
         onOpenAll = onOpenAll,
         modifier = modifier,
+        onSharePhoto = { id ->
+            try {
+                val rawUri = viewModel.shareUri(id)
+                if (rawUri == null) {
+                    controller.shareUnavailable()
+                } else {
+                    val uri = Uri.parse(rawUri)
+                    val mime = withContext(Dispatchers.IO) { context.contentResolver.getType(uri) }
+                    val intent =
+                        Intent(Intent.ACTION_SEND).apply {
+                            type = mime ?: "image/*"
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            clipData = ClipData.newRawUri("Photo", uri)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                    context.startActivity(Intent.createChooser(intent, null))
+                }
+            } catch (_: android.content.ActivityNotFoundException) {
+                controller.shareUnavailable()
+            } catch (_: SecurityException) {
+                controller.shareUnavailable()
+            } catch (_: IllegalArgumentException) {
+                controller.shareUnavailable()
+            }
+        },
     )
 }
 

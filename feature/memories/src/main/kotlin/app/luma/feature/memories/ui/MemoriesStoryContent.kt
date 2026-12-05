@@ -78,6 +78,7 @@ import app.luma.designsystem.component.LumaImage
 import app.luma.designsystem.component.LumaLinkButton
 import app.luma.designsystem.component.LumaListRow
 import app.luma.designsystem.component.LumaScaffold
+import app.luma.designsystem.component.LumaSkeletonGrid
 import app.luma.designsystem.component.LumaSnackbarHostState
 import app.luma.designsystem.component.LumaSnackbarResult
 import app.luma.designsystem.component.LumaStateKind
@@ -119,10 +120,11 @@ internal fun MemoriesStoryContent(
     controller: MemoryStoryController,
     thumbnails: ThumbnailPipeline,
     origin: FloatArray?,
-    startAtItemId: Long? = null,
     onBack: () -> Unit,
     onOpenAll: () -> Unit,
     modifier: Modifier = Modifier,
+    startAtItemId: Long? = null,
+    onSharePhoto: (suspend (MediaId) -> Unit)? = null,
 ) {
     val motion = LumaTheme.motion
     val state = MemoriesStateMapping.story(controller.story, controller.loaded)
@@ -132,14 +134,12 @@ internal fun MemoriesStoryContent(
     // replay it from bounds measured in the old window; it settles directly on the plate instead.
     var hasFlown by rememberSaveable { mutableStateOf(false) }
     val flightOrigin = remember { flightOriginFor(origin, hasFlown) }
-    val flight =
-        remember {
-            Animatable(if (flightOrigin == null || motion.reduced) 1f else 0f)
-        }
-    val enter =
-        remember {
-            Animatable(if (flightOrigin == null && !motion.reduced) 0f else 1f)
-        }
+    val flight = remember {
+        Animatable(if (flightOrigin == null || motion.reduced) 1f else 0f)
+    }
+    val enter = remember {
+        Animatable(if (flightOrigin == null && !motion.reduced) 0f else 1f)
+    }
     LaunchedEffect(Unit) {
         if (flightOrigin != null) hasFlown = true
     }
@@ -171,10 +171,8 @@ internal fun MemoriesStoryContent(
     // measured. If the plate is measured a frame later, the overlay still joins it; if it is never
     // measured, the plate is fully visible and the cover is already gone.
     LaunchedEffect(state, flightOrigin, closing) {
-        if (!closing &&
-            state is MemoryStoryState.Ready &&
-            flightOrigin != null &&
-            !motion.reduced
+        if (
+            !closing && state is MemoryStoryState.Ready && flightOrigin != null && !motion.reduced
         ) {
             flight.animateTo(1f, motion.sharedBounds())
         }
@@ -211,7 +209,14 @@ internal fun MemoriesStoryContent(
             }
         ) {
             when (state) {
-                MemoryStoryState.Loading -> Unit
+                MemoryStoryState.Loading ->
+                    // The story is one read away: hold its hero shape instead of a blank canvas.
+                    LumaSkeletonGrid(
+                        modifier = Modifier.fillMaxSize().padding(16.dp),
+                        columns = 1,
+                        rows = 1,
+                        withLabels = true,
+                    )
                 MemoryStoryState.Unavailable ->
                     LumaStatePanel(
                         kind = LumaStateKind.Empty,
@@ -241,6 +246,7 @@ internal fun MemoriesStoryContent(
                             startAtItemId = startAtItemId,
                             onClose = ::close,
                             onOpenAll = onOpenAll,
+                            onSharePhoto = onSharePhoto,
                         )
                     }
             }
@@ -259,6 +265,7 @@ private fun StoryPager(
     startAtItemId: Long?,
     onClose: () -> Unit,
     onOpenAll: () -> Unit,
+    onSharePhoto: (suspend (MediaId) -> Unit)?,
 ) {
     val card = story.card
     val items = story.items
@@ -351,6 +358,41 @@ private fun StoryPager(
             hasOrigin = hasOrigin,
             modifier = Modifier.fillMaxWidth(),
         )
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp).graphicsLayer {
+                alpha = chromeAlpha * revealAlpha(flight, hasOrigin)
+            },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            LumaIconButton(
+                LumaIcons.ArrowBack,
+                "Previous photo",
+                enabled = chrome && pager.currentPage > 0,
+                onClick = {
+                    scope.launch {
+                        pager.animateScrollToPage((pager.currentPage - 1).coerceAtLeast(0))
+                    }
+                },
+            )
+            val currentItem = items.getOrNull(pager.currentPage)
+            if (chrome && currentItem != null && onSharePhoto != null) {
+                LumaLinkButton(
+                    "Share photo",
+                    onClick = { controller.sharePhoto(currentItem.mediaId, onSharePhoto) },
+                )
+            }
+            LumaIconButton(
+                LumaIcons.ChevronRight,
+                "Next photo",
+                enabled = chrome && pager.currentPage < items.size,
+                onClick = {
+                    scope.launch {
+                        pager.animateScrollToPage((pager.currentPage + 1).coerceAtMost(items.size))
+                    }
+                },
+            )
+        }
         Filmstrip(
             items = items,
             thumbnails = thumbnails,
@@ -377,10 +419,11 @@ private fun StoryPager(
     val coverId = card.coverMediaId
     // Once p reaches 1 the cover layer is removed from composition, not merely left at alpha 0.
     // Reading p here is a short 300ms subscription; steady state does not recompose.
-    if (hasOrigin &&
-        origin != null &&
-        coverId != null &&
-        coverOverlayVisible(hasOrigin, flight.value)
+    if (
+        hasOrigin &&
+            origin != null &&
+            coverId != null &&
+            coverOverlayVisible(hasOrigin, flight.value)
     ) {
         // Before the plate has measured, start exactly on the card so no frame is blank. Once the
         // plate reports its bounds the same progress carries the cover into it.
@@ -394,23 +437,24 @@ private fun StoryPager(
             val painter = remember(coverId) { ThumbnailPainter() }
             val sizePx = with(density) { rect.width.coerceAtLeast(rect.height).roundToInt() }
             Box(
-                Modifier.offsetPx(rect.left, rect.top).size(widthDp, heightDp)
+                Modifier.offsetPx(rect.left, rect.top)
+                    .size(widthDp, heightDp)
                     .testTag("memory-cover-overlay")
                     .graphicsLayer {
-                    val p = flight.value
-                    val left = lerp(origin[0], rect.left, p)
-                    val top = lerp(origin[1], rect.top, p)
-                    val right = lerp(origin[2], rect.right, p)
-                    val bottom = lerp(origin[3], rect.bottom, p)
-                    val dx = (right - left).coerceAtLeast(1f)
-                    val dy = (bottom - top).coerceAtLeast(1f)
-                    translationX = left - rect.left
-                    translationY = top - rect.top
-                    scaleX = dx / rect.width
-                    scaleY = dy / rect.height
-                    transformOrigin = TransformOrigin(0f, 0f)
-                    alpha = 1f - smooth(p, 0.45f, 0.9f)
-                }
+                        val p = flight.value
+                        val left = lerp(origin[0], rect.left, p)
+                        val top = lerp(origin[1], rect.top, p)
+                        val right = lerp(origin[2], rect.right, p)
+                        val bottom = lerp(origin[3], rect.bottom, p)
+                        val dx = (right - left).coerceAtLeast(1f)
+                        val dy = (bottom - top).coerceAtLeast(1f)
+                        translationX = left - rect.left
+                        translationY = top - rect.top
+                        scaleX = dx / rect.width
+                        scaleY = dy / rect.height
+                        transformOrigin = TransformOrigin(0f, 0f)
+                        alpha = 1f - smooth(p, 0.45f, 0.9f)
+                    }
             ) {
                 LumaImage(
                     painter,
@@ -783,7 +827,7 @@ private fun StorySheet(
     LumaBottomSheet(visible = visible, onDismissRequest = onDismiss, title = "More actions") {
         Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
             LumaListRow(
-                title = "Why this",
+                title = "About this memory",
                 supporting = reasonFor(card, item),
                 leading = { LumaIconWell(LumaIcons.Info, size = 40.dp) },
             )
@@ -854,9 +898,7 @@ private fun CoverPicker(
 ) {
     LumaBottomSheet(visible = visible, onDismissRequest = onDismiss, title = "Choose a cover") {
         Column(
-            Modifier.fillMaxWidth()
-                .padding(horizontal = 8.dp)
-                .padding(bottom = 24.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             for (row in items.chunked(4)) {
@@ -938,9 +980,7 @@ private fun TitleEditor(
     var value by remember(card.id.value) { mutableStateOf(card.title) }
     LumaBottomSheet(visible = visible, onDismissRequest = onDismiss, title = "Name this memory") {
         Column(
-            Modifier.fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             LumaTextField(
