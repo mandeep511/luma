@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Read the docs first
+    url: https://github.com/mandeep511/luma/blob/main/docs/start-here.md
+    about: The product, the current state, and the rules for working here.
+  - name: Report a security issue
+    url: https://github.com/mandeep511/luma/security/advisories/new
+    about: Please report vulnerabilities privately.

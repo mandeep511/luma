@@ -1,0 +1,68 @@
+name: Bug report
+description: Something crashes, looks wrong, or feels bad to use.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please do not attach personal photos, library databases, device
+        identifiers, or logs full of private paths. A synthetic reproduction is better.
+
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: The shortest honest description.
+      placeholder: "The viewer closes after a page append when I swipe back quickly."
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+      placeholder: "Back should return to the tile I opened, at the current photo."
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include the surface, the gesture or action, and what state the library was in.
+      placeholder: |
+        1. Open All
+        2. Open the 5th photo
+        3. Swipe forward twice, then back
+    validations:
+      required: true
+
+  - type: input
+    id: build
+    attributes:
+      label: Build or commit
+      placeholder: "0.1.0-dev / 20f106cd"
+
+  - type: input
+    id: device
+    attributes:
+      label: Device and Android version
+      placeholder: "Pixel 9, Android 16"
+
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: Screenshots, a trace snippet, or the relevant lines of a log. Remove private data.
+      render: text
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues and the docs.
+          required: true
+        - label: I removed personal photos, library data and device identifiers.
+          required: true

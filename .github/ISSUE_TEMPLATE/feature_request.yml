@@ -1,0 +1,55 @@
+name: Feature request
+description: Propose a change to the product, the interaction or the engineering.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Luma is a product with a point of view. The best requests start with the problem, not the
+        screen. Read the [spec](https://github.com/mandeep511/luma/blob/main/docs/spec.md) and
+        [decisions](https://github.com/mandeep511/luma/blob/main/docs/decisions.md) first.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve?
+      placeholder: "Finding a photo from a trip is slow when I only remember the place."
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you do?
+      description: The smallest change that solves the problem. Sketches and references are welcome.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What else did you consider?
+      description: Including doing nothing.
+
+  - type: textarea
+    id: design
+    attributes:
+      label: Visual or motion notes
+      description: If this changes a surface, say what should stay still, what should move, and how it behaves with reduced motion.
+
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope check
+      description: Which module or feature doc would this touch? Does it change a product invariant?
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I read the spec and searched existing issues.
+          required: true
+        - label: This is a product request, not a request to copy another app's assets or code.
+          required: true
