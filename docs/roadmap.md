@@ -1,6 +1,21 @@
 # Gallery implementation roadmap
 
-Current priority (22 November): v11 face admission is installed. Internal-data inspection found
+Editor priority (4 December, latest owner direction): **docs and handoff first**, verify the
+code-first candidate, complete the code capability gap plan, then qualify on the emulator.
+Physical-device work is excluded. Ordered tasks and acceptance criteria:
+[editor continuation plan](superpowers/plans/2026-12-04-editor-code-first.md). Pixel-rendering video
+tools remain a separate engine deliverable; current trim/mute/rotation uses stream copy.
+
+Current AI priority (4 December): finish qualification of the delivered search and queue recovery,
+then measure full-library completion and sustained background throughput. Membership/duplicate
+publication, transport recovery and transient commit retry are implemented; resident-query
+admission survives short UI deadlines. Do not reopen these as unimplemented solely from the
+historical milestones below. See [current queue](development/open-work.md),
+[verification ledger](development/verification-ledger.md) and
+[queue recovery](development/queue-recovery-2026-12-04.md). Labelled People accuracy, broader search
+relevance and multi-device acceleration qualification remain separate gates.
+
+Previous priority (22 November): v11 face admission is installed. Internal-data inspection found
 object detections inside coherent groups; qualified seeds/weak-candidate support now withdraw the
 two reported contaminated entries from People. Other same-person splits, true weak-face coverage,
 real quality assessment and labelled held-out accuracy remain unfinished. Fewer groups or exact

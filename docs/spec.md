@@ -83,7 +83,7 @@ These formalise the light theme; they are not exact raster pixel samples. Dark-t
 | Spacing | 4dp base; 4, 8, 12, 16, 24, 32dp rhythm |
 | Radii | Image 8dp; card 16dp; sheet 24dp; pills fully rounded |
 | Core targets | At least 48dp where applicable; readable large-font reflow |
-| Dock starting geometry | 56dp high and 56dp minimum tab targets; dock at least 204dp + 8dp gap + 56dp Search. Reserve stable icon/label slots, and use accessible icons when labels cannot fit. Active pill 44dp; adapt for font scaling and wider layouts |
+| Dock starting geometry | **60dp high** and **60dp minimum tab targets** (owner amendment, 25 November 2026: the 56dp dock read small in the hand). **26 November polish:** one floating capsule contains the three destinations and a distinct 60dp Search action after a short inset divider; destination bar at least 204dp. Reserve stable icon/label slots, and use accessible icons when labels cannot fit. Active pill **44dp**; press feedback deepens that pill behind its icon and label. The adaptive rail retains its separate Search circle. Adapt for font scaling and wider layouts |
 | Photo grid | Phone default 3 equal square columns; 4dp gutters; 8dp outer inset. Pinch densities 3 / 4 / 5 / 7 on phones, with 2 offered only in the View sheet (`design/motion.md` §8b). Wider windows derive columns from tile size (`design/adaptive-layouts.md` §4) |
 | Wardrobe grid | 2 equal square columns; 12dp gutters; 16dp outer inset |
 
@@ -122,22 +122,43 @@ High-confidence constraints and findings:
 
 ## Navigation and control hierarchy
 
-**All · Folders · Explore** are the three permanent destinations. Root screens use the compact light floating All / Folders / Explore dock plus a separate circular AI Search entry. Do not repeat global Search at the top of these same screens. Child screens use a task app bar and contextual search where needed. Inside Explore, users can pin People, Things, Documents, Wardrobe and saved Collections; task-oriented spaces are internal modules, not extra permanent tabs.
+**All · Folders · Explore** are the three permanent destinations. Root screens use the compact light floating All / Folders / Explore dock plus a separate circular AI Search entry. Do not repeat global Search at the top of these same screens. The dock names the current destination; a root does not repeat that name in display type. Its compact bar carries only what is true on that screen — the real count and the root's actions — so the photos remain the loudest thing. Child screens use a task app bar and contextual search where needed. Inside Explore, users can pin People, Things, Documents, Wardrobe and saved Collections; task-oriented spaces are internal modules, not extra permanent tabs.
 
 | Surface | Always visible | Revealed by task | Secondary sheet |
 |---|---|---|---|
-| All | Photo grid, compact date/title, View options, floating three-destination dock and separate AI Search | Date feedback on scroll; date handle during scrub; selection actions after long press | Sort, density, source scope, filters, source health |
+| All | Photo grid, real count line, View options, floating three-destination dock and separate AI Search | Date feedback on scroll; date handle during scrub; selection actions after long press | Sort, density, source scope, filters, source health |
 | Folders | Physical folder grid, Folders / Collections local switch, floating root dock and AI Search | Breadcrumbs in hierarchy; selected-file operation review | Source roots, display grouping, exclusions, storage tools |
 | Explore | User-pinned useful spaces, Edit, floating root dock and AI Search | People corrections, wardrobe review, saved-query results | Index coverage, module visibility, model packs |
 | Viewer | Photo, unobtrusive Share/Edit/Favorite/More chrome | Compare or object selection when requested | Details, sources, versions, relevant AI actions |
 | Editor | Image canvas, Frame/Adjust/Markup modes, Done | Ratio controls in Frame; one adjustment slider; mask tools for selected mask | Custom ratios, precise values, export format/settings |
 | Wardrobe | Items/Outfits local switch, photographic item grid | Candidate review, selected item actions, outfit tray | Source evidence, merge/split, availability, generation settings |
 
-Settings is six rooms plus About, reached from the root chrome and by deep links from anywhere (`design/settings.md`). Diagnostics is hidden in Labs (`design/diagnostics.md` §2). Search opens a dedicated focused surface, not a chat assistant. AI Search is an action beside the three-destination dock, not a fourth permanent navigation destination. Utilities become visible when relevant; meaningful failures must stay discoverable rather than disappearing behind elegance.
+Settings is six rooms plus About, reached from the root chrome and by deep links from anywhere (`design/settings.md`). Diagnostics is hidden in Labs (`design/diagnostics.md` §2). Search opens a dedicated focused surface, not a chat assistant. AI Search is a distinct action after the divider in the horizontal dock, not a fourth permanent navigation destination; the adaptive rail keeps a separate Search circle. Utilities become visible when relevant; meaningful failures must stay discoverable rather than disappearing behind elegance.
 
 Folders are real storage locations. Collections are references or saved queries. A task space presents those references for a job such as wardrobe or document retrieval. **Move file**, **Add to collection** and **Use in outfit** have different labels and outcomes.
 
 ## All: a stable photographic surface
+
+Owner-approved interaction amendment, 3 December 2026: launch and restoration paint at rest.
+Switching All / Folders / Explore keeps headers and dock stationary while only the incoming body
+settles by a short opacity fade (no travel, no scale). AI Search retains a distinct directional child
+transition. Reselect and child return do not replay an entrance; reduced motion keeps only a shorter
+fade. See [motion and memories design](superpowers/specs/2026-12-03-motion-memories-design.md).
+
+Memories are discoverable through a compact photographic shelf in All's scrolling header; Explore
+keeps one quiet page-level row rather than a second shelf, so the page stays reachable when the
+shelf is off or empty. Individual stories open from their own cover; See all opens the page. Use
+eligible real stories beyond exact anniversaries, respect opt-out/hidden media, preserve title and
+cover edits, and use varied photographic hierarchy on the Memories page. A horizontal drag that
+begins over the shelf belongs to the shelf, never to the root page swipe. Story advance remains
+manual; Share photo is an explicit platform chooser action. No fabricated social signals or
+background inference on entry.
+
+Freshness is a continuity contract: published camera photos, external edits/deletions and Gallery
+actions must propagate without manual refresh. Continuous provider notifications cannot starve
+sync; metadata enrichment yields to fresh-media reconciliation. Insertions retain the visible
+photo and offset and wait only during direct manipulation. Deleted/hidden/unavailable media must
+leave promptly even during gestures. Timing claims start at provider publication, not shutter press.
 
 Use a uniform grid by default: predictable scanning, strong photo density and a steady date rhythm. Offer fit/full-aspect thumbnails and adjustable density in a View sheet; pinch-to-density anchors the item under the fingers. Natural-aspect layout is optional and must retain the same navigation contracts. No inference update may reshuffle the familiar grid.
 
@@ -373,7 +394,7 @@ Browse every accessible source in one stable timeline.
 
 **Required visible features**
 
-- Compact light floating All / Folders / Explore dock; separate AI Search circle; one active destination only; content bottom inset lets final row scroll above dock.
+- Compact floating All / Folders / Explore dock; distinct AI Search action after an inset divider in the same shell (26 November 2026 amendment); one active destination only; content bottom inset lets final row scroll above dock.
 - Compact All title and View options; no redundant search when dock AI Search is present
 - Equal 3-column square grid with consistent gutters and discreet dates
 - 24 Aug 2026 · Goa, followed by 23 Aug 2026
@@ -391,7 +412,7 @@ Find an older moment without fighting the scroll.
 
 **Required visible features**
 
-- Compact light floating All / Folders / Explore dock; separate AI Search circle; one active destination only; content bottom inset lets final row scroll above dock.
+- Compact floating All / Folders / Explore dock; distinct AI Search action after an inset divider in the same shell (26 November 2026 amendment); one active destination only; content bottom inset lets final row scroll above dock.
 - Same All grid and proportions as screen1
 - Transient narrow right date rail, finger-clear full date bubble 24 Aug 2026
 - Month Aug corresponds to visible August2026 photos
@@ -428,7 +449,7 @@ Know where photos actually live.
 
 **Required visible features**
 
-- Compact light floating All / Folders / Explore dock; separate AI Search circle; one active destination only; content bottom inset lets final row scroll above dock.
+- Compact floating All / Folders / Explore dock; distinct AI Search action after an inset divider in the same shell (26 November 2026 amendment); one active destination only; content bottom inset lets final row scroll above dock.
 - Folders title; physical Folders / virtual Collections distinction
 - Equal 2-column folder covers with quiet name/count/source labels
 - Per-folder overflow; pin Camera Internal and Goa
@@ -446,7 +467,7 @@ Find helpful spaces without an AI dashboard.
 
 **Required visible features**
 
-- Compact light floating All / Folders / Explore dock; separate AI Search circle; one active destination only; content bottom inset lets final row scroll above dock.
+- Compact floating All / Folders / Explore dock; distinct AI Search action after an inset divider in the same shell (26 November 2026 amendment); one active destination only; content bottom inset lets final row scroll above dock.
 - Explore and Edit pinned spaces
 - People preview Asha/Rohan/Meera; See all
 - Wardrobe entry; Items and outfits

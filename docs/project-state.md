@@ -1,5 +1,30 @@
 # Gallery project state
 
+## 4 December 2026 — editor code-first candidate
+
+Photo/video editing has an uncommitted interaction/lifecycle candidate: compact precise trim,
+edge preview/rollback, photo comparison, bounded controls, recovery ordering and saved-copy
+receipts. It is **not visually accepted or packaged**. Final editor tests/lint are running;
+the [handoff](../HANDOFF.md) and
+[continuation plan](superpowers/plans/2026-12-04-editor-code-first.md) own next steps.
+The [reference study](research/editor-interactions.md) separates APK evidence, code inference,
+Google's documented features and Gallery's remaining stream-copy limits.
+
+## 4 December 2026 — AI queue recovery and search admission
+
+The AI reliability follow-up handles source/media membership changes, orphan work, completed
+duplicate delivery, result subscription reconnects and commit retries across image/OCR/object/face
+queues. People counts/covers are verified on deletion and same-count visibility changes without
+adding grouping scans. A phone-discovered search cancellation loop now preserves resident-query
+admission and follows completion, with bounded recovery after gateway timeouts.
+
+The queue gate passed 1,090 affected tests and lint (0 errors); the final search follow-up adds
+four regressions. The Pixel 9 has the updated APK installed without data clearing. Final counts,
+installed hash and smoke checks are owned by the [verification ledger](development/verification-ledger.md)
+and [queue report](development/queue-recovery-2026-12-04.md). Searchable photos advanced while Gallery
+was on Home with its silent persistent service. Full-library completion, sustained throughput and
+labelled People/retrieval quality remain qualification work. The entries below are historical.
+
 ## 22 November 2026 — v11 face admission installed; mixed-label entries withdrawn
 
 The owner rejected v10.1 grouping quality. Internal detector crops exposed non-faces in coherent

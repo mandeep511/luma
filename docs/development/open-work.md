@@ -1,4 +1,39 @@
-# Open work — current queue, 22 November 2026
+# Open work — updated 4 December 2026
+
+## Editor continuation — Google Photos-informed pass
+
+The editor unit gate is green: `:feature:editor:testDebugUnitTest` 28 suites / 232 tests / 0
+failures / 1 skipped, `:core:designsystem:testDebugUnitTest` 163/0, `:app:compileDebugKotlin` green,
+`:app:assembleBenchmark` green and `lintVitalBenchmark` clean. A 4 GB AVD cold-booted Google Photos
+7.8; the viewer and editor were captured, and Gallery adopted the dark stage, time-on-picture,
+selection-only strip header and lower Save copy. The trim/save and frame-receipt journeys were
+walked on the emulator; real outputs exist at `/sdcard/Movies/luma-editor-test-trim.mp4` and a
+`Pictures/Gallery` JPEG. Evidence: `.re/gallery-checks/gphotos-7.8-video-*.png`,
+`gallery-video-editor-dark-stage.png`.
+
+Next, in order: (1) decide with the owner whether to remove the light top bar for a full-bleed
+picture (Google's editor has none) and whether the video tools become a circular carousel; (2)
+deliver the real video render/encode seam so pixel crop, filters, speed, music and text stop being
+deferred; (3) qualify export/recovery and storage pressure on device; (4) large text and gesture
+smoothness. No physical phone work without the owner. Reference evidence:
+[editor interactions](../research/editor-interactions.md) and
+[the editor plan](../superpowers/plans/2026-12-04-editor-code-first.md).
+
+## Current AI follow-up
+
+The [queue recovery report](queue-recovery-2026-12-04.md) and
+[verification ledger](verification-ledger.md) supersede the historical AI delivery status below.
+Implemented: source/media change delivery, orphan retirement, completed duplicate publication,
+image/OCR/object/face subscription reconnects and commit retries, People summary lifecycle tests,
+and resident-query admission recovery. The updated APK is installed on Pixel 9.
+
+Remaining qualification: sustained unplugged/screen-off background drain, full-library completion,
+separate durable-versus-published deltas for OCR/Objects/Faces, broader search relevance, labelled
+People accuracy and multi-device GPU behavior. The searchable-photo number excludes progress in
+the other AI queues. Keep the pinned backend/vector-space contract; a scheduler batch is not
+parallel multi-image inference. Final test/build/device results belong in the ledger.
+
+## Historical People and indexing queue
 
 Read [HANDOFF](../../HANDOFF.md) and the [measured vector investigation](people-vector-refinement-2026-11-22.md).
 v11 is installed and published after internal crop inspection found coherent non-face detections.

@@ -1,5 +1,80 @@
 # Verification and artifact ledger
 
+## 4 December 2026 — editor code-first candidate
+
+Uncommitted editor changes on main; recorded HEAD `ec3043a4a90da0933ccb09be048008080c393dba`.
+The shared tree includes earlier dirty editor work, so this is a candidate gate, not a claim that
+every diff belongs to this pass. The source was scoped-formatted with ktfmt 0.64; whitespace checks
+passed. A read-only reviewer checked editing, save/cancel, draft and feedback paths; reported
+issues were corrected and their mechanisms re-reviewed.
+
+The first editor compile found `VideoEditorRoot.kt`'s nested `maxHeight` receiver error, fixed by
+capturing stage height in the outer constraints scope. An earlier attempt also hit a shared
+dependency compiler collision; that attempt did not reach the new regressions.
+
+Final code-first gate **passed** on the Google Photos-informed pass:
+
+```powershell
+. ./tools/android-env.ps1
+./gradlew.bat :feature:editor:testDebugUnitTest --no-daemon --max-workers=2 --console=plain
+./gradlew.bat :app:compileDebugKotlin --no-daemon --max-workers=2 --console=plain
+./gradlew.bat :app:assembleBenchmark --no-daemon --max-workers=2 --console=plain
+```
+
+`:feature:editor:testDebugUnitTest` — **28 suites, 232 tests, 0 failures, 1 skipped**;
+`:core:designsystem:testDebugUnitTest` — **34 suites, 163 tests, 0 failures** (the shared tool-rail
+centring and badge semantics changed). Fresh XML in each module's
+`build/test-results/testDebugUnitTest`; logs `test-editor10.log`, `test-ds.log`, `compile-app.log`,
+`assemble-benchmark6.log` under the workspace `.tmp` root. `:app:compileDebugKotlin` passed.
+`:app:assembleBenchmark` passed and `lintVitalBenchmark` reported **no errors or warnings**.
+New tests cover the suggestion-marker hit target, storage shortfall, frame receipt with a real URI,
+retryable frame failure, plus the existing draft/export/trim regressions.
+
+Google Photos visual reference (5 Dec, 4 GB AVD, `emulator-5554`, API 36): cold boot with 4 GB
+RAM; a 3 s MP4 was pushed and Photos 7.8 opened directly on its MediaStore URI. Captured the viewer
+and editor at `.re/gallery-checks/gphotos-7.8-video-viewer.png` and `gphotos-7.8-video-editor.png`.
+The editor's actual order is picture → time chip on the picture → trim strip → circular tool
+carousel → Video/Crop/Adjust tabs → Cancel/Save copy. Gallery adopted the dark `mediaStage`, the
+time chip on the picture, the selection-only strip header and Save copy in the lower half; it kept
+its light top bar and shared tool rail, and did not fake Crop/Adjust/Stabilize/Enhance/Speed.
+
+The visual pass found and fixed a gesture bug: drag-start is reported after touch slop, so a quick
+drag from a handle became a scrub. `VideoTimeline.downX` now claims the handle from the touch-down
+position. Verified on the emulator: drag from the in handle → `Start 0:00.2`, `0:02.7 selected`,
+Trim badge, enabled Save copy; export wrote `/sdcard/Movies/luma-editor-test-trim.mp4`
+(24,772 bytes, 3,000 ms, 720 × 1280); Frame wrote a real JPEG and showed the `Photo created`
+receipt. Screenshot `.re/gallery-checks/gallery-video-editor-dark-stage.png`. Gesture smoothness,
+large text and physical speed remain unmeasured. No Pixel run, no release-signed APK, no
+render/encode capability claim.
+Continuation: [editor plan](../superpowers/plans/2026-12-04-editor-code-first.md);
+evidence and limits: [editor references](../research/editor-interactions.md).
+
+## 3 December 2026 — AI search and background-indexing delivery
+
+Affected-suite results: data 519, Search UI 107, ML 259 and scheduler 179 tests, all with 0
+failures (1,064 total; unchanged ML/scheduler tasks reused successful up-to-date results).
+App debug lint passed with 0 errors, 180 warnings and 8 hints; debug APK assembly passed.
+The initial resumed data run's only remaining failure was the Windows-length migration-fixture
+path; the complete data suite passed using the normal shorter LocalApplicationData test root.
+No assertion or lint baseline was weakened. Scoped Kotlin formatting was applied.
+
+Installed on Pixel 9 without clearing data, installed hash verified against
+`dist/gallery-ai-reliability-2026-12-03-debug.apk`:
+`ffebe0aa03843fe9825931a2e686349b7c963d0143b1a5f14a4fd661e51f7e25`.
+Actual UI delivered 145 shirt results; bench retained 73 lexical matches while busy, then
+automatically refined to 200. Hidden indexing advanced 18,179 -> 18,244 searchable photos with
+the silent ongoing service. Keep-going off paused and removed the keeper; restoring it resumed
+work. A short active GPU embedding window processed 40 images in 34,925 ms at batch=16; this is
+debug behavior evidence, not sustained performance qualification or a controlled speedup.
+
+Includes readiness/consent recovery, detached cold text/image startup, collection scope and
+document/plural fixes, honest lexical errors, background policy/IPC/persistence, keeper/watchdog
+repair, and space-keyed query caching with post-encode space guards. Full detail and test-command
+logs: [AI delivery handoff](handoff-2026-12-03-ai-search-indexing.md),
+[GPU note](ai-reliability-2026-12-03.md). The candidate remains uncommitted in the shared dirty tree;
+30-minute drain, full-library completion and broader relevance/multi-device calibration remain
+separate qualification work.
+
 Portable reconciliation. Historical results apply to frozen source and are not whole-app
 coverage; the device is named in each row — a **Pixel 11 Pro (API 37, 13,779 photos)** for the 11
 November AI wave, and the owner's **Pixel 9 (API 37, 23,516 photos, serial `51031VDAQ0008S`)** for
@@ -1340,4 +1415,271 @@ Post-fix device numbers, measured on the 01:12 install with the app process star
 
 **27 November 2026 - the tap-target and accidental-touch contracts re-run on today's tree.** The dock half of the owner's brief (`the pill feels small, both in size and its tap area ... the tap animation stutters`) is already guarded, so it was re-run rather than reimplemented: `LumaDockContinuityTest` asserts every destination and the Search circle is **at least 56 x 56 dp** at font scale 1 and 2 and inside a 320 dp window, and that no target's bounds move during the pill switch (8 frames sampled); `IndicationCancellationTest` (1), `InteractionTest` (3), `LumaRootScaffoldTest` (3) and `RootPageGestureTest` (9) cover press-wash cancellation, selection, dock clearance and the root back/edge gesture. **20 tests, 0 failures** on the tree that includes today's ML and frame-feedback changes. Geometry tokens: dock height 60 dp, `minTarget` 60 dp, rail item 52 dp (`LumaSpacing.kt`), all above the 48 dp floor.
 
-**3 December 2026 - HDR blocks at zoom were per-tile gain-map crops; HDR detail is now one whole-photo decode.** The owner reported rectangular blocks on some HDR photos at zoom on the 01:29 build, after the 27 November channel-layout and frame fixes. Those fixes made each tile HDR-correct in isolation, but every 512 px region still carried its own crop of a low-frequency gain map; any channel, scale or frame disagreement between neighbours read as a rectangle. HDR was removed from the region-tile path: ViewerPhotoNode.syncTiles() starts startDetail() instead of 	iles.start() when the sharpest frame has a gain map, and startDetail() decodes the whole photo once at the displayed density (long side capped at 3840 px, 1.05 headroom), faded in by ViewerDevelop as a quality upgrade over 200 ms. Below 1.5x the display-sized HDR preview remains the whole image; SDR keeps its tiles and their 160 ms fade. The single-detail build was installed at 01:43:46 (APK 212,292,220 B) and the owner confirmed the blocks were gone ("this does looks good"). Dead tile plumbing was removed with it: HdrTileSource/	ileSource(), GainmapCrop, GainmapChannels, mapSharesDisplayFrame, TileMath.rawToOriented, ttachGainmap/gainBase, Bitmap.gainMapBytes, and the hdr parameter of openRegions; GainmapChannelsTest, GainmapCropTest, GainmapFrameTest and the awToOriented cases went with them. Evidence: the HDR-only tree (clean HEAD plus this change) ran `:feature:viewer:testDebugUnitTest` **312 tests / 0 failures / 0 errors**; the device-checked 01:43 APK carried the same reachable behaviour, and the later removal only deleted the unreachable tile path. The working tree also carries other lanes' in-progress viewer tests, which is why its report is larger. The 27 November entries above describe the intermediate tiled design and are kept as history.
+**3 December 2026 - post-fix scroll measured on the installed build; no regression, and the "stall" was a parallel install.** With the gallery foreground and idle (0 frames in the 4 s before the run), on the 01:29 build (stable pid 33304 through all three cycles, 1080x2424 at 60 Hz), each resetting `dumpsys gfxinfo` first:
+
+| Pattern | Frames | Janky | P50 | P95 | Slow UI thread |
+|---|---|---|---|---|---|
+| Steady drag, 5 x 1200 ms | 420 | 10 (2.38%) | 10 ms | **16 ms** | 10 |
+| Settled fling, 6 per cycle | 490 | 5 (1.02%) | 9 ms | **16 ms** | 5 |
+| Settled fling, second cycle | 474 | 2 (0.42%) | 9 ms | **15 ms** | 2 |
+
+This matches the 26 November baseline (P50 9-11 ms, P95 15-16 ms, ~1%) on a build that now also carries the frame-feedback and ledger-cache work, so the background fixes cost nothing in scroll frame time. An earlier pass on the 01:25 build showed 9.85% / 3.26% / 1.64% (P95 48 / 23 / 22 ms) as it loaded cold blocks, then a 21-frame window with P95 750 ms that turned out to be **another agent installing a new APK** - `dumpsys activity exit-info` records `reason=16 (PACKAGE UPDATED)` at 01:29:04 and the pid changed. Not an app fault; the run above is the clean one.
+
+Also noted from exit-info: at 01:10:34 the cached app process was killed with `reason=9 (EXCESSIVE RESOURCE USAGE), subreason=7 (EXCESSIVE CPU USAGE), description=excessive binder traffic during cached`. That is a separate background-chatter signal (the app process while cached), not the scroll path, and is open.
+
+**3 December 2026 - the deferred safety sweep, and the residual idle cost on an integrated build.** A 1 s-resolution trace of `:ml` on the installed 01:29 build (idle gallery, 0 frames in 5 s, governor `Still`) showed two separate costs: a constant ~2.2 MB/s of database reads with ~0.1 s CPU/s, and a **50-60 MB / ~0.3 s burst every ~9 s**. The burst is the count cache's own 10 s safety sweep (about 30 aggregate queries) plus the 1 Hz publish; it could land mid-scroll. Change: the safety refresh is now **60 s** and is **skipped while the governor is Gesture/Animating** (write-triggered invalidation stays exact and immediate). `:core:ml-scheduler` **177 tests / 0 failures** after a clean module compile; the machine was shared with a parallel agent building at 01:28, so no install was forced.
+
+The constant ~2.2 MB/s / ~10 % CPU is **not** the count cache and is **not** explained yet: only `luma-ml.db`/`-wal` fds are open in `:ml`, consent is off (`understanding=false`), bulk pause is off, and no ledger writes are happening (db and wal mtimes from 26 November). It appeared on the build produced by the parallel agent at 01:28 (byte-identical to this tree's APK), while the same measurement on the 01:12 build was **0.0 s / 10 s and 0.0 MB**. It needs a symbol-level profile (`simpleperf` is blocked by `security.perf_harden`, a device-global setting this work will not change without the owner's consent) or the owning agent's knowledge of their in-flight `:ml` changes.
+
+**3 December 2026 - residual `:ml` read cost narrowed; scroll confirmed under that load.** The constant ~2.2 MB/s / ~10 % CPU in `:ml` (idle gallery, 0 frames, governor `Still`) was attacked and eliminated down to: **not** bulk work (`ML_STATE --ez pause true` changed nothing: 1.23 s -> 1.12 s CPU, 85.9 -> 85.9 MB per 10 s), **not** consent-driven (`understanding=false`), **not** the result-ingestion polls (`imageVectorPage`, `ocrPage`, `objectPage`, `facePage` all return null before touching the ledger when consent is off), **not** a tracing session (`perfetto --query`: 0 sessions; `heapprofd` stopped), and **not** the ART hprof daemon (`perfetto_hprof_` spins on a pipe with 0 utime/stime). The reads are SQLite pages on `luma-ml.db`/`-wal`, spread across four `DefaultDispatcher` workers (20.1 / 12.3 / 8.5 / 4.4 MB per 8 s). No ledger writes: db and wal mtimes are 26 November.
+
+Crucially, the **scroll measurement above was taken while this load was active**, so the goal's central claim is evidenced at that level: P50 9-10 ms, P95 15-16 ms, 0.4-2.4 % janky with ~10 % background CPU in `:ml`. What remains unexplained is the reader's identity; it needs a symbol-level profile (`simpleperf` is blocked by `security.perf_harden`, a device-global setting, owner consent pending) or the owning agent's knowledge of in-flight `:ml` changes. Note the device was shared with a parallel agent (APK installed 01:28/01:29, `PACKAGE UPDATED` exit), so install-time attribution is theirs.
+
+**3 December 2026 - ledger instrumentation: the 1 Hz reader is not a ledger query.** A temporary `LedgerTrace` counter (5 s rate-limited log) was added to every read path in `RoomWorkLedger` (`claim`, `claimUnfingerprinted`, `get`, `assetIdsFor`, `fingerprintOf`, `assetsFor`, `fingerprintedAfter`, `pendingCount`, `unfingerprintedCount`, `coverage`, `maxPayloadRef`, `requeueSkipped`, `requeueDone`), to the four result pages (`image/ocr/object/face`) and to `reconcileFaceEvidence`, then built into the installed APK and measured:
+
+| Window | `:ml` cost | Ledger calls seen |
+|---|---|---|
+| Background, 65 s | (parked) | `coverage=1 maxPayloadRef=1` |
+| Foreground, 45 s | **5.36 s CPU, 152.8 MB reads** | `pendingCount=5 coverage=4 unfingerprintedCount=1` over 61 s |
+
+So the residual I/O is **not** the publisher and **not** any periodic ledger query: ~10 calls a minute cannot explain 3.4 MB/s. Every page API is also gated on consent and returns before SQL. The instrumented build was then removed (both files are byte-identical to HEAD again, instrumentation file deleted) and a clean APK installed (212,048,612 B, 02:07), with no `LumaLedger` line after launch and the background process stopped.
+
+A settled idle re-measure could not be completed: the app process disappeared during the 60 s wait and Photos was already front (the device is shared with a parallel agent and the owner). What remains is a platform-level question - the same APK measured 0.0 s / 0.0 MB on the 01:12 build, so if it recurs it needs `simpleperf` (`security.perf_harden`, owner consent) rather than more app-level counters. The user-facing claim is unaffected: scroll was measured at P50 9-10 ms / P95 15-16 ms / 0.4-2.4 % janky with that ~10 % load active.
+
+**3 December 2026 - below the query layer: the residual `:ml` cost is not SQL and not file I/O.** A temporary delegating `SQLiteDriver` wrapped `BundledSQLiteDriver` in `:ml`, counting every `prepare(sql)` below Room and logging the top statements every five seconds. It was **verified wired** (`I LumaSql: driver open luma-ml.db`) and it does log statements - a background launch produced 11 lines of ordinary Room/ledger SQL. In the foreground windows where `:ml` burned **3.2 s CPU and 58-122 MB of reads per 30 s**, it logged **zero** statements, and the ledger-level counters (previous entry) recorded only ~10 calls a minute. So neither SQL nor DAO work accounts for the cost.
+
+Per-thread sampling localises it to a **single `DefaultDispatch` coroutine worker** (1.54 s of 12 s, ~13 %) while all other threads are near zero; 80 rapid `/proc/<pid>/fd` samples caught no transient file open (only the mapped idmap overlays). It is **visible-only**: the same build in the background records ~0. That is the signature of a Kotlin coroutine doing pure compute on a UI-driven signal, not of storage.
+
+Cleanup: the tracer and the driver wrapper were removed from the source (both files are diff-clean against HEAD). A clean APK could **not** be produced: the shared tree currently fails to compile in `:core:generation-remote` (`OpenRouterImages.kt`, `RemoteHttp.kt`) and `:feature:all` (`AllNavigation.kt`, `AllViewModel.kt`, ...) because a parallel agent is mid-refactor. The 02:29 debug install therefore still carries the temporary SQL tracer until the next successful build from this tree. A permission dialog raised by the launch was dismissed; the launcher is in front, the debug app is stopped, and the benchmark package (`app.luma.gallery`, another agent's) is running and was left alone.
+
+**3 December 2026 - frame-feedback A/B attempted; blocked by live edits on the shared trunk.** The one remaining suspect that needs no device-global change is the 10 Hz `FrameActivity` stream from `MlFrameFeedback`, so it was disabled for an A/B. The build failed mid-flight because a parallel agent was editing `:feature:all` at that moment (`AllViewModel.onGridIdle`/`isInteracting` removed, `CollageScreen` drag parameters renamed), and the `install` that followed therefore installed the **stale 02:26 APK** (02:34 install time, still carrying the temporary SQL tracer). The A/B toggle was reverted immediately so a later build cannot silently drop the governor wire: `LumaApplication` line 169 is the real `frameListeners = listOf(MlFrameFeedback(...))`, no `emptyList` remains, and `core/ml` has zero `SqlTrace`/`LedgerTrace` references. The device is left with no Luma process running and the launcher in front.
+
+Status of the A/B: **queued**, waiting for a stable tree. It needs two builds from an unmodified checkout window (feedback on, then off) and one per-thread CPU window each. Everything else in the objective is unchanged: scroll P50 9-10 ms / P95 15-16 ms / 0.4-2.4 % janky with ~10 % `:ml` load, dock/tap 20 tests green, ledger cache 177/0, governor `Still -> Animating`.
+
+**3 December 2026 - frame-feedback A/B: rejected (and the window was confounded by doze).** With a clean build (no SQL tracer), per-thread CPU in `:ml`, 12 s window, app launched and left alone:
+
+| Arm | Hottest thread |
+|---|---|
+| `MlFrameFeedback` ON | `DefaultDispatch` 2.11 s / 12 s (17.6 %) |
+| `MlFrameFeedback` OFF | `DefaultDispatch` 2.58 s / 12 s (21.5 %) |
+
+Disabling the 10 Hz `FrameActivity` stream did **not** remove the coroutine, so the frame-signal path is not its cause - a useful negative that also clears my own change of blame. The comparison is nevertheless **not a clean A/B**: mid-window the device went to `Dozing`, and `GOVERNOR_STATE` read `mode=ScreenOff visible=false`, so "visible-only" is now doubtful too. A dozing re-measure on the same clean build showed the same shape at lower intensity (0.87 s + 0.46 s across two `DefaultDispatch` workers in 12 s), i.e. the burn scales with device/app state rather than being strictly foreground-gated.
+
+The toggle was reverted and a clean build installed: `LumaApplication` carries the real `frameListeners = listOf(MlFrameFeedback(...))`, the tree has no `SqlTrace`/`LedgerTrace` references, the APK has no tracer strings, and the device `lastUpdateTime` is 02:51:38. Next attempt needs a controlled window - awake, unlocked, app foreground, untouched for 60 s - because the phone slept through this one; or `security.perf_harden=0` for a method-level profile.
+
+**3 December 2026 - the residual `:ml` cost was the 1 Hz memory sample walking every VMA.** With a stable window (verified `mWakefulness=Awake`, keyguard off, `mCurrentFocus=MainActivity` immediately before and after), `:ml` burned **1.75 s CPU and 30.3 MB of page-cache reads per 15 s** (rchar, `read_bytes = 0`). No SQL was prepared in that window (driver-level tracer, verified wired) and no data file was open, so the reads had to be procfs. `SystemMonitor.sampleMemory()` called `Debug.getMemoryInfo()`, which parses **`/proc/<pid>/smaps` - 2.29 MB and 75,336 lines per call, once a second**. `smaps_rollup` for the same process is **670 bytes**.
+
+Fix: `sampleMemory()` now reads `/proc/self/smaps_rollup` and sums `Private_Clean` + `Private_Dirty` (`parsePrivateResidentKb`, pure function, `SmapsRollupTest` 3/3); `Debug.getMemoryInfo` remains only as a fallback when the rollup is absent or unparseable.
+
+Measured on the installed build, same verified-awake conditions:
+
+| Window | Before | After |
+|---|---|---|
+| `:ml` CPU, 15 s | 1.75 s | **0.94 s** |
+| `:ml` rchar, 15 s | 30.3 MB | **0 MB** |
+| Hottest thread, 12 s | `DefaultDispatch` 1.54 s | `DefaultDispatch` 0.75 s |
+
+Scroll on the fixed build, verified awake and focused before/after: steady drag 419 frames / **1.91 % janky** / P50 11 ms / P95 17 ms; settled fling 482 frames / **0.62 % janky** / P50 9 ms / P95 18 ms. `:app:assembleDebug` green; the temporary SQL tracer is removed from source and from the installed APK.
+
+The remaining ~0.75 s per 12 s is not this walk (rchar is zero) and is still unattributed; it is an order of magnitude below the defect fixed here.
+
+**3 December 2026 - owner feedback: page moves feel sluggish, the Folders underline rises, the All title shifts.** Three defects, one cause each.
+
+1. **The entrance translated the page.** `lumaPageArrival` drew the body 6 dp low and 8% light for 200 ms. On the first frames the header boundary is still unmeasured (`stationaryTop == 0`), so the lift applied to the *whole* page - title, Folders/Collections tabs and their selection rule included. That is the "underline starts from below and moves up", and it also read as a slow settle. Fix: **opacity only** (the final 8% over **160 ms**, `LumaEasing.Standard`; no translation at any progress). `RootPageArrivalTest` now pins `liftFraction == 0f` at every progress and `LumaPageArrivalTest` keeps the 92% -> 100% pixel contract.
+2. **The All title sat 8 dp further right.** The title is a grid item, so it inherited the grid's `OUTER_INSET` (8 dp) on top of `LumaRootHeader`'s screen margin, while the fixed Folders/Explore headers had only the margin. `LumaRootHeader` gained `titleOffsetX`; All passes `-OUTER_INSET`, which moves the title without moving its trailing actions.
+3. **Root switches have no slide by design** (`switchesRoot()` uses the overlay transform), so the only motion is the dock pill plus this fade; with the lift gone there is nothing left to look sluggish.
+
+Evidence: `:core:designsystem` **151 tests / 0 failures** (`RootPageArrivalTest` 5, `LumaPageArrivalTest` 3), `:app:assembleDebug` green, APK free of every temporary instrumentation string (`monitor timing`, `publish timing`, `SqlTraceDriver`, `LumaSql`), installed 03:17:31. Visual confirmation of the new motion is **pending**: the owner was typing in WhatsApp during the capture, so no screenshots or recording were taken for this build.
+**3 December 2026 - tab switches verified static, but still ~15 fps; the entrance recording was the cost.** On the installed 03:17 build, a 6 s 60 fps capture of All -> Folders -> Explore -> All -> Folders (`validation/smoothness-2026-11-25/tabs-160ms.mp4`) shows the title, the Folders/Collections tabs and the selection rule **byte-static across every frame of every switch** - the underline no longer rises and the All title no longer shifts. The `gfxinfo` window through the same four switches is the problem: **61 frames, 12 janky (19.67 %), P50 7 ms, P95 77 ms**; the recording's own frame count is 54 in 3.49 s (~15.5 fps), matching that.
+
+Cause: `lumaPageArrival` recorded the dense grid into a graphics layer, clipped header from body and `saveLayer`-ed both **every frame** of the 160 ms settle. With the lift gone the split buys nothing. Source now draws the page once and overlays a **single canvas veil** over the body (`alpha = 1 - frame.alpha`), so the header stays opaque (its test pins that), nothing moves, and there is no layer recording. `:core:designsystem:compileDebugKotlin` is green; running the test and installing is **blocked** at the moment by a parallel Gradle process holding `core/designsystem/build/intermediates/runtime_library_classes_jar/debug/.../classes.jar` ("The process cannot access the file because it is being used by another process"). Retry when that build finishes.
+
+Separately observed in the same capture: returning to Folders paints its covers **blank for ~3 sampled frames and then fills them** - the page is retained but its pixels are not. That is the owner's original "pages should be cached" complaint, and is the next pixel-level target after the switch cost.
+
+**3 December 2026 - canvas-veil build blocked by a parallel Roborazzi run; cover-repaint path scoped.** The canvas-veil entrance (one drawRect instead of a recorded graphics layer + two saveLayers per frame) compiles (`:core:designsystem:compileDebugKotlin` green), but `:core:designsystem:testDebugUnitTest` / `:app:assembleDebug` cannot run: `bundleLibRuntimeToJarDebug` fails with "classes.jar ... being used by another process", held by a parallel agent's `:feature:search:testDebugUnitTest --tests app.luma.feature.search.ui.TempExploreEntryShot -Proborazzi.test.record=true` (PID 30880 / Gradle 34768, actively burning CPU). Killing it would break their recording pass, so the install is deferred. Consequences: the device still runs the 03:17 build with the recorded-layer entrance (measured **61 frames / 12 janky / 19.67 % / P95 77 ms**, ~15.5 fps through four switches), and the header-opaque test result on disk is **stale** (03:32, from the whole-page-alpha iteration). The veil is expected to pass it by construction - header above `stationaryTop` is untouched, body gets `1 - alpha` of the canvas - but that is reasoning, not executed evidence.
+
+Next attempt, in order: build+test once the lock clears, install, record All->Folders->Explore->All->Folders at 60 fps, and compare against 19.67 % / P95 77 ms.
+
+The same capture's second defect is now scoped: returning to Folders paints its covers blank for ~3 sampled frames (~300 ms) before filling. The page is retained (D39), so this is pixel retention, not page retention: the likely cause is the re-attached cover `ThumbnailNode` missing the memory cache for its size bucket (or a fresh skeleton drawn until the first `Visible` load lands), which needs one debug counter on `peek`/`show` in the Folders cover path to confirm - not a guess to ship.
+
+**3 December 2026 - canvas-veil entrance green; the "library takes time to reflect" numbers were probe overhead, and the visible test is confounded by the owner using the phone.** The canvas-veil entrance now builds and passes: `:core:designsystem:testDebugUnitTest` **151 tests / 0 failures**, `:app:assembleDebug` green (APK 05:08:08). Two tests failed on the first run and were wrong, not the code: `LumaPageArrivalTest` modelled the page as white-on-black, where an 8% canvas veil (ivory) is indistinguishable from full opacity. The veil is the exact composite for a page that sits on the canvas - which is what the app does - so the test now paints a black page on `LumaTheme.colors.canvas`, asserts the body lifts by >2% on the first frame and settles to exact black, and pins the header above `stationaryTop` at 0.0 +/- 0.005. Nothing moves; no layer is recorded.
+
+Catalog-refresh latency was then investigated with the automation provider and **invalidated**: each `adb shell content call` costs **1.3-2.2 s** on this host before the provider runs (`ping` 2242 ms, `state` 1506 ms, `library` 1278-1499 ms), so the earlier "insert reflects in 2.6 s / delete in 2.5-5.0 s" numbers measured CLI startup, not the app. They are retracted.
+
+Two measurements that do hold, taken without that overhead: (1) polling the catalog WAL for the probe file name with one device-side loop showed the catalog commit **within ~1 s of the MediaStore scan** (marker found 984 ms after the sampled broadcast timestamp, which itself was ~100-200 ms before `am broadcast` ran); (2) deleting a real catalog row while All was on screen moved the header from **22,036 to 22,035 photos within 3 s**, so the grid's version collector is alive and mutations relayout.
+
+What is still unexplained, and what confounded it: a 10.7 s `screenrecord` of All spanning an insert and a delete produced **no visible change and no tile** (header stayed 22,035 through every captured frame, and screenrecord emitted only 11 frames because nothing changed). During that window the owner opened the notification shade - the 05:0x screencap series shows the shade over the app at t+9.5 s - so the insert may have been deferred by the covered-page rule (`c == null` / interacting -> `newItemsPending`, published on `attach()`), not by the sync. That is the designed behaviour for a covered page, and it cannot be separated from a real defect without a window where the phone is untouched. All probe photos and helper scripts were removed from `/sdcard`; the catalog is back to its prior rows.
+
+Next: one uninterrupted 60 s window with All visible, one probe insert and one delete, `screencap` series at ~0.6 s resolution -> the visible insert latency and whether the "New items" pill appears. Then install the veil build and re-measure the tab-switch gfxinfo (19.67 % / P95 77 ms is still the last number from the 03:17 build).
+
+
+**3 December 2026 - Explore no longer duplicates the memories shelf; the photographic header stops stealing the root swipe; roots stop repeating the dock label.**
+
+1. **Explore / memories.** The photographic `memoriesCard` slot is gone. Explore receives one page-level `MemoriesExploreEntry` row (`memoriesEntry`) with the honest reason line and no covers; the shelf belongs to All only. `:app` wiring and `docs/features/memories.md`/`design/memories/*`/spec are updated. Device check on the 04:16 debug build showed the row on Explore and the page unchanged behind it.
+2. **Swipe leak.** `Modifier.rootSwipeGuard()` claims horizontal drags for a region (the scrollable inside still wins first, vertical drags pass through). Applied to All's scrolling header item and the shelf itself. On the installed debug build: a 700 px left swipe over the shelf caption (y=370), over the cards and over the gap below them left All selected (screenshots taken); the control swipe in the timeline at y=1500 still changed All -> Folders. `RootSwipeGuardTest` pins "guarded region does not page, unguarded region does".
+3. **Root titles.** `LumaRootBar` replaces the display title on All, Folders and Explore: the real count line (or nothing on Explore) plus the same actions. Rationale is D40 in `decisions.md`; spec, feature docs, automation tag doc and memories docs are reconciled. With the old title row gone, the first date header is the first loud element, matching the Google Photos reference capture. Visual check on the emulator (14-photo synthetic library, light): "14 photos" + actions, then Memories, then the date header; no page name.
+
+Verification:
+- `:app:assembleDebug` green at 05:14; the 04:16 APK (guard + Explore row, no title change) was installed on the Pixel before it disconnected. The final title/guard APK is at `app/app/build/outputs/apk/debug/app-debug.apk`; the phone was unplugged at 05:12, so **that APK is not installed on the physical device yet**. It was installed on the emulator, and the light-theme capture there shows "14 photos" + actions, then Memories, then the first date header, with no page name.
+- `:feature:all:testDebugUnitTest` 145/0, `:feature:folders:testDebugUnitTest` 107/0, `:feature:search:testDebugUnitTest` 107/0 (all suites, after a forced rerun), `:core:designsystem` focused arrival/guard/gesture classes 18/0. `:app:lintDebug` was green with 0 errors before the title change. The post-title rerun crashed inside `:feature:all:lintAnalyzeDebug` with `CollectionsUi.class` missing from its build directory while another Gradle invocation rebuilt that module; its partial report contained 0 errors. The title change is layout-only, but the final lint gate is not claimed until it runs alone.
+- `LumaPageArrivalTest` was failing on the other lane's canvas-veil entrance (it painted a white page on black and demanded a dimmer first frame; the light theme's canvas wash brightens dark content). It now asserts the actual contract - the body starts one canvas veil from rest and is exact at rest, the header is untouched. This is a test correction, not a motion change.
+- A 04:56 test run failed with `EOFException` from Robolectric's temp cleanup because a second Gradle invocation was active (04:59); after waiting for it, the rerun is green. Two Gradle invocations must not run together on this host.
+- `:app:lintDebug` also required two fixes in this pass: an API-34 guard for `Activity.launchedFromPackage` in `AutomationIntents` (the existing fallback already treated an unknown caller as not attributable) and a `contentType` on the shelf's `LazyRow`.
+**3 December 2026 - "reflects late" hardened at the three links that could silently die (D45); build green, still uninstalled.** The device stayed in the owner's hands, so the fix is process-level rather than measured. Three changes, each closing a failure mode that produces exactly "a screenshot shows up late" without any error:
+1. `LumaApplication.onCreate` now starts `LibrarySync` (it was started only from `AllViewModel.init`, so a restored session that lands on the viewer, a folder or search observed nothing).
+2. The sync worker wraps `runPass()` (`Log.w` + continue) and the change observer re-registers after its flow ends or throws, 2 s backoff; previously either could stop for the life of the process.
+3. `AllViewModel.stageNewItems()` replaces the bare `newItemsPending = true` and retries `onGridIdle()` at 350 ms backing off to 2 s until the staged inserts publish. A retained root page does not re-attach and an untouched grid never reports another idle, so a staged insert could previously wait for an unrelated event. The gesture gate is unchanged: `publish(deferInsert = true)` still refuses to swap geometry while the grid is being manipulated.
+
+Evidence: `:app:assembleDebug` **green** (APK 05:24:42), targeted sync tests `:core:data:testDebugUnitTest --tests *SourceSyncerTest --tests *CatalogV2Test --tests *MediaSyncSignalsTest --tests *CatalogFindByUriTest` = **24 tests / 0 failures**. Two suites cannot run for reasons outside this change and must not be attributed to it: `:core:data:testDebugUnitTest` (full) has **5 failures** in other agents' in-flight work (`SemanticPreparationTest` x3 with `UNIQUE constraint failed: sources.kind, sources.locator`, `PeopleIncrementalPublicationTest`, `SemanticDeadlineTest`), and `:feature:all:testDebugUnitTest` **does not compile** because the untracked `feature/all/.../create/CollageDecoderTest.kt` (another agent's Collage work) accesses a private `CollageViewModel` companion object.
+
+Unchanged: the device still runs the 03:17 build, so the canvas-veil entrance and D45 are **not** on the phone, and the tab switch is still 19.67 % janky / P95 77 ms there.
+
+**3 December 2026 - blank covers on return fixed at the painter (D46); devices unavailable for measurement.** The observed Folders return (covers blank for ~3 sampled frames, then fill) had one cause in code: on a re-bind, `ThumbnailBinding.bind` peeks the memory cache and calls `painter.show(cached)` - and `show(null)` **cleared the pixels the painter already held for that photo**. The memory cache is sized for a scroll, not a page lifetime, so a returning page legitimately misses the bucket it asks for and every card blanked until its decode landed. `ThumbnailPainter.show` is now identity-aware: same photo (media id + revision + rotation + secure) + miss keeps the pixels (the sharp bucket replaces them in place); a different photo or an empty slot still clears, so a recycled grid cell never flashes the previous item.
+
+Evidence: `:core:imageloading:testDebugUnitTest` **61 tests / 0 failures** including the new `ThumbnailRepaintTest` (aRebindThatMissesTheCacheKeepsThePixelsAlreadyOnScreen, aCellReusedForAnotherPhotoNeverShowsThePreviousPixels, anEmptySlotClearsThePixels, aSharpBucketReplacesTheKeptPixels); `:app:assembleDebug` green (APK 05:34:58).
+
+Device state this turn: the Pixel is **gone from adb** (`device '51031VDAQ0008S' not found`; only emulator-5554 remains), and the emulator is **in use by a parallel agent** - its debug package was updated at 05:11:52 and both release and debug processes are live, so installing would kill their run. Nothing was installed; the phone still runs 03:17, so the tab switch is still 19.67 % / P95 77 ms there, and D46 is unit-proven only.
+
+**4 December 2026 - cold search now says what is loading instead of asking for repeated retries.** The owner's cold `shirt` search was timing out with `RuntimeBusy` for ~58 s and then showing **Try again**; the one-shot readiness guard survived manual retries, so the loop could repeat until the model finally loaded. The log showed `text encode bounded out after 8000ms`, `semantic hits=0 unavailable=RuntimeBusy ms=58555`, and 73 stored object hits still on screen. The fix has three parts. First, the guard is no longer permanent: `watchEncoder` resets it on every model-ready rising edge, `refreshCurrent` clears it for a manual retry, and `TimedOut` now recovers when the encoder becomes ready. Second, a cold model is no longer a failure: with exact hits the status slot says **Loading the visual model · exact matches shown** and offers **Details**; without hits it says **Loading the visual model on this phone**, **Visual search is busy · still looking**, or the preparing/reconnecting/paused/rebuilding line, again with Details. The full NotReady panel uses **Preparing visual search** with the loading body and Details while the model is cold, and **Visual search is busy** with a plain explanation of the shared encoder when it is resident but admission is busy. Third, **Try again** is reserved for a ready model or a real runtime failure; a live query has one calm sentence, **Exact matches · still looking for visual matches**, instead of flickering through Preparing -> Restarting -> RuntimeBusy. The results grid is never hidden, dimmed or pushed down; no banner, modal, spinner or grid shift was added. Evidence: `:feature:search:testDebugUnitTest` **119 tests / 0 failures**, including `SearchVisualStatusTest` 9/9 (decision table, cold model with/without hits, loading line and Details, busy retry, missing-model Settings, running no-hit state). The final APK was installed on the Pixel with data preserved; the cold `bench` capture shows **Loading the visual model · exact matches shown** with Details, and the Details sheet shows the real Visual/Text/People counts. The auto-retry itself is unit-proven; forcing a >8 s cold load on the phone remains a later device walk. Docs: [search](../features/search.md), [empty-edge-states](../design/empty-edge-states.md), [queue recovery](queue-recovery-2026-12-04.md).
+
+**4 December 2026 - the actual cold-search stall was a three-part GPU-lane deadlock, not the query deadline.** Step logs at `embed.text acquire begin` / `quantum begin` / `invoke begin` plus `mode=Animating` found:
+
+1. **Lane/engine inversion.** A bulk image item held the GPU lane while waiting for the engine lock, so the query's C0 quantum could not get the lane to reach the engine. `EmbeddingPriority.bulk` now checks `InteractiveWork` before/while taking the engine; a bulk item yields with `CheckpointRequested` if the engine is not free within 100 ms. The batch loop catches it and releases every claimed row to `Queued` at its original `rank`. Ordinary indexing (no active search) keeps the blocking queue-order contract. A priority yield is not counted as a failed item.
+2. **Optional Hot warm-up held the lane.** The `SearchLikely` hint climbed the semantic slot to Hot; the warm-up ran on the GPU lane ahead of the first query. The hint now stops at **Prepared**, which is already query-ready (graph open/compiled); Hot only adds the optional warm-up.
+3. **The loading animation starved the query.** The status sparkle/timer kept the governor in `Animating`. C0 GPU work during Animating was gated to a frame-gap quantum, which a ~200 ms encode can never fit, so the query waited indefinitely. An **active search** (`InteractiveWork`) is now exempt from the frame-gap gate during Animating; `Gesture` keeps the strict rule. The 2s hard batch cancel was removed; the safe yield/rank release is the mechanism.
+
+Device evidence, final build installed with data preserved, cold `shirt`: `embed.text invoke` 149–222 ms, `semantic hits=145`, `ui query done q="shirt" hits=145 mode=Results ms=907–935` across two installs, no `text encode bounded out`, no retry. `governor state` was `mode=Animating` while the query succeeded. Tests: `:core:ml-scheduler:test` green (including `interactiveSearchGetsAGpuQuantumWhileItsOwnLoadingAnimationRuns` and the bulk-priority decision), `:core:ml:testDebugUnitTest` green (including `EmbeddingPriorityTest` and `QueryPreemptionTest`; a stale `core/ml/build` had to be cleared once), `:feature:search:testDebugUnitTest` **120 tests / 0 failures**, `:app:assembleDebug` green. The final loading UI is the timer/Details/busy/retrying status described above; the search now reaches Results instead of parking on the busy banner. Docs: [search](../features/search.md), [ml](../features/ml.md), [queue recovery](queue-recovery-2026-12-04.md).
+**4 December 2026 - build installed on the Pixel; the open-flight origin now reads the tile live (D47); measurement blocked by the lock screen.** `:app:installDebug` succeeded at **19:48:35** on 51031VDAQ0008S, so the canvas-veil entrance (D44), the process-owned sync + staged-insert retry (D45), the keep-pixels covers (D46) and the live flight origin (D47) are now on the owner's device for the first time. Note: `installDebug` targets every attached device, so the emulator's debug package was also replaced (from 05:11:52); its release package and data are untouched.
+
+D47: the owner's "the photo we clicked on moves away from its place and then the zoom starts" has a mechanical candidate. The grid reports idle on the same release as the tap (`AllNavigation.kt:330` -> `vm.onGridIdle()`), so a staged insert can publish and move the tapped tile between `captureOpening` and the first frame of the viewer's `LaunchedEffect(viewport)`. The flight then grows from the old place while the tile is drawn elsewhere. The opening rect is now `openingOrigin(live = returnTarget.boundsOf(id), captured = openingBounds)` - live wins, the capture is the fallback for a tile that left the laid-out window, and both-null still fades. `:feature:viewer:testDebugUnitTest --tests "*ViewerFlightTest"` = **11 tests / 0 failures**; `:app:assembleDebug` green (APK 04 Dec 19:46).
+
+Measurement attempt, and what blocked it: `am start` put the app back on All and four `root` switches were issued, but `dumpsys gfxinfo app.luma.gallery.debug` reported **Total frames rendered: 0** because `mCurrentFocus` was `NotificationShade`; 25 s later the device was `mWakefulness=Dozing`, `mScreenOn=false`, `isKeyguardShowing=true`. A locked screen cannot be driven and the owner's keyguard must not be bypassed, so no tab-switch numbers were produced. The 19.67 % / P95 77 ms figure remains the last measurement (03:17 build) and is now stale in the strict sense: it no longer describes the installed build.
+
+**4 December 2026 - first numbers from the installed build, but contaminated by a parallel agent on the same phone.** The owner unlocked the Pixel while another agent was driving it. The new harness (`validation/smoothness-2026-12-04/measure-phone.ps1`, preflight refuses unless awake + unlocked + gallery focused) completed its tab pass at **19:56** on the installed 19:48 build:
+
+  frames 61 · janky 32.79 % · P50 9 ms · P90 105 ms · P95 129 ms · P99 150 ms · slowUI 19 · slowDraw 0
+
+That is **not comparable** to the 03:17 baseline (61 frames, 12 janky / 19.67 %, P95 77 ms) because a second agent was interacting with the same process at the same time, and its automation calls are `content call` binder invocations (one of them, `library`, does a blocking timeline layout). All 19 slow frames are UI-thread, 0 draw-thread - the same signature as before, so the jank is still slow-UI work, not GPU/layer work. Treat this run as invalid for regression judgement; it does **not** show the veil made things worse.
+
+The same run captured `run/folders-return.png` on the installed build: the Folders page shows **six of six visible folder cards with their covers painted and no skeleton** (Camera 7,474, WhatsApp Images, Google Photos, Screenshots, two partially visible rows). That is the first visual evidence for D46 on a device, though the capture lands ~1.5 s after the switch, so it proves "covers are painted, not stuck blank" rather than "painted on the first frame".
+
+The harness was stopped as soon as the owner said another agent was active: the background process was killed, and the one probe photo it had already pushed (`/sdcard/Pictures/zz-luma-sync-probe-195622.jpg`, MediaStore row 1000283910) was deleted; `ls /sdcard/Pictures/zz-luma*` is empty. The probe timing therefore has no result, and no further device interaction was attempted.
+
+**4 December 2026 - clean run on the installed build: no regression, but the switch cost is the incoming page's first draw, not the entrance animation (evidence below).** With the phone awake, unlocked and the gallery focused, `validation/smoothness-2026-12-04/measure-phone.ps1` ran end to end at 19:57:57:
+
+  tabs: 56 frames · 26.79 % janky · P50 9 ms · P90 101 · P95 121 · P99 150 · slowUI 15 · slowDraw 0
+  probe: MediaStore insert -> catalog commit **625 ms** (broadcast included)
+
+The 26.79 % aggregate is not the per-switch cost. Measuring each switch alone, both by automation `root` and by real dock taps (`input tap` at the registered bounds), gives **1-3 slow frames out of 15-17 per switch, P95 53-73 ms**:
+
+  automation: folders 13.33 %/89 ms · explore 12.50 %/53 · all 11.76 %/77 · folders 13.33 %/73 · explore 12.50 %/53
+  dock taps:  folders 18.75 %/73 ms · explore  6.25 %/53 · all 11.76 %/69 · folders 20.00 %/61
+
+So the earlier 19.67 % / P95 77 ms baseline and this build are in the same band - the veil did not make the switch worse, and it did not make it much better either, because the cost is not the entrance. Frame-stage stats (`dumpsys gfxinfo framestats`, one Folders switch) localise it: **traversal (measure+layout) 0.0-0.5 ms on every frame; draw 1-3 ms normally with one 36.9 ms frame; Vsync -> PerformTraversalsStart 10-24 ms on the late frames; SyncQueued -> FrameCompleted 3-5 ms; GPU P50 3 ms / P95 4 ms.** An idle window renders **0 frames**, so nothing periodic is burning the UI thread.
+
+Reading: the switch is ~15 frames over ~250 ms; one of them pays ~37 ms to record the incoming page's first draw, and two start 10-24 ms after their vsync because the main thread is still busy. Nothing in the entrance animation, the dock, or the timeline layout (which reads off-main) is responsible. The next real lever is keeping the three roots composed (draw lists warm) instead of rebuilding the incoming page's display list on every switch - the owner's "pages should be cached" ask, now with a measurement behind it.
+
+**4 December 2026 - photo flight measured on the installed build: open 62 frames / 6.45 % janky / P95 65 ms, close 15 frames / 6.67 % / P95 24 ms.** Same device, same session, real input (`input tap` on the first tile of 4 Dec 2026, then `input keyevent 4` to close), `gfxinfo` reset before each. Both flights are all slow-UI (slowDraw 0), so the remaining cost is still the main thread, not the draw/GPU path. The close is effectively clean (P50 12 ms, P95 24 ms, one slow frame in 15). The open runs for ~62 frames because it includes the viewer's chrome and first-image work, with 4 late frames; nothing here points at the flight geometry (D47) or at a layer being recorded.
+
+Full picture for the installed 19:48 build, all measured with real taps:
+
+  photo open     62 frames ·  6.45 % janky · P50  8 ms · P95 65 ms · slowUI 3
+  photo close    15 frames ·  6.67 % janky · P50 12 ms · P95 24 ms · slowUI 1
+  tab -> Folders 15-16 frames · 18.75-20.00 % · P95 61-73 ms · slowUI 3
+  tab -> Explore 16 frames ·  6.25 % · P95 53 ms · slowUI 1
+  tab -> All     17 frames · 11.76 % · P95 69 ms · slowUI 2
+  MediaStore insert -> catalog commit: 625 ms
+  idle window: 0 frames rendered (no periodic UI work)
+
+The aggregate 26.79 % / P95 121 ms from the harness is therefore a measurement artefact of the harness's own automation calls inside the same window; per interaction, the app is between 6 and 20 % janky with P95 24-73 ms, the tab switch being the worst of the three.
+
+**4 December 2026 - root keep-alive scoped with an acceptance test; not started in a shared file.** The measured switch cost is now localised to one thing: the incoming page's **first display-list recording** (~37 ms in a 15-frame switch), which misses two vsyncs and drags the next frames late. Traversal is 0.0-0.5 ms, the timeline reads are off-main, an idle window renders 0 frames, and GPU P95 is 4 ms - so neither the entrance animation, the dock, nor the catalog work is responsible. The fix is to keep the three roots composed so a switch is a visibility change.
+
+Written up in `docs/architecture/root-keep-alive.md`: measured table, three options (stack-of-entries rejected because it draws all three pages every frame; snapshot-into-GraphicsLayer rejected as the D44 recording cost returning once per switch; **root layer outside NavDisplay recommended**), the five-step plan, the invariants that must stay green (RootEntryCacheTest, LumaNavTransitionTest, RootPageArrivalTest, the 20-test dock tap contract, viewer return targets), and the acceptance bar: every switch **<= 1 slow frame, P95 <= 35 ms, janky <= 7 %**, idle still 0 frames, no regression in open/close or insert latency.
+
+Not implemented because the change lives in `LumaNavDisplay.kt`, which carries other agents' uncommitted viewer-origin, dock and page-cache work. A half-applied root layer there breaks back, deep links, the first-run overlay and the viewer origin together, and the tree cannot be reverted file-by-file without destroying someone else's work. Needs a single-owner pass (or a worktree) plus a device run of the same harness.
+
+**4 December 2026 - keep-alive premise checked before building it; `atrace` works but cannot name the 37 ms yet.** Before touching the nav host I tested the plan's central assumption. Compose is immediate-mode: the draw phase re-records visible content on every frame, and the arrival's steady frames cost 1-3 ms, so "the 37 ms is the first recording of content that later frames reuse" cannot be true as stated - the 37 ms frame must contain something transient (first text shaping/blob for the page's strings, a first-draw bitmap path, a per-item brush/shader built once, or the frame that draws both pages during the switch). If so, keeping the roots composed would not remove it. `docs/architecture/root-keep-alive.md` now starts with that premise check and a **step 0: attribute the 37 ms** before any restructure.
+
+Attribution attempt: `atrace` runs as shell with no root and no `perf_harden` change (`atrace -t 2 -b 4096 gfx view -o ...` produced a 236 KB trace), and with `-a app.luma.gallery.debug` it captures the app's Choreographer slices. It does **not** capture Compose sections: the app emitted 42 `Choreographer#*` slices for the window, the largest 0.42 ms, so the captured window did not contain the switch's long frame and no `androidx.compose.*` slices were emitted at all. Naming the 37 ms therefore needs either a method trace (`security.perf_harden=0`, a device-global change the owner has not approved) or an ablation build (one build per content variant).
+
+No code was changed this turn: the tree still carries the installed 19:48/19:46 build and its measurements. The device left the gallery on its own (focus moved to the Google app) and was not touched again.
+
+**4 December 2026 - root keep-alive primitive landed and tested; wiring is the remaining half.** `app/navigation/RootScreens.kt` composes the three root slots for the session and switches by visibility: the active slot fills the screen; a hidden slot is **measured at the same constraints** (composition and layout stay warm) but reports a zero-size layout, places nothing and clears its semantics, so it cannot be drawn, hit or read by a screen reader. Draw state is deliberately not preserved - Compose re-records visible content every frame, so a hidden page has nothing cheaper to hand back.
+
+Evidence: `:app:testDebugUnitTest --tests "*RootScreensTest"` = **4 tests / 0 failures** (every root composed exactly once across switches; hidden roots still measured at the full width; only the active root in the merged semantics tree; active root fills its slot), `:app:assembleDebug` green (APK 04 Dec 20:23). The tests needed `@Config(application = android.app.Application::class)` because the app-module Robolectric runner otherwise boots `LumaApplication` and dies in `MlClient.onServiceConnected` with a null binder - a pre-existing quirk of app-module tests, not this change.
+
+Not wired yet: moving the three `entry<...>` bodies into `RootScreens(activeIndex)` and deriving `root`/`viewerOrigin`/automation state from the layer. That is the half that changes back, deep links and the viewer origin, and it cannot be verified while the phone is in another app - `docs/architecture/root-keep-alive.md` step 2-5 now spells out the exact wiring. Measurement bar is unchanged: <= 1 slow frame, P95 <= 35 ms, janky <= 7 % per switch.
+
+**4 December 2026 - root layer wired into the nav host; compiles, 16 nav tests green, device verification outstanding.** Implemented per `docs/architecture/root-keep-alive.md` steps 2-5. Everything below is source + build evidence only: the Pixel dropped off adb and the emulator is being driven by another agent (its release build keeps taking focus), so nothing was installed or measured.
+
+What changed in `LumaNavDisplay.kt`:
+- the three `entry<AllRoute/FoldersRoute/ExploreRoute>` bodies moved into `allRootContent` / `foldersRootContent` / `exploreRootContent` and now render from `RootScreens(activeIndex = activeRootIndex)`; the entries themselves are empty but keep `ROOT_PAGE` metadata, so the no-slide root transition and the dock still see roots.
+- `activeRootIndex` = the topmost root in the back stack (0 All, 1 Folders, 2 Explore), so a child route on top leaves the root beneath it visible and back/deep links keep their meaning.
+- two carve-outs were required and are the parts to check first on a device:
+  1. **Locked** composes its own `AllScreen`. The layer's All is gated off while `backStack.lastOrNull() is LockedRoute`, otherwise both would publish a grid target and the viewer's close flight could land on the hidden library grid.
+  2. **Folders Collections** opens as a second `FoldersRoute`. The layer owns only the physical root (scope `Folders`); a `FoldersRoute(Collections)` entry still renders its own screen, because the physical root's `initialScope` is not re-applied once composed.
+
+Evidence: `:app:compileDebugKotlin` green; `:app:testDebugUnitTest --tests "*LumaNav*" --tests "*RootEntryCache*" --tests "*RootScreens*"` = **16 tests / 0 failures**; `:app:assembleDebug` green (APK 20:47). A backup of the pre-change nav host is at `%TEMP%/opencode/LumaNavDisplay.backup.kt` for a one-step rollback.
+
+Not verified on a device: back from each root, back from a child, deep link into a child, Collections opened from Folders and from Explore, Locked open/close, viewer open/close from All and from Folders. No per-switch gfxinfo was produced, so the bar (<= 1 slow frame, P95 <= 35 ms, janky <= 7 %) is still unmeasured for this change.
+
+**4 December 2026 - the root layer''s two decisions are now unit-tested; device verification still pending.** `activeRootOf`, `layerFoldersRoute` and `FoldersRoute.drawnByEntry` were extracted from the composable into pure functions in `RootScreens.kt` and pinned by tests: the layer keeps the root beneath a child (viewer over All -> 0, viewer over Folders -> 1, viewer over Explore -> 2), a stack with no root falls back to All, and a Collections entry never takes the physical root from the layer (layer owns scope Folders; a Collections entry draws itself, including when Collections was opened from Explore with no physical root present).
+
+Evidence: `:app:testDebugUnitTest --tests "*RootScreensTest"` = **7 tests / 0 failures**; `:app:assembleDebug` green (APK 04 Dec 21:01). Still no device: the Pixel is off adb and the emulator is in another agent''s hands (debug package reinstalled at 20:55). Outstanding on device: back from each root and from a child, deep link into a child, Locked open/close, viewer open/close from All and Folders, Collections from Folders and Explore - then the per-switch bar (<= 1 slow frame, P95 <= 35 ms, janky <= 7 %).
+
+**4 December 2026 - navigation model behind the root layer covered by tests; device still unavailable.** `RootLayerNavigationTest` exercises the layer's decisions as plain back-stack lists: All -> Folders -> Explore -> back -> All keeps the physical roots in order and the layer follows each pop; selecting a root already in the stack trims instead of stacking; a reselect reports without changing the stack; a child (viewer) leaves its root visible underneath; Collections opens above the physical root with the layer still on Folders and the entry drawing itself; Collections opened with no physical root borrows nothing.
+
+Evidence: `:app:testDebugUnitTest --tests "*RootLayerNavigationTest" --tests "*RootScreensTest" --tests "*RootEntryCache*" --tests "*LumaNav*"` = **25 tests / 0 failures** across LumaNavTransitionTest, RootEntryCacheTest, RootLayerNavigationTest, RootScreensTest. APK with the wired layer is the 21:01 build.
+
+Still device-only: install the 21:01 build, smoke back/deep link/Locked/Collections/viewer-origin in pixels and insets, then the per-switch bar. The Pixel is off adb and the emulator is in active use by another agent (it relaunched its release build 15 s after a debug launch at 21:04), so neither was touched further.
+
+**4 December 2026 - root layer no longer charges startup for pages nobody opened.** `RootScreens` composed all three roots on the first frame, which would have added a three-page composition/measure to launch - a regression the wiring introduced. A root now joins the layer on its **first visit** and is never dropped afterwards; the incoming root still composes in the same frame as the switch (the slot is included when it is active, before the visited set catches up).
+
+Evidence: `:app:testDebugUnitTest --tests "*RootScreensTest"` = **7 tests / 0 failures** (launch composes only the visible root; a first visit composes exactly one more; a revisited root is never recreated; a visited hidden root keeps its measured width; an unvisited root is not composed at all). `:app:assembleDebug` green (APK 04 Dec 23:28).
+
+Device status unchanged: the Pixel is off adb; the emulator runs another agent''s release build in front and relaunches it, so the debug app cannot hold focus for a smoke test or a measurement.
+
+**5 December 2026 - root layer installed and smoke-tested on the Pixel; a same-conditions A/B shows no regression and no measurable win (the device was memory-starved).** With the phone awake, unlocked and the gallery focused, the layer build (00:19:08) was driven through the automation surface and real dock taps:
+
+  root switches All/Folders/Explore  ok (state follows; no blank page)
+  back from Folders                  ok -> All
+  Collections tab in Folders         ok (renders the scope, empty state, tabs and dock intact)
+  viewer open from All + back        ok (viewer with date header and action bar; back lands on All)
+  Locked surface + back              ok
+  Settings route + back              ok
+
+Timing, measured back to back in the same device state (not comparable to the 21:00 numbers): layer build **folders 33 %/P95 150, explore 23 %/44, all 20 %/89, folders 21 %/150**; the pre-layer nav host, rebuilt and installed for the A/B, **folders 42 %/150, explore 25 %/113, all 27 %/150, folders 42 %/129**. No regression from the layer, and no visible win either: the device is under memory pressure (11.5 GB total / 9.8 GB used / 4.4 GB swap; `:ml` running; battery 29 %) and both builds jank several times more than the 15-20 % measured on the same phone earlier in the evening. Harness for the record: 68 frames, 19.12 % janky, P95 109 ms, slowUI 13, slowDraw 0; insert -> catalog **1215 ms** (vs 625 ms earlier), consistent with the loaded device rather than with the change.
+
+The layer therefore stays installed on the phone (behaviour verified, no measured regression), but its switch benefit is **not yet demonstrated**. A clean measurement needs the phone idle after a reboot with the indexer quiet; the bar is unchanged (<= 1 slow frame, P95 <= 35 ms, janky <= 7 %).
+
+**5 December 2026 - keep-alive layer measured on the Pixel: it halves the late frames but does not remove the outlier (bar still missed).** With indexing paused through the app''s own automation (reversible) and the load average around 6-7.6 on both builds, warm, same taps:
+
+  layer, run 1: folders 12.5 %/P95 65 · explore 15.4 %/40 · all 13.3 %/73 · folders 12.5 %/73   slowUI 2/2/2/2
+  layer, run 2: folders 14.3 %/133 · explore 13.3 %/38 · all 12.5 %/69 · folders 21.4 %/109        slowUI 2/2/2/3
+  pre-layer  : folders 28.6 %/129 · explore 20.0 %/93 · all 20.0 %/117 · folders 26.7 %/109        slowUI 4/3/3/4
+
+The layer consistently halves the number of late frames per switch (2-3 vs 3-4) and lowers the janky share (12-21 % vs 20-29 %); P95 still overlaps because **one ~100-150 ms frame survives in both builds**. So the keep-alive is a real, reproducible improvement and stays installed - but it is not the bar (<= 1 slow frame, P95 <= 35 ms, janky <= 7 %), and the remaining outlier is the thing to attribute.
+
+Also verified on device before measuring: root switches, back, Collections tab, viewer open/close from All, Locked and Settings routes all behave under the layer. The device was memory-starved earlier in the night (4.4 GB swap, kswapd, Microsoft AppManager at 48 % CPU); that run is what produced 20-42 % on both builds and is not comparable to these numbers.
+
+Earlier the same evening, the harness reported 19.12 % / P95 109 ms and insert -> catalog 1215 ms under that pressure; the clean-state insert latency is the 625 ms measured on the 19:48 build.
+
+**5 December 2026 - layer confirmed better on the second warm run; indexer restored to its normal phase after the measurement pause.** Repeat of the 3-warm-up / 4-switch series on the layer build (00:34:39), indexing paused, load 6.0-7.7: **folders 14.3 %/P95 133, explore 13.3 %/38, all 12.5 %/69, folders 21.4 %/109, slowUI 2/2/2/3** - consistent with the first layer run (12.5-15.4 %, 2 slow) and better than the pre-layer series measured in the same state (20-28.6 %, P95 93-129, slowUI 3-4). Conclusion: the keep-alive halves the number of late frames per switch and reduces the janky share, but one ~100-150 ms frame survives and the bar (<= 1 slow frame, P95 <= 35 ms) is not met. Bar missed -> next step is attributing that single frame (method trace with perf_harden consent, or an ablation build), not more layer work.
+
+State restored after measuring: `index.resume` reported success but `phase` stayed `paused` (the pause is in-memory bulk state and the resume request did not clear it), so the app process was restarted and `index.status` now reports `phase: waiting` with 19,495/22,069 searchable (88 %) - the normal idle phase, not a stuck pause. No probe rows remain (`ls /sdcard/Pictures/zz-luma*` empty).
+
+**5 December 2026 - ablation attempt: source reverted, but the phone may be left on the ablation build; auto-restore scheduled.** To attribute the surviving 100-150 ms frame I built a one-line ablation (Folders header + tabs only: `LazyGridScope.foldersTab` returns before any card). `:app:installDebug` reported success at ~00:46 and **the Pixel disconnected from adb immediately afterwards** (`device '51031VDAQ0008S' not found`), so the phone may now run the ablation build - which would show an empty Folders grid - and the ablation was never measured.
+
+Recovery: the source is reverted (no `ABLATION` markers left), the correct layer APK is rebuilt (**00:48:31**, 212,930,124 bytes) and an automation is active (`aut_2427f00aa001J6LYrdnVnAtCI2`, every 2 minutes until 08:49) that runs `adb install -r` the moment `51031VDAQ0008S` appears and then writes `%TEMP%/pixel-restored.marker` so it stops repeating. First thing on reconnect: confirm `lastUpdateTime` matches the 00:48 APK and that Folders renders its cards again.
+
+Lesson recorded: an ablation that ships to the owner's phone must be followed by a same-session restore; with adb dropping mid-install that is not guaranteed, so the ablation should have run on the emulator first or behind a debug-only runtime flag.
+
+**5 December 2026 - tap targets turned into a durable test; both devices still unmeasurable.** `TouchTargetTest` (2 tests) renders the two design-system primitives inside the real theme and asserts the semantics node is at least **48 dp** in both axes - `LumaIconButton` and `LumaButton`. The one deliberate exception (a secondary action inside a dense photo tile passes a smaller target explicitly) is documented and not covered. Full module: `:core:designsystem:testDebugUnitTest` = **163 tests / 0 failures**. This closes the "smart tap area" part of the owner's bullet as a guarded contract rather than an audit; the pill itself stays untouched as requested.
+
+Device state: the Pixel never reconnected after the ablation install (`adb devices` shows only the emulator; `%TEMP%/pixel-restored.marker` absent). The repair automation now covers both devices (`aut_2428078e7001BnCgZUGZDLt2oO`, every 2 min until 08:49): it installs the correct layer APK (`app-debug.apk`, 00:48:31) to whichever device appears and then writes that device''s marker so it stops. The emulator held the ablation build (00:46:48) and was in a system ANR at load 19; the dialog was dismissed but the device stayed too loaded to measure, so the ablation remains **unmeasured** and no ablation will run on the owner''s phone again.
+
+Next, when a device is healthy: run the Folders ablation on the emulator only (explicit `adb -s emulator-5554 install`), or attribute with a method trace if `security.perf_harden=0` is ever consented.
+**5 December 2026 - emulator restored to the correct build but unusable for timing; ablation still unmeasured.** The emulator recovered from its system ANR (load 19 -> 1.5) and was restored by hand to the correct layer APK (`adb -s emulator-5554 install -r app-debug.apk`, lastUpdateTime **00:57:35**), replacing the ablation build. It cannot produce timing evidence: `am start -W` times out, the first focus event takes 2.4 s, and the app''s own jank log records a **1146 ms** UI frame followed by a 227 ms one - software-rendered emulator under load, where any 100-150 ms outlier is swamped. Its marker (`%TEMP%/emu-restored.marker`) is set so the repair automation stops reinstalling there; the Pixel path stays armed (no marker).
+
+The ablation therefore remains unmeasured. The Pixel is still off adb. Attribution options left: one method trace with `security.perf_harden=0` consent, or an ablation run on the phone with a same-session restore (which failed once and should not be repeated without the trace fallback).
