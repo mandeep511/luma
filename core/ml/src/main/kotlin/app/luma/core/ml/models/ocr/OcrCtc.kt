@@ -33,13 +33,16 @@ object OcrCtc {
         vocabulary: List<String>,
     ): Result {
         require(steps > 0 && classes > 0) { "empty recognizer output" }
-        require(probabilities.size == steps * classes) { "recognizer output shape" }
+        require(probabilities.size.toLong() == steps.toLong() * classes) {
+            "recognizer output shape"
+        }
         require(vocabulary.size == classes) {
             "vocabulary has ${vocabulary.size} tokens but the model has $classes classes"
         }
-        val tokenList = ArrayList<Int>(minOf(steps, 64))
-        val stepList = ArrayList<Int>(minOf(steps, 64))
-        val probabilityList = ArrayList<Float>(minOf(steps, 64))
+        val tokens = IntArray(steps)
+        val positions = IntArray(steps)
+        val confidence = FloatArray(steps)
+        var count = 0
         var sum = 0.0
         var previous = -1
         for (t in 0 until steps) {
@@ -54,25 +57,21 @@ object OcrCtc {
                 }
             }
             if (best != previous && best != BLANK) {
-                tokenList += best
-                stepList += t
-                probabilityList += bestProbability
+                tokens[count] = best
+                positions[count] = t
+                confidence[count++] = bestProbability
                 sum += bestProbability
             }
             previous = best
         }
-        val tokens = IntArray(tokenList.size) { tokenList[it] }
-        if (tokens.isEmpty()) {
-            return Result("", null, tokens, IntArray(0), FloatArray(0))
-        }
-        val text = StringBuilder(tokens.size)
-        for (id in tokens) text.append(vocabulary[id])
+        val text = StringBuilder(count)
+        for (i in 0 until count) text.append(vocabulary[tokens[i]])
         return Result(
             text = text.toString(),
-            confidence = (sum / tokens.size).toFloat(),
-            tokens = tokens,
-            tokenSteps = IntArray(tokenList.size) { stepList[it] },
-            tokenProbabilities = FloatArray(tokenList.size) { probabilityList[it] },
+            confidence = if (count == 0) null else (sum / count).toFloat(),
+            tokens = if (count == steps) tokens else tokens.copyOf(count),
+            tokenSteps = if (count == steps) positions else positions.copyOf(count),
+            tokenProbabilities = if (count == steps) confidence else confidence.copyOf(count),
         )
     }
 

@@ -1255,10 +1255,17 @@ class EdgeTamSegmenter(packs: ModelPackManager) :
         val out = d.run(inputs.floats, inputs.longs)
         val masks = out.entries.firstOrNull { it.key.contains("mask") }?.value ?: out.values.first()
         val ious = out.entries.firstOrNull { it.key.contains("iou") }?.value
-        val count = ious?.data?.size ?: 1
-        var best = 0
-        if (ious != null) for (i in 1 until count) if (ious.data[i] > ious.data[best]) best = i
         val side = masks.shape.last().toInt()
+        if (labels.size == 1 && labels[0] == 1) {
+            return selectPressedMask(
+                masks.data,
+                side,
+                ious?.data,
+                points[0] / inputSize,
+                points[1] / inputSize,
+            )
+        }
+        val best = ious?.data?.indices?.maxByOrNull { ious.data[it] } ?: 0
         val plane = side * side
         val logits = masks.data.copyOfRange(best * plane, (best + 1) * plane)
         return SegOutput(logits, side, ious?.data?.get(best) ?: 0f)

@@ -14,6 +14,48 @@ import org.junit.Test
 
 class VectorIndexTest {
     @Test
+    fun batchMasksPreserveTombstonesAndFutureAppendsAcrossPartialWords() {
+        val root = dir()
+        val ids = (1L..132L).toList()
+        val query = randomUnit(Random(7))
+        VectorIndex(root, dims, segmentRows = 65).use { index ->
+            index.recover(0)
+            index.append(ids, query)
+            index.setHidden(ids, true)
+            index.forget(listOf(1L, 64L, 65L, 66L, 131L))
+            index.setHidden(ids, false)
+            assertEquals(127, index.search(query, Scope.All, 132).size)
+            index.forgetAll()
+            assertEquals(0, index.search(query, Scope.All, 132).size)
+            index.append(listOf(65L), query)
+            assertEquals(65L, index.search(query, Scope.All, 1).idAt(0))
+        }
+        VectorIndex(root, dims, segmentRows = 65).use { reopened ->
+            reopened.recover(133)
+            assertEquals(listOf(65L), reopened.search(query, Scope.All, 133).idsCopy().toList())
+        }
+    }
+
+    @Test
+    fun boundsLimitAndStopsWhenCoarseCallbackCancels() {
+        VectorIndex(dir(), dims).use { index ->
+            index.recover(0)
+            val query = randomUnit(Random(1))
+            index.append(listOf(42L), query)
+            assertEquals(0, index.search(query, Scope.All, -1).size)
+            assertEquals(1, index.search(query, Scope.All, Int.MAX_VALUE).size)
+            var stop = false
+            val result =
+                index.search(query, Scope.All, 1, cancelled = { stop }) {
+                    assertEquals(42L, it.idAt(0))
+                    stop = true
+                }
+            assertTrue(stop)
+            assertEquals(0, result.size)
+        }
+    }
+
+    @Test
     fun publicationNeverReadsAnUncommittedReplacement() {
         val index = VectorIndex(dir(), 256)
         index.recover(0)
@@ -149,4 +191,3 @@ class VectorIndexTest {
         assertTrue("cosine ${dot / n}", dot / n > 0.99f)
     }
 }
-

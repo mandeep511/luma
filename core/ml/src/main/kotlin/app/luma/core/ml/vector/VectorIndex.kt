@@ -208,21 +208,7 @@ public class VectorIndex(
                 raf.write(space.marker().toByteArray(Charsets.UTF_8))
                 raf.fd.sync()
             }
-            // Same atomic rename the journal uses; `File.renameTo` cannot replace on Windows.
-            try {
-                Files.move(
-                    tmp.toPath(),
-                    spaceFile.toPath(),
-                    StandardCopyOption.REPLACE_EXISTING,
-                    StandardCopyOption.ATOMIC_MOVE,
-                )
-            } catch (e: AtomicMoveNotSupportedException) {
-                Files.move(
-                    tmp.toPath(),
-                    spaceFile.toPath(),
-                    StandardCopyOption.REPLACE_EXISTING,
-                )
-            }
+            replaceFile(tmp, spaceFile)
             declaredSpace = space
         }
     }
@@ -288,10 +274,7 @@ public class VectorIndex(
     public fun flush() {
         for (s in segments) s.force()
         synchronized(lock) {
-            if (deadDirty) {
-                persistDead()
-                deadDirty = false
-            }
+            if (deadDirty) persistDead()
             // The index's own durable high-water mark. Written after the segments are fsynced and
             // before the ledger commit, so a restart can never shrink a written corpus to a
             // misleading ledger hint (see [recover]).
@@ -307,7 +290,7 @@ public class VectorIndex(
     /** Deleted / revoked: tombstone every row of [assetIds] (persisted). */
     public fun forget(assetIds: List<Long>) {
         synchronized(lock) {
-            for (id in assetIds) rowsOf.remove(id)?.let { markDead(it.toArray()) }
+            applyMask(assetIds, set = true, forget = true)
             hidden.removeAll(assetIds.toSet())
             persistDead()
             writeIds(File(dir, HIDDEN), hidden)
@@ -322,8 +305,17 @@ public class VectorIndex(
     public fun forgetAll() {
         synchronized(lock) {
             if (count == 0) return
-            val rows = IntArray(count) { it }
-            markDead(rows)
+            // Set just the published prefix. Future appends can reuse the partial last word.
+            dead.set(0, count)
+            deadDirty = true
+            for (seg in segments) {
+                val used = (count - seg.index * segmentRows).coerceIn(0, segmentRows)
+                val mask = LongArray(seg.mask.size)
+                mask.fill(-1L, 0, used / 64)
+                if (used % 64 != 0) mask[used / 64] = (1L shl (used % 64)) - 1L
+                seg.mask = mask
+            }
+            rowsOf.clear()
             persistDead()
         }
     }
@@ -348,23 +340,40 @@ public class VectorIndex(
         }
     }
 
-    private fun applyMask(assetIds: List<Long>, set: Boolean) {
+    // Writers hold lock. Publish one complete copy per affected segment to lock-free readers.
+    private fun applyMask(assetIds: List<Long>, set: Boolean, forget: Boolean = false) {
+        val pending = HashMap<Segment, LongArray>()
         for (id in assetIds) {
-            val rows = rowsOf[id] ?: continue
+            val rows = (if (forget) rowsOf.remove(id) else rowsOf[id]) ?: continue
             for (i in 0 until rows.size) {
                 val row = rows[i]
-                setMaskBit(row, set || dead.get(row))
+                if (forget) {
+                    dead.set(row)
+                    deadDirty = true
+                }
+                val seg = segments[row / segmentRows]
+                val local = row % segmentRows
+                val word = local ushr 6
+                val bit = 1L shl (local and 63)
+                val on = set || dead.get(row)
+                val current = (pending[seg] ?: seg.mask)[word]
+                if (((current and bit) != 0L) == on) continue
+                val next = pending.getOrPut(seg) { seg.mask.copyOf() }
+                next[word] = if (on) current or bit else current and bit.inv()
             }
         }
+        for ((seg, mask) in pending) seg.mask = mask
     }
 
     private fun setMaskBit(row: Int, on: Boolean) {
         val seg = segments[row / segmentRows]
         val r = row % segmentRows
+        val bit = 1L shl (r and 63)
+        val word = r ushr 6
+        val current = seg.mask[word]
+        if (((current and bit) != 0L) == on) return
         val next = seg.mask.copyOf()
-        next[r ushr 6] =
-            if (on) next[r ushr 6] or (1L shl (r and 63))
-            else next[r ushr 6] and (1L shl (r and 63)).inv()
+        next[word] = if (on) current or bit else current and bit.inv()
         seg.mask = next
     }
 
@@ -376,7 +385,8 @@ public class VectorIndex(
             out.writeInt(words.size)
             for (w in words) out.writeLong(w)
         }
-        tmp.renameTo(f)
+        replaceFile(tmp, f)
+        deadDirty = false
     }
 
     // ------------------------------------------------------------------ reads (any lane)
@@ -452,13 +462,7 @@ public class VectorIndex(
         onCoarse: ((RankedHits) -> Unit)? = null,
     ): RankedHits {
         val n = count
-        if (n == 0) return RankedHits.Empty
-        val qBits = LongArray(words)
-        for (w in 0 until words) {
-            var word = 0L
-            for (b in 0 until 64) if (query[w * 64 + b] > 0f) word = word or (1L shl b)
-            qBits[w] = word
-        }
+        if (n == 0 || k <= 0 || cancelled()) return RankedHits.Empty
         var qMax = 1e-9f
         for (d in 0 until dims) qMax = maxOf(qMax, abs(query[d]))
         val q8 = IntArray(dims) { d -> (query[d] / qMax * 127f).roundToInt() }
@@ -470,10 +474,19 @@ public class VectorIndex(
         if (n <= stageA) {
             val all = IntArray(n)
             var c = 0
-            for (row in 0 until n) if (visible(row, scope, filterIds, exclude)) all[c++] = row
+            for (row in 0 until n) {
+                if ((row and 255) == 0 && cancelled()) return RankedHits.Empty
+                if (visible(row, scope, filterIds, exclude)) all[c++] = row
+            }
             candidates = all
             nCand = c
         } else {
+            val qBits = LongArray(words)
+            for (w in 0 until words) {
+                var word = 0L
+                for (b in 0 until 64) if (query[w * 64 + b] > 0f) word = word or (1L shl b)
+                qBits[w] = word
+            }
             val heap = MaxHeap(stageA)
             for (seg in segments) {
                 if (cancelled()) return RankedHits.Empty
@@ -481,6 +494,7 @@ public class VectorIndex(
                 val mask = seg.mask
                 val rows = minOf(segmentRows, n - base)
                 for (r in 0 until rows) {
+                    if ((r and 255) == 0 && cancelled()) return RankedHits.Empty
                     if ((mask[r ushr 6] ushr (r and 63)) and 1L != 0L) continue
                     if (filterIds && !scopeAdmits(seg, r, scope, exclude)) continue
                     var ham = 0
@@ -495,8 +509,16 @@ public class VectorIndex(
         }
 
         // Stage B: int8 x int8.
-        val top = MinHeap(minOf(stageB, maxOf(k, 1) * 2).coerceAtLeast(k))
+        // Never size a heap from an unbounded caller limit or double it before clamping.
+        val limit = minOf(k, nCand)
+        if (limit == 0) {
+            if (!cancelled()) onCoarse?.invoke(RankedHits.Empty)
+            return RankedHits.Empty
+        }
+        val capacity = limit + minOf(limit, nCand - limit, (stageB - limit).coerceAtLeast(0))
+        val top = MinHeap(capacity)
         for (i in 0 until nCand) {
+            if ((i and 63) == 0 && cancelled()) return RankedHits.Empty
             val row = candidates[i]
             val seg = segments[row / segmentRows]
             val base = (row % segmentRows) * dims
@@ -520,6 +542,7 @@ public class VectorIndex(
         val m = bRows.size
         val scores = FloatArray(m)
         for (i in 0 until m) {
+            if ((i and 63) == 0 && cancelled()) return RankedHits.Empty
             val row = bRows[i]
             val seg = segments[row / segmentRows]
             val base = (row % segmentRows) * dims
@@ -527,6 +550,7 @@ public class VectorIndex(
             for (d in 0 until dims) s += query[d] * (seg.i8.get(base + d) * scale[d])
             scores[i] = s
         }
+        if (cancelled()) return RankedHits.Empty
         val order = (0 until m).sortedByDescending { scores[it] }
         val outN = minOf(k, m)
         return RankedHits(
@@ -569,16 +593,25 @@ public class VectorIndex(
         .getOrNull()
         ?.coerceAtLeast(0)
 
+    /** Do not silently keep an older privacy mask when the destination already exists. */
+    private fun replaceFile(tmp: File, destination: File) {
+        try {
+            Files.move(
+                tmp.toPath(),
+                destination.toPath(),
+                StandardCopyOption.REPLACE_EXISTING,
+                StandardCopyOption.ATOMIC_MOVE,
+            )
+        } catch (_: AtomicMoveNotSupportedException) {
+            Files.move(tmp.toPath(), destination.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        }
+    }
+
     private fun writeRows(rows: Int) {
         val f = File(dir, ROWS)
         val tmp = File(dir, "$ROWS.tmp")
-        runCatching {
-            tmp.writeText(rows.toString())
-            if (!tmp.renameTo(f)) {
-                f.delete()
-                tmp.renameTo(f)
-            }
-        }
+        tmp.writeText(rows.toString())
+        replaceFile(tmp, f)
     }
 
     /**
@@ -618,7 +651,7 @@ public class VectorIndex(
             out.writeInt(ids.size)
             for (id in ids) out.writeLong(id)
         }
-        tmp.renameTo(f)
+        replaceFile(tmp, f)
     }
 
     private fun readBits(f: File, limit: Int): java.util.BitSet {

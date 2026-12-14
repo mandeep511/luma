@@ -7,13 +7,11 @@ a real mask lands. Releasing after recognition keeps inference running. A subjec
 card offers Copy photo and Copy sticker, with other actions under its chevron. The original
 file is never modified.
 
-**The automatic highlight is off by construction (2026-11-16 owner pass).** The hint still exists
-behind its default-off Labs flag, but in production it only prepares and seeds the mask; it draws
-nothing. An unsolicited outline that shows no actions is a promise withheld, and the absolute rule is:
-*a highlight appears only when the long-press it teaches lands on the seeded mask and produces
-actions.* The only shipping highlight is therefore the `Ready` contour produced by a real
-long-press. The research glow remains testable with `CutoutHintController(glow = true)` and still
-passes the same promise preflight before it may draw.
+Automatic suggestions are enabled by default. A brief contour appears only when the
+viewer can immediately offer actions for a press inside the suggested subject. Ambiguous
+automatic masks stay out of the gesture cache. A point request ranks EdgeTAM alternatives
+by predicted IoU, stable foreground, area and frame contact, keeping only the connected
+region under the finger. A 520 ms light wave and contour bloom acknowledge success.
 
 ## 2. Entry points
 | API | File |
@@ -145,13 +143,9 @@ existing `${applicationId}.reference` FileProvider. `CutoutStaging.prune` keeps 
 
 ## 6. The hint: gate, timing, repeat policy
 
-**Shipping condition (not a caveat).** The glow ships only after its gate reaches precision ≥ 0.90 at
-≥ 50 % recall on ≥ 200 of our own labelled photos. It also needs a product reason to exist: the
-owner rejected an unsolicited outline that shows no actions, so the shipping viewer passes
-`glow = false` to `CutoutHintController` and the hint only prepares the mask. The Labs switch
-(`labs.cutout_glow`, default **off**) now gates that silent prefetch, not a visible glow. The gate,
-audit and state machine remain live and tested with `glow = true`. No automatic matte has a quality
-or IoU head; the four statistics are an honest *reject* filter, never a promise.
+The viewer enables the existing gated glow. The gate uses shape and edge statistics.
+Its precision and recall still need measurement on labelled photos. The study target
+is 90% precision and 50% recall across at least 200 photos.
 
 **Preflight before any work.** Both the explicit gesture and the hint call
 `MlGateway.cutoutAvailability()` first. Only **measured** facts may refuse:
@@ -194,7 +188,7 @@ bbox span ≤ 0.80.
 (`Screenshots` path/name, or PNG at display size), and panoramas outside the aspect band. No download
 prompt, no retry loop, no "unsure" badge.
 
-**Timing:** compute starts 150 ms after the page settles; the cue is at 1,200 ms; hard cutoff 2,000 ms.
+**Timing:** cache checks start after 150 ms and cold inference after 700 ms; the cue is at 1,200 ms; hard cutoff 2,000 ms.
 During the compute **nothing is drawn** — no ring, no hairline, no progress copy. A mask that lands
 late is cached but does not glow on that open. The pass is 240 ms bloom in + core 80 ms later over
 200 ms + 640 ms hold + 420 ms out = **1,300 ms, one pass**. Three strokes (9 dp / 4.5 dp / 1.5 dp;
@@ -215,12 +209,13 @@ Its only invalidators are the photo revision, the matte producer version and the
 **Caches:** `CutoutController` keeps the two newest masks in memory (~1 MB each) and the hint seeds
 it, so a press inside the contour is `Ready` with zero inference. `CutoutMaskStore` is a separate
 64-entry / 24 MB LRU in `cacheDir/cutout-masks` (PNG alpha + JSON sidecar with contour, statistics and
-verdict), pruned on viewer open; it is **never** the thumbnail cache. The mask is cached whether or
-not the gate glows.
+verdict), pruned lazily on first use. Rejected masks keep only the verdict.
 
 **Residency:** one matte at a time, never co-resident with the embedder. `holdMatteWarm()` asks for a
-C1, hinted load on viewer entry and returns null when the runtime is disconnected or the embedder is
-resident above Mapped; the lease closes on viewer exit and the runtime's TTL bounds a killed activity.
+C1 load only for an eligible cache miss and returns null when the runtime is disconnected or the embedder is
+resident above Mapped; the lease closes as soon as inference returns or is cancelled.
+A controller allows three speculative attempts at least 20 seconds apart, including misses.
+Cache hits and explicit presses do not consume the budget.
 If admission is refused, the affordance simply does not appear.
 
 **Audit:** with the flag on, every attempt appends one NDJSON line to
@@ -271,7 +266,7 @@ Every failure is dismissible; a missing model does not offer a fake mask.
   touched by a space migration or `SPACE_UNDO`.
 - `Wire.VERSION = 10`: the hint's `MatteLikely` is control byte 5 (text copy's OCR word boxes and
   this value share the one 9 → 10 bump).
-- The study flag is the generated Labs setting `labs.cutout_glow` (default off), with a one-line
+- The study flag is the generated Labs setting `labs.cutout_glow` (default on), with a one-line
   reason in `design/explorations/settings/registry.js`.
 - Manifest: no new provider; `app/src/main/res/xml/reference_paths.xml` gained `cutouts/`.
 - `:feature:viewer` adds `androidx.core.ktx` for `FileProvider`.
@@ -282,8 +277,6 @@ Every failure is dismissible; a missing model does not offer a fake mask.
 - The matte path is one automatic mask; multi-subject selection and negative prompts are not in
   this pass. Edge quality (hair, straps) is model-bound; validate on device.
 - Save uses the preview (≤2048 px), not a full-resolution matte composite. Document any change.
-- The glow is **off by construction** (`glow = false`) *and* the Labs switch is off. The research
-  glow may return only with the calibration above and a product decision that it leads somewhere.
 - **The reveal numbers are guesses**: 380 ms reveal, 180 ms release, 0.92 commit, 260 ms contour,
   220 ms veil out, 200 ms card in, 8 dp card lift, 4.5 s refusal, 0.07 veil. Measure on a Pixel 9
   benchmark build at 1× before calling the feel done.

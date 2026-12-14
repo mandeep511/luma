@@ -134,7 +134,14 @@ class CutoutHintControllerTest {
         var delayMs = 0L
         var admits = true
 
-        override fun holdMatteWarm(): AutoCloseable? = if (admits) AutoCloseable {} else null
+        var leases = 0
+        var releases = 0
+
+        override fun holdMatteWarm(): AutoCloseable? {
+            if (!admits) return null
+            leases++
+            return AutoCloseable { releases++ }
+        }
 
         override suspend fun segmentAll(mediaId: MediaId): SubjectCutoutResult {
             allCalls++
@@ -181,15 +188,15 @@ class CutoutHintControllerTest {
         gateway: FakeGateway,
         clock: Clock,
         enabled: Boolean = true,
+        selection: CutoutController = CutoutController(gateway, backgroundScope),
     ): CutoutHintController {
         val controller =
             CutoutHintController(
                 ml = gateway,
                 store = repo,
                 settings = settings(backgroundScope, enabled),
-                cutout = CutoutController(gateway, backgroundScope),
+                cutout = selection,
                 scope = backgroundScope,
-                // These tests cover the research glow; production passes false.
                 glow = true,
                 clock = { clock.now },
                 mono = { testScheduler.currentTime },
@@ -198,6 +205,48 @@ class CutoutHintControllerTest {
         // Let the settings flow publish its first value before anything settles.
         runCurrent()
         return controller
+    }
+
+    @Test
+    fun rejectedAutomaticMaskCannotAnswerAPress() = runTest {
+        val repo = FakeRepo()
+        repo.cacheMask(mask(size = side))
+        val gateway = FakeGateway(resultFor(null, 1))
+        val selection = CutoutController(gateway, backgroundScope)
+        val hint =
+            controller(repo, gateway, Clock().also { it.now = 1_000_000 }, selection = selection)
+        val item = SampleMedia.photo(1, takenMillis = 0)
+        hint.onViewerEnter()
+        hint.onSettled(item)
+        advanceTimeBy(1_250)
+        runCurrent()
+        assertEquals(CutoutHintPhase.Idle, hint.ui.value.phase)
+        assertFalse(selection.pressWouldProduce(item.id, item.revision, NormPoint(0.5f, 0.5f)))
+    }
+
+    @Test
+    fun rapidBrowsingDoesNotWarmTheModelAndMissesAreBudgeted() = runTest {
+        val repo = FakeRepo()
+        val gateway = FakeGateway(resultFor(null, 1))
+        val hint = controller(repo, gateway, Clock())
+        hint.onViewerEnter()
+        for (id in 1L..8L) {
+            hint.onSettled(SampleMedia.photo(id, takenMillis = 0))
+            advanceTimeBy(400)
+        }
+        assertEquals(0, gateway.leases)
+        for (id in 9L..12L) {
+            hint.onSettled(SampleMedia.photo(id, takenMillis = 0))
+            advanceTimeBy(1_000)
+        }
+        assertEquals(1, gateway.allCalls)
+        for (id in 13L..16L) {
+            advanceTimeBy(21_000)
+            hint.onSettled(SampleMedia.photo(id, takenMillis = 0))
+            advanceTimeBy(1_000)
+        }
+        assertEquals(3, gateway.allCalls)
+        assertEquals(3, gateway.releases)
     }
 
     @Test
@@ -215,6 +264,7 @@ class CutoutHintControllerTest {
         advanceTimeBy(1_250)
         runCurrent()
 
+        assertEquals(0, gateway.leases)
         assertEquals(0, gateway.allCalls)
         assertEquals(CutoutHintPhase.Glowing, controller.ui.value.phase)
         assertEquals(
@@ -249,7 +299,7 @@ class CutoutHintControllerTest {
         advanceTimeBy(1_250)
         runCurrent()
 
-        assertEquals("the shipping hint draws nothing", CutoutHintPhase.Idle, hint.ui.value.phase)
+        assertEquals("a disabled glow draws nothing", CutoutHintPhase.Idle, hint.ui.value.phase)
         // It did its real job: the mask is seeded, so the first long-press needs no inference.
         cutout.request(item, NormPoint(0.5f, 0.5f))
         runCurrent()
@@ -298,7 +348,7 @@ class CutoutHintControllerTest {
         runCurrent()
         assertEquals(CutoutHintPhase.Idle, controller.ui.value.phase)
 
-        advanceTimeBy(1_000)
+        advanceTimeBy(1_600)
         runCurrent()
         assertEquals(1, gateway.allCalls)
         assertTrue("a late mask is still cached", repo.caches.isNotEmpty())
@@ -489,8 +539,9 @@ class CutoutHintControllerTest {
         controller.onViewerEnter()
         val item = SampleMedia.photo(1, takenMillis = 0)
         controller.onSettled(item)
-        advanceTimeBy(200)
+        advanceTimeBy(800)
         runCurrent()
+        assertEquals(1, gateway.allCalls)
         // The mask is in flight and nothing is drawn.
         assertEquals(CutoutHintPhase.Idle, controller.ui.value.phase)
 
@@ -503,7 +554,7 @@ class CutoutHintControllerTest {
     @Test
     fun aMaskThatLandsBeforeTwoSecondsGlowsOnArrival() = runTest {
         val repo = FakeRepo()
-        val gateway = FakeGateway(resultFor(mask(), 1)).also { it.delayMs = 1_400 }
+        val gateway = FakeGateway(resultFor(mask(), 1)).also { it.delayMs = 900 }
         val controller = controller(repo, gateway, Clock())
         controller.onViewerEnter()
         controller.onSettled(SampleMedia.photo(1, takenMillis = 0))

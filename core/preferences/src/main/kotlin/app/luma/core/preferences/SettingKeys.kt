@@ -275,7 +275,7 @@ object SettingKeys {
     val LabsLocalGeneration: SettingKey<Boolean> = SettingKey.boolean("labs.local_generation", false)
 
     /** Cutout hint glow */
-    val LabsCutoutGlow: SettingKey<Boolean> = SettingKey.boolean("labs.cutout_glow", false)
+    val LabsCutoutGlow: SettingKey<Boolean> = SettingKey.boolean("labs.cutout_glow", true)
 
     /** All stored keys, in registry order (per-provider templates included). */
     val all: ImmutableList<SettingKey<*>> =

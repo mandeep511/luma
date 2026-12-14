@@ -82,6 +82,7 @@ fun CutoutContour(
     cutout: Cutout,
     zoom: ViewerZoomState?,
     fadeInMillis: Int = 0,
+    pulse: () -> Float = { 1f },
     /**
      * 0..1 from the bottom of the photo. The outline is revealed upward with the press, so it
      * arrives with the subject instead of appearing whole after a wait. 1 means fully drawn.
@@ -91,7 +92,7 @@ fun CutoutContour(
 ) {
     val colors = LumaTheme.colors
     val path = remember { android.graphics.Path() }
-    val built = remember { FloatArray(2) }
+    val built = remember(cutout) { FloatArray(2) }
     val haloPaint = remember {
         android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
             style = android.graphics.Paint.Style.STROKE
@@ -151,12 +152,20 @@ fun CutoutContour(
         clipRect(top = size.height * (1f - fade)) {
             drawIntoCanvas { canvas ->
                 val native = canvas.nativeCanvas
+                val progress = pulse()
+                val bloom = 4f * progress * (1f - progress)
+                if (bloom > 0f) {
+                    haloPaint.color = android.graphics.Color.WHITE
+                    haloPaint.alpha = (80 * bloom * fade).toInt()
+                    haloPaint.strokeWidth = (4f + 6f * bloom) * density / scale
+                    native.drawPath(path, haloPaint)
+                }
                 haloPaint.color = haloColor
                 haloPaint.alpha = (120 * fade).toInt()
                 haloPaint.strokeWidth = 5f / scale
                 inkPaint.color = inkColor
                 inkPaint.alpha = (225 * fade).toInt()
-                inkPaint.strokeWidth = 1.6f / scale
+                inkPaint.strokeWidth = (1.2f + bloom) * density / scale
                 native.drawPath(path, haloPaint)
                 native.drawPath(path, inkPaint)
             }

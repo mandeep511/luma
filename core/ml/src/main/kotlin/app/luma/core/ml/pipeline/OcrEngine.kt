@@ -54,20 +54,25 @@ class OcrEngine(
             }
         val ordered = OcrGeometry.sortReadingOrder(quads).take(maxLines)
         if (ordered.isEmpty()) return Result(emptyList(), "")
-        val crops =
-            scope.quantum(
-                QuantumSpec.single(
-                    QuantumKind.Decode,
-                    Lane.Decode,
-                    Priors.OCR_CROP * ordered.size,
-                    "ocr.crop",
-                )
-            ) {
-                ordered.mapNotNull { quad -> lineCrop(pass, quad) }
-            }
-        val lines = ArrayList<OcrResultLine>(crops.size)
-        for (crop in crops) {
-            try {
+        val lines = ArrayList<OcrResultLine>(ordered.size)
+        val inputSize = 3 * recognizer.inputHeight * recognizer.inputWidth
+        withOcrBatches(ordered.size, inputSize) { start, count, buffers ->
+            val crops =
+                scope.quantum(
+                    QuantumSpec.single(
+                        QuantumKind.Decode,
+                        Lane.Decode,
+                        Priors.OCR_CROP * count,
+                        "ocr.crop",
+                    )
+                ) {
+                    buildList {
+                        for (i in 0 until count) {
+                            lineCrop(pass, ordered[start + i], buffers[i])?.let { add(it) }
+                        }
+                    }
+                }
+            for (crop in crops) {
                 val recognition =
                     scope.quantum(
                         QuantumSpec.single(
@@ -100,8 +105,6 @@ class OcrEngine(
                         )
                     lines += OcrResultLine(ctc.text, ctc.confidence ?: 0f, crop.quad, words)
                 }
-            } finally {
-                FloatPool.give(crop.input)
             }
         }
         return Result(lines, lines.joinToString("\n") { it.text })
@@ -159,7 +162,7 @@ class OcrEngine(
     )
 
     /** Map one detection to bitmap pixels, re-fit its min-area rect, warp and normalize it. */
-    private fun lineCrop(pass: DetPass, quad: OcrQuad): Crop? {
+    private fun lineCrop(pass: DetPass, quad: OcrQuad, input: FloatArray): Crop? {
         val points = FloatArray(8)
         for (i in 0 until 4) {
             points[2 * i] = pass.mapping.normX(quad.x(i)) * pass.width
@@ -193,7 +196,6 @@ class OcrEngine(
         val natural = OcrGeometry.naturalRecWidth(upright.width, upright.height, recHeight)
         val head = OcrGeometry.chooseRecWidth(natural, listOf(recWidth))
         val content = minOf(natural, head.width)
-        val input = FloatPool.take(3 * recHeight * recWidth)
         OcrPreprocess.recInput(
             upright.argb,
             upright.width,
@@ -209,5 +211,24 @@ class OcrEngine(
     companion object {
         /** Safety cap per image; the reading order makes the cut the least surprising one. */
         const val MAX_LINES: Int = 64
+    }
+}
+
+/** A page owns at most one pool bucket. No crop escapes its batch or survives cancellation. */
+internal inline fun withOcrBatches(
+    lines: Int,
+    inputSize: Int,
+    consume: (start: Int, count: Int, buffers: List<FloatArray>) -> Unit,
+) {
+    if (lines <= 0) return
+    val batch = minOf(lines, 4)
+    val buffers = ArrayList<FloatArray>(batch)
+    try {
+        repeat(batch) { buffers.add(FloatPool.take(inputSize)) }
+        for (start in 0 until lines step batch) {
+            consume(start, minOf(batch, lines - start), buffers)
+        }
+    } finally {
+        for (input in buffers) FloatPool.give(input)
     }
 }

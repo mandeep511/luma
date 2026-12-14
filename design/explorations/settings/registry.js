@@ -473,7 +473,7 @@
     { k: "labs.local_generation", l: "Try on-device generation", t: "switch", d: false, sub: "Research build. Needs 12 GB and a passing speed check." },
     // One-line reason: the glow is a promise the matte cannot support until the 200-photo gate
     // calibration reaches precision >= 0.90 at recall >= 0.50. Off by default; a study switch.
-    { k: "labs.cutout_glow", l: "Cutout hint glow", t: "switch", d: false, sub: "Shows a brief outline when a photo has an obvious subject. Research build: not calibrated yet." },
+    { k: "labs.cutout_glow", l: "Cutout hint glow", t: "switch", d: true, sub: "Shows a brief outline when a photo has an obvious subject. Research build: not calibrated yet." },
     { k: "labs.hide", l: "Hide Labs", t: "action" },
   ];
 

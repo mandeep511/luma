@@ -27,12 +27,26 @@ fun CutoutBreeze(
     modifier: Modifier = Modifier,
 ) {
     val color = LumaTheme.colors.accent
-    val ringPaint = remember {
-        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            style = android.graphics.Paint.Style.STROKE
+    val wave =
+        remember(color) {
+            android.graphics.Paint().apply {
+                shader =
+                    android.graphics.RadialGradient(
+                        0f,
+                        0f,
+                        1f,
+                        intArrayOf(
+                            0,
+                            color.copy(alpha = 0f).toArgb(),
+                            color.copy(alpha = 0.15f).toArgb(),
+                            0x38ffffff,
+                            0x00ffffff,
+                        ),
+                        floatArrayOf(0f, 0.48f, 0.72f, 0.81f, 1f),
+                        android.graphics.Shader.TileMode.CLAMP,
+                    )
+            }
         }
-    }
-    val ringColor = remember(color) { color.toArgb() }
     val grain = remember {
         FloatArray(96) { index ->
             val angle = (index / 2) * 2.399963229728653
@@ -64,11 +78,14 @@ fun CutoutBreeze(
         val ringAlpha = if (p < 0.2f) p / 0.2f else (1f - p) / 0.8f
         val fillAlpha = if (p < 0.15f) p / 0.15f else ((0.56f - p) / 0.41f).coerceAtLeast(0f)
         drawCircle(color, radius = radius * 1.25f, center = origin, alpha = fillAlpha * 0.10f)
-        ringPaint.color = ringColor
-        ringPaint.alpha = (ringAlpha * 0.26f * 255).toInt()
-        ringPaint.strokeWidth = (radius * 0.12f).coerceAtLeast(1.dp.toPx())
+        wave.alpha = (ringAlpha * 255).toInt()
         drawIntoCanvas { canvas ->
-            canvas.nativeCanvas.drawCircle(origin.x, origin.y, radius, ringPaint)
+            val native = canvas.nativeCanvas
+            val checkpoint = native.save()
+            native.translate(origin.x, origin.y)
+            native.scale(radius * 1.25f, radius * 1.25f)
+            native.drawCircle(0f, 0f, 1f, wave)
+            native.restoreToCount(checkpoint)
         }
         val grainAlpha = if (p < 0.1f) p / 0.1f else ((1f - p) / 0.9f)
         for (index in 0 until 48) {

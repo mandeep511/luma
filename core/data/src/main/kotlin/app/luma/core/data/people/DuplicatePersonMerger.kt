@@ -24,7 +24,9 @@ object DuplicatePersonMerger {
 
     const val MIN_CENTROID = 0.58f
 
-    /** Same floor as the refiner: tiny crops are background/pattern faces, not identity evidence. */
+    /**
+     * Same floor as the refiner: tiny crops are background/pattern faces, not identity evidence.
+     */
     private const val MIN_FACE_PX = 40
     private const val EXEMPLARS = 8
 
@@ -42,10 +44,10 @@ object DuplicatePersonMerger {
 
     /**
      * A fragment's photo evidence is deliberately asymmetric, but it still has to look like the
-     * same person overall. Measured on 599's over-merged cluster (26 November): the true
-     * red-beanie mode sits at .468 from the host centroid, while the absorbed cap and suit
-     * identities sit at .249 and .372. Below this floor the "fragment" is a different identity and
-     * must stay split (the outlier pass just extracted it).
+     * same person overall. Measured on 599's over-merged cluster (26 November): the true red-beanie
+     * mode sits at .468 from the host centroid, while the absorbed cap and suit identities sit at
+     * .249 and .372. Below this floor the "fragment" is a different identity and must stay split
+     * (the outlier pass just extracted it).
      */
     private const val FRAGMENT_CENTROID_MIN = 0.38f
     private const val FRAGMENT_EDGE = 0.50f
@@ -72,18 +74,30 @@ object DuplicatePersonMerger {
                         it.sizePx >= MIN_FACE_PX
                 }
                 .groupBy { it.personId!! }
+        // Include non-exemplars. Any unknown or mixed producer vetoes the pair.
+        val producers = byPerson.mapValues { (_, group) ->
+            group
+                .asSequence()
+                .filter { it.embedding != null }
+                .map { it.embeddingProducer }
+                .distinct()
+                .singleOrNull()
+        }
         val vectors = byPerson.mapValues { (_, group) -> embeddings(group) }
         val centers =
             vectors.filterValues { it.isNotEmpty() }.mapValues { (_, group) -> centroid(group) }
         val media = byPerson.mapValues { (_, group) -> group.mapTo(HashSet()) { it.mediaId } }
         // Full-strength rows for fragment evidence: exemplars lose the profile faces that are
         // precisely what a small fragment consists of.
-        val fragmentRows =
-            byPerson.mapValues { (_, group) ->
-                group
-                    .mapNotNull { face -> face.embedding?.let(FaceEmbedding::ofInt8)?.let { face to it } }
-                    .let { rows -> rows.filter { it.second.dimension == rows.firstOrNull()?.second?.dimension } }
-            }
+        val fragmentRows = byPerson.mapValues { (_, group) ->
+            group
+                .mapNotNull { face ->
+                    face.embedding?.let(FaceEmbedding::ofInt8)?.let { face to it }
+                }
+                .let { rows ->
+                    rows.filter { it.second.dimension == rows.firstOrNull()?.second?.dimension }
+                }
+        }
         val vetoes =
             constraints
                 .asSequence()
@@ -94,21 +108,18 @@ object DuplicatePersonMerger {
         val candidates = ArrayList<PersonMerge>()
         for (i in people.indices) {
             val a = people[i]
+            val producer = producers[a.id] ?: continue
             val aFaces = byPerson[a.id].orEmpty()
             val aEmbeddings = vectors[a.id].orEmpty()
             if (aEmbeddings.isEmpty()) continue
             for (j in i + 1 until people.size) {
                 val b = people[j]
+                if (producer != producers[b.id]) continue
                 if (!compatibleNames(a, b)) continue
                 val bFaces = byPerson[b.id].orEmpty()
                 val bEmbeddings = vectors[b.id].orEmpty()
                 if (bEmbeddings.isEmpty()) continue
-                val aProducers =
-                    aFaces.filter { it.embedding != null }.map { it.embeddingProducer }.toSet()
-                val bProducers =
-                    bFaces.filter { it.embedding != null }.map { it.embeddingProducer }.toSet()
-                if (aProducers.size != 1 || null in aProducers || aProducers != bProducers) continue
-                if (pair(a.id, b.id) in vetoes) continue
+                if (vetoes.isNotEmpty() && pair(a.id, b.id) in vetoes) continue
                 if (aEmbeddings.first().dimension != bEmbeddings.first().dimension) continue
                 val fragment =
                     when {
@@ -117,7 +128,9 @@ object DuplicatePersonMerger {
                         else -> null
                     }
                 if (fragment == null) {
-                    if (media.getValue(a.id).any { it in media.getValue(b.id) }) continue
+                    val left = media.getValue(a.id)
+                    val right = media.getValue(b.id)
+                    if (!java.util.Collections.disjoint(left, right)) continue
                     if (cosine(centers.getValue(a.id), centers.getValue(b.id)) < MIN_CENTROID)
                         continue
                 }
@@ -168,19 +181,22 @@ object DuplicatePersonMerger {
     private data class FragmentEvidence(val target: Long, val score: Float)
 
     /**
-     * Asymmetric fragment search: only a small group may adopt into a substantially larger one.
-     * Two small or two medium groups are never considered here, so a pair of lookalike siblings
-     * cannot be collapsed by this path.
+     * Asymmetric fragment search: only a small group may adopt into a substantially larger one. Two
+     * small or two medium groups are never considered here, so a pair of lookalike siblings cannot
+     * be collapsed by this path.
      */
     private fun fragmentTargets(
         people: List<PersonEntity>,
         rows: Map<Long, List<Pair<FaceEntity, FaceEmbedding>>>,
         vetoes: Set<Pair<Long, Long>>,
     ): Map<Long, FragmentEvidence> {
-        val photos =
-            rows.mapValues { (_, group) ->
-                group.mapTo(HashSet()) { it.first.mediaId }.size
-            }
+        // Fragment rows have their own dimension filter, so preserve their exact producer set.
+        val producers = rows.mapValues { (_, group) ->
+            group.asSequence().map { it.first.embeddingProducer }.distinct().singleOrNull()
+        }
+        val photos = rows.mapValues { (_, group) ->
+            group.mapTo(HashSet()) { it.first.mediaId }.size
+        }
         // These two are per person, not per pair. Recomputing the large host's centroid and
         // cross-photo cohesion for every small fragment took minutes on a 17k catalog (the
         // duplicate pass after publication was 5m35s).
@@ -197,6 +213,7 @@ object DuplicatePersonMerger {
         }
         val out = HashMap<Long, FragmentEvidence>()
         for (small in people) {
+            val producer = producers[small.id] ?: continue
             val smallPhotos = photos[small.id] ?: continue
             if (smallPhotos > FRAGMENT_SMALL_PHOTOS) continue
             val smallRows = rows[small.id] ?: continue
@@ -208,7 +225,8 @@ object DuplicatePersonMerger {
                 val largePhotos = photos[large.id] ?: continue
                 if (largePhotos < FRAGMENT_LARGE_PHOTOS) continue
                 if (!compatibleNames(small, large)) continue
-                if (pair(small.id, large.id) in vetoes) continue
+                if (producer != producers[large.id]) continue
+                if (vetoes.isNotEmpty() && pair(small.id, large.id) in vetoes) continue
                 val largeRows = rows[large.id] ?: continue
                 if (largeRows.isEmpty()) continue
                 if (smallRows.first().second.dimension != largeRows.first().second.dimension)
@@ -218,17 +236,10 @@ object DuplicatePersonMerger {
                 if (dot(smallCentroid, centroidOf(large.id, largeRows)) < FRAGMENT_CENTROID_MIN)
                     continue
                 if (cohesionOf(large.id, largeRows) < FRAGMENT_MIN_TARGET_COHESION) continue
-                val smallProducers = smallRows.map { it.first.embeddingProducer }.toSet()
-                val largeProducers = largeRows.map { it.first.embeddingProducer }.toSet()
-                if (smallProducers.size != 1 || null in smallProducers) continue
-                if (smallProducers != largeProducers) continue
                 val evidence = fragmentEvidence(large.id, smallRows, largeRows) ?: continue
                 scored += evidence
             }
-            scored.sortWith(
-                compareByDescending<FragmentEvidence> { it.score }
-                    .thenBy { it.target }
-            )
+            scored.sortWith(compareByDescending<FragmentEvidence> { it.score }.thenBy { it.target })
             val best = scored.firstOrNull() ?: continue
             val second = scored.getOrNull(1)?.score ?: -1f
             if (best.score - second < FRAGMENT_MARGIN) continue
@@ -290,8 +301,8 @@ object DuplicatePersonMerger {
     }
 
     /**
-     * Exact mean cross-photo cosine. Same identity as the refiner's cohort mean:
-     * (|sum(v)|^2 - sum_photo |sum(v_photo)|^2) / (n^2 - sum_photo n_photo^2).
+     * Exact mean cross-photo cosine. Same identity as the refiner's cohort mean: (|sum(v)|^2 -
+     * sum_photo |sum(v_photo)|^2) / (n^2 - sum_photo n_photo^2).
      */
     private fun crossPhotoCohesion(rows: List<Pair<FaceEntity, FaceEmbedding>>): Float {
         if (rows.size < 2) return 1f
@@ -308,8 +319,7 @@ object DuplicatePersonMerger {
                 bucket[d] += v
             }
         }
-        val denominator =
-            rows.size.toLong() * rows.size - counts.values.sumOf { it.toLong() * it }
+        val denominator = rows.size.toLong() * rows.size - counts.values.sumOf { it.toLong() * it }
         if (denominator == 0L) return 1f
         var sum = total.sumOf { it * it }
         for (bucket in photo.values) sum -= bucket.sumOf { it * it }

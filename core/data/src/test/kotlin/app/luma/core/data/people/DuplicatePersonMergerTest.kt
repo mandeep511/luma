@@ -9,6 +9,21 @@ import org.junit.Test
 
 class DuplicatePersonMergerTest {
     @Test
+    fun mixedProducerOnSamePhotoCannotHideBehindTheExemplar() {
+        val a = face(1, 1, 1f, 0f)
+        val b = face(2, 2, 1f, 0f)
+        val other = a.copy(id = 3, embeddingProducer = "different")
+        assertTrue(
+            DuplicatePersonMerger.plan(
+                    listOf(person(1), person(2)),
+                    listOf(a, b, other),
+                    emptyList(),
+                )
+                .isEmpty()
+        )
+    }
+
+    @Test
     fun strongCompatibleDuplicatesMergeIntoTheLargerGroup() {
         val plan =
             DuplicatePersonMerger.plan(
@@ -133,14 +148,14 @@ class DuplicatePersonMergerTest {
 
     @Test
     fun smallFragmentAdoptsIntoALargeIdentityAcrossPhotos() {
-        val large =
-            (1..30).map { face(it.toLong(), 1, 1f, 0f) }
+        val large = (1..30).map { face(it.toLong(), 1, 1f, 0f) }
         val small =
             listOf(
                 face(100, 2, .6f, .8f),
                 face(101, 2, .6f, .8f),
             )
-        val plan = DuplicatePersonMerger.plan(listOf(person(1), person(2)), large + small, emptyList())
+        val plan =
+            DuplicatePersonMerger.plan(listOf(person(1), person(2)), large + small, emptyList())
         assertEquals(listOf(2L to 1L), plan.map { it.from to it.into })
     }
 
@@ -153,8 +168,7 @@ class DuplicatePersonMergerTest {
         val small =
             (0 until 15).map { index ->
                 val id = 100L + index
-                if (index < 3) face(id, 2, 1f, 0f)
-                else face(id, 2, -0.2f, 0.98f)
+                if (index < 3) face(id, 2, 1f, 0f) else face(id, 2, -0.2f, 0.98f)
             }
         assertTrue(
             "a foreign fragment must stay split",
@@ -169,7 +183,9 @@ class DuplicatePersonMergerTest {
         // lookalikes live. The fragment path is asymmetric and must not fire.
         val a = listOf(face(1, 1, 1f, 0f), face(2, 1, 1f, 0f))
         val b = listOf(face(3, 2, .6f, .8f), face(4, 2, .6f, .8f))
-        assertTrue(DuplicatePersonMerger.plan(listOf(person(1), person(2)), a + b, emptyList()).isEmpty())
+        assertTrue(
+            DuplicatePersonMerger.plan(listOf(person(1), person(2)), a + b, emptyList()).isEmpty()
+        )
     }
 
     @Test
@@ -184,7 +200,8 @@ class DuplicatePersonMergerTest {
                 face(100, 2, .6f, .8f),
                 face(101, 2, .6f, .8f),
             )
-        val plan = DuplicatePersonMerger.plan(listOf(person(1), person(2)), large + small, emptyList())
+        val plan =
+            DuplicatePersonMerger.plan(listOf(person(1), person(2)), large + small, emptyList())
         assertEquals(listOf(2L to 1L), plan.map { it.from to it.into })
     }
 
@@ -226,14 +243,16 @@ class DuplicatePersonMergerTest {
         val large = (1..30).map { face(it.toLong(), 1, 1f, 0f) }
         val small =
             listOf(
-                face(100, 2, .6f, .8f).copy(
-                    quality = 0.70f,
-                    embeddingProducer = "faces.yunet-arcface_r50",
-                ),
-                face(101, 2, .6f, .8f).copy(
-                    quality = 0.72f,
-                    embeddingProducer = "faces.yunet-arcface_r50",
-                ),
+                face(100, 2, .6f, .8f)
+                    .copy(
+                        quality = 0.70f,
+                        embeddingProducer = "faces.yunet-arcface_r50",
+                    ),
+                face(101, 2, .6f, .8f)
+                    .copy(
+                        quality = 0.72f,
+                        embeddingProducer = "faces.yunet-arcface_r50",
+                    ),
             )
         assertTrue(
             DuplicatePersonMerger.plan(

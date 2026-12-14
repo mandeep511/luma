@@ -176,8 +176,8 @@ import app.luma.feature.viewer.transition.ViewerFlight
 import app.luma.feature.viewer.transition.ViewerHole
 import app.luma.feature.viewer.transition.ViewerMotion
 import app.luma.feature.viewer.transition.ViewerPhase
-import app.luma.feature.viewer.transition.openingOrigin
 import app.luma.feature.viewer.transition.ViewerReturnTarget
+import app.luma.feature.viewer.transition.openingOrigin
 import app.luma.feature.viewer.video.ViewerPlayer
 import app.luma.feature.viewer.video.ViewerVideoControls
 import app.luma.feature.viewer.video.ViewerVideoSurface
@@ -435,7 +435,7 @@ fun ViewerContent(
             textController.release()
         }
     }
-    // The hint's residency hold lives exactly as long as this viewer.
+    // The viewer bounds hint work. Only a cold inference holds the matte lease.
     DisposableEffect(hint) {
         hint?.onViewerEnter()
         onDispose { hint?.onViewerExit() }
@@ -741,9 +741,9 @@ fun ViewerContent(
     }
 
     /**
-     * Make [item] the viewer's photo before its dismiss commits. A swipe can be dismissed while
-     * the pager is still landing that page: the anchor, the "last read" id and the grid's reveal
-     * target must all name the photo the finger pulled down, not the one it replaced.
+     * Make [item] the viewer's photo before its dismiss commits. A swipe can be dismissed while the
+     * pager is still landing that page: the anchor, the "last read" id and the grid's reveal target
+     * must all name the photo the finger pulled down, not the one it replaced.
      */
     fun adoptForDismiss(item: MediaItem) {
         if (item.id == currentId) return
@@ -1768,7 +1768,7 @@ private fun ViewerPage(
                     completion.snapTo(0f)
                     completion.animateTo(
                         1f,
-                        tween(360, easing = androidx.compose.animation.core.LinearEasing),
+                        tween(520, easing = androidx.compose.animation.core.LinearEasing),
                     )
                 }
             }
@@ -2116,7 +2116,8 @@ private fun ViewerPage(
                     zoom = zoom,
                     // The Ready edge fades in over 120 ms and is revealed bottom-up with the
                     // press: the line arrives with the air, never whole before it.
-                    fadeInMillis = 120,
+                    fadeInMillis = if (reduced) 0 else 120,
+                    pulse = { completion.value },
                     reveal = { reveal.value },
                     modifier = Modifier.matchParentSize(),
                 )
