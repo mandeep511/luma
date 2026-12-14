@@ -55,7 +55,12 @@ class RootScreensTest {
     }
 
     private fun content(probe: Probe): @Composable (Int) -> Unit = { index ->
-        remember { probe.created += index }
+        // Return the index rather than Unit: RememberReturnType treats a Unit-returning remember
+        // as a mistake even when the side effect is intentional in a test probe.
+        remember {
+            probe.created += index
+            index
+        }
         Box(
             Modifier.fillMaxSize()
                 .testTag("root$index")
