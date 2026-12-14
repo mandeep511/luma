@@ -689,7 +689,10 @@ fun ViewerContent(
         if (!animateOpen) {
             motion.snapOpen()
         } else {
-            val tile = openingOrigin(returnTarget?.boundsOf(item.id.value), openingBounds)
+            // The tap-time rect is authoritative for the open; only ask the grid when no capture
+            // survived. The close still asks for the live tile.
+            val live = if (openingBounds == null) returnTarget?.boundsOf(item.id.value) else null
+            val tile = openingOrigin(live, openingBounds)
             // The hole exists only for a flight: with no rect (or reduced motion) the viewer fades
             // and the tile must stay drawn. The tile is not hidden here: the grid can apply a
             // draw-only change a frame before this page's photo has pixels, which showed as a
