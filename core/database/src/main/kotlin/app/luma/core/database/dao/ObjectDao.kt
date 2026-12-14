@@ -59,7 +59,7 @@ interface ObjectDao {
         """
         SELECT COUNT(DISTINCT o.media_id) FROM media_objects o
         JOIN media m ON m.id = o.media_id AND m.revision = o.revision
-        WHERE m.accessible = 1 AND m.hidden = 0 AND ${IndexScope.MEDIA}
+        WHERE m.kind = 0 AND m.accessible = 1 AND m.hidden = 0 AND ${IndexScope.MEDIA}
         """
     )
     fun observeMediaCount(): Flow<Int>

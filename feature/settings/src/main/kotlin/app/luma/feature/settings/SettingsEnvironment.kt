@@ -132,7 +132,7 @@ fun IndexingStatus.toFacts(
         firstPassDone = firstPassDone || phase == IndexingPhase.Complete,
         waitingForCharger =
             phase == IndexingPhase.Waiting &&
-                (waitingFor == WaitReason.Charger || (!firstPassDone && charging == false)),
+                waitingFor == WaitReason.Charger,
         batteryPercent = batteryPercent,
         charging = charging,
         minutesLeft = etaMinutes,

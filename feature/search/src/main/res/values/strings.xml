@@ -144,6 +144,7 @@
     <string name="search_coverage_people_status">Faces found and grouped on this phone</string>
     <!-- Each row names what it measures. Only Visual may say searchable/understood. -->
     <string name="search_coverage_count">%1$s of %2$s photos searchable</string>
+    <string name="search_coverage_checked">%1$s of %2$s photos checked · %3$s with matches</string>
     <string name="search_coverage_count_text">Text found in %1$s of %2$s photos</string>
     <string name="search_coverage_count_people">Faces found in %1$s of %2$s photos</string>
     <string name="search_coverage_status_waiting">Waiting to start</string>
@@ -173,8 +174,8 @@
     <string name="search_coverage_status_failed">%1$s couldn\'t be read</string>
     <string name="search_coverage_status_failed_people">%1$s couldn\'t be checked for faces</string>
     <string name="search_coverage_resolved_visual">The rest couldn\'t be read</string>
-    <string name="search_coverage_resolved_text">The rest have no text</string>
-    <string name="search_coverage_resolved_people">The rest have no faces</string>
+    <string name="search_coverage_resolved_text">Text scan finished</string>
+    <string name="search_coverage_resolved_people">Face scan finished</string>
     <string name="search_coverage_resolved_people_none">No face data on this phone</string>
     <string name="search_coverage_note">Newest photos are learned first. Dates, places and file names always search everything.</string>
 

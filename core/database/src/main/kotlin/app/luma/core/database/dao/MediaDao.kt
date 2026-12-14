@@ -311,7 +311,7 @@ interface MediaDao {
     @Query(
         """
         SELECT COUNT(*) FROM media m
-        WHERE m.accessible = 1 AND m.hidden = 0 AND ${IndexScope.MEDIA}
+        WHERE m.kind = 0 AND m.accessible = 1 AND m.hidden = 0 AND ${IndexScope.MEDIA}
         """
     )
     suspend fun indexableCount(): Int
@@ -319,7 +319,7 @@ interface MediaDao {
     @Query(
         """
         SELECT COUNT(*) FROM media m
-        WHERE m.accessible = 1 AND m.hidden = 0 AND ${IndexScope.MEDIA}
+        WHERE m.kind = 0 AND m.accessible = 1 AND m.hidden = 0 AND ${IndexScope.MEDIA}
         """
     )
     fun observeIndexableCount(): kotlinx.coroutines.flow.Flow<Int>

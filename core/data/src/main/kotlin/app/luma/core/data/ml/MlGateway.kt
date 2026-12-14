@@ -276,6 +276,8 @@ data class SpaceProgress(
      * runtime has not proven either way (never treated as missing).
      */
     val modelMissing: Boolean? = null,
+    val pending: Int? = null,
+    val scheduled: Boolean = total > 0 && done >= total,
 )
 
 data class RuntimeSnapshot(

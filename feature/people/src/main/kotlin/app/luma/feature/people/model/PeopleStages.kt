@@ -85,7 +85,8 @@ fun peopleStage(progress: FaceIndexProgress, faces: FaceLearning): PeopleStage {
                 PeopleWait.Waiting(progress.waitingFor)
             else -> null
         }
-    if (progress.done < progress.total) {
+    val learningBacklog = faces.learned < faces.detected && !progress.settled()
+    if (progress.done < progress.total && !(progress.pending == 0 && learningBacklog)) {
         return PeopleStage.Scanning(
             scanned = progress.done.coerceIn(0, progress.total),
             photos = progress.total,

@@ -1,5 +1,40 @@
 # Verification and artifact ledger
 
+## 14 December 2026 — indexing follow-up
+
+The December 13 build passed scheduler (188), Search (121), People (74) and Settings
+(102). Data had three failures out of 557. Two tests waited for video-inclusive totals.
+The third exposed weak detections recreating a person during recovery. The new checks
+cover these cases. The old Pixel build still showed OCR recognition waiting on its own
+detector after midnight with the service running. Android refused the universal and
+ARM64 updates with insufficient free storage, including at 858 MB free.
+
+The December 14 rerun passed all 55 tests across ImageVectorIngestionTest,
+IndexingConsentStatusTest, IndexScopeTest, PeopleParkedRecoveryTest,
+PeopleClusterIngestionTest and FaceCoverageTruthTest. Debug assembly succeeded.
+The final APK is `../artifacts/dec14-gallery-debug.apk` and the log is
+`../artifacts/dec14-index.log`. The universal update failed at 864 MB free.
+On December 14 at 10:38 IST the signed ARM64 variant installed successfully with
+987 MB free. The installed base APK SHA-256 matched `../artifacts/dec14-arm64.apk`.
+A cold launch succeeded. Shirt showed 147 results after 1,014 ms. Repeat bench and
+compare successful image, OCR and face rows over a full background lane rotation. Check photo counts in Settings and Search against the current visible
+photo total, then compare the learning bar with detected and learned face counts.
+
+## 13 December 2026 — background indexing investigation
+
+Pixel 9 debug build before update, Home pressed. The service remained active but the last
+successful image row was dated December 11. The ledger had 108 queued image rows and one
+running. OCR recognition waited for memory held by its own pinned detector. The semantic
+model logged 417 seconds remaining on a shared lane. Thermal status was zero. The catalog
+contained 20,562 eligible photos and 1,878 videos. The old UI used 22,440 as its denominator.
+A shirt search returned zero literal and 147 semantic hits, with 147 shown in 427 ms.
+The reported intermittent miss was absent from retained logs.
+
+OCR stages share one heavy-model group while both memory charges still apply.
+A blocked multi-stage load releases its batch after bounded reservation retries.
+The image lane's minimum turn starts after the loan expires. Verify with committed
+ledger changes after Home, since a running notification alone did not detect the stall.
+
 ## 4 December 2026 — editor code-first candidate
 
 The editor candidate was committed on 5 December in the shared wave; the recorded source HEAD was

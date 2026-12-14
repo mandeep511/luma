@@ -836,6 +836,8 @@ open class CoreMlGateway(
             .map {
                 SpaceProgress(
                     done = it.done,
+                    pending = if (it.total > 0) it.pending else null,
+                    scheduled = it.complete && it.pending == 0,
                     total = it.total,
                     modelMissing =
                         when (it.model) {

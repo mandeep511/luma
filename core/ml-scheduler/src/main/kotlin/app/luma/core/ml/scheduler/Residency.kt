@@ -36,6 +36,8 @@ public class ModelDescriptor(
     public val priority: Int = 0,
     /** Dependent stages share backlog depth, but only stages with actual work may claim a slice. */
     public val sharingGroup: String? = null,
+    /** Stages that must be pinned together count as one heavy pipeline. Bytes still add up. */
+    public val residencyGroup: String? = null,
 ) {
     init {
         require(bytesAt.size == ResidencyLevel.entries.size)
@@ -454,6 +456,7 @@ public class ResidencyManager(
             // At most one heavy model above Mapped.
             for ((id, other) in descriptors) {
                 if (id == model || other.small) continue
+                if (d.residencyGroup != null && d.residencyGroup == other.residencyGroup) continue
                 while (
                     (level[id] ?: ResidencyLevel.Absent).ordinal > ResidencyLevel.Mapped.ordinal
                 ) {
@@ -596,7 +599,9 @@ public class ResidencyManager(
             if (id != climber && descriptor.lane == d.lane && descriptor.priority < d.priority)
                 pins[id]?.forEach { it.revokeRequested = true }
         }
-        laneHeldSince[holder] = now
+        // Time spent yielding cannot count as time spent draining. Otherwise a seven-minute
+        // loan exhausts the three-minute floor before the image engine can run again.
+        laneHeldSince[holder] = now + slice
         pins[holder]?.forEach { it.revokeRequested = true }
         MlLog.info(
             "drain yields lane holder=${holder.value} climber=${climber.value} heldMs=$heldMs " +

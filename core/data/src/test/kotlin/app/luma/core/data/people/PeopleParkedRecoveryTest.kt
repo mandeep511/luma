@@ -30,6 +30,18 @@ class PeopleParkedRecoveryTest {
     }
 
     @Test
+    fun weakYuNetDetectionsCannotCreateAnIdentityDuringRecovery() {
+        val model = "faces.yunet-arcface_r50@test"
+        val rows = (1L..4L).map {
+            face(id = it, media = it, vector = dir(0.0), ambiguous = true)
+                .copy(embeddingProducer = model, quality = .7f)
+        }
+        assertEquals(rows, PeopleParkedRecovery.apply(rows, model, on).rows)
+        val strong = rows.map { it.copy(quality = .95f) }
+        assertEquals(1, PeopleParkedRecovery.apply(strong, model, on).groups)
+    }
+
+    @Test
     fun aDenseCrossPhotoGroupIsRecoveredIntoOneCluster() {
         val rows = (0 until 4).map { face(id = 1L + it, media = 10L + it, vector = dir(0.0 + it * 10)) }
         val result = PeopleParkedRecovery.apply(rows, producer, on)

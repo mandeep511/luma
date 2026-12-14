@@ -137,10 +137,12 @@ public data class SearchSpaceCoverage(
     val consented: Boolean = true,
     /** False when no executor for the space exists on this build (e.g. OCR not shipped). */
     val supported: Boolean = true,
+    /** Photos checked, including successful scans with no matching evidence. */
+    val checked: Int? = null,
 ) {
     /** Work that needs no further scheduling (results, failures, intentional skips). */
     public val resolved: Int
-        get() = indexed + failed + skipped
+        get() = (checked ?: indexed) + failed + skipped
 
     /** No unscheduled work remains. Never means every photo is searchable. */
     public val scheduled: Boolean

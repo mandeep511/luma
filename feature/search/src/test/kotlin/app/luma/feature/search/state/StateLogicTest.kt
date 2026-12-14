@@ -247,6 +247,16 @@ class ResultsEndTest {
 }
 
 class CoverageRowTest {
+    @Test
+    fun scanProgressIncludesPhotosWithoutFaces() {
+        val row = coverageRow(
+            CoverageSpace.People,
+            SearchSpaceCoverage(IndexSpace.Faces, total = 100, indexed = 23, checked = 90),
+        )
+        assertEquals(90, row.checked)
+        assertEquals(23, row.indexed)
+    }
+
     private fun coverage(
         visual: SearchSpaceCoverage,
         text: SearchSpaceCoverage,

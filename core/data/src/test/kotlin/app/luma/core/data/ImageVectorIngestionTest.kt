@@ -94,6 +94,7 @@ class ImageVectorIngestionTest {
                 )
                 val source = c.db.mediaDao().byId(1)!!
                 c.db.mediaDao().update(listOf(source.copy(revision = source.revision + 1)))
+                assertEquals(0, c.db.searchDao().observeActiveImageVectorCount().first())
                 bridge.writeImages(listOf(replay))
                 assertEquals(
                     "Old source revision must not replace the new image",

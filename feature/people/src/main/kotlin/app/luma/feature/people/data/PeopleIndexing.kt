@@ -41,6 +41,7 @@ data class FaceIndexProgress(
      * run. `null` is "the runtime has not said" - never treated as missing.
      */
     val modelMissing: Boolean? = null,
+    val pending: Int? = null,
 ) {
     /** True when nothing is left to analyse (or there is nothing to analyse at all). */
     val complete: Boolean
@@ -92,6 +93,7 @@ class StatusPeopleIndexing(
                     phase = s.phase,
                     waitingFor = if (s.phase == IndexingPhase.Waiting) s.waitingFor else null,
                     modelMissing = space?.modelMissing,
+                    pending = space?.pending,
                 )
             }
             .distinctUntilChanged()

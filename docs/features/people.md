@@ -1,5 +1,20 @@
 # People (`:feature:people`, `core:data/people`)
 
+## Reading progress (13 December 2026)
+
+Scanning counts photos checked by the face detector, including photos with no faces.
+Learning counts individual faces with identity vectors or settled assignments. One group
+can contain many faces and one photo can contribute several. The bar changes units with
+the stage. When the detector reports zero pending work and learning has a backlog, show
+learned faces over detected faces even if some photos lack a successful detector result.
+An unknown pending count cannot trigger that switch. Regrouping still takes precedence.
+Search separately shows the number of distinct photos that currently contain face records.
+
+Recovery can propose a new person from similar unassigned faces across several photos.
+It follows the same detector confidence rules as initial grouping. A weak YuNet detection
+may remain available for review, but a set of weak detections alone cannot create a person.
+This rule applies on the next regroup and leaves manual assignments intact.
+
 ## What it does
 
 Explore hosts named/unnamed face groups, source photos, Review and reversible corrections.

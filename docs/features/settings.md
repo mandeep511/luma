@@ -1,5 +1,12 @@
 # :feature:settings
 
+## Indexing counts (13 December 2026)
+
+Visual readiness uses accessible, visible photos and the current model and revision's
+searchable vectors. Videos stay in the gallery and out of this denominator. A completed
+pass can leave photos without vectors. Show a charger wait only when the scheduler
+reports it. A disconnected cable alone says nothing about whether indexing can run.
+
 ## 1. What it does
 The Studio-style Settings: root status sentence, six rooms plus About, search with inline toggles, deep links with a "Back to" pill, and every child page (battery threshold, image generation providers, reference photo, privacy, storage). Spec: [docs/design/settings.md](../design/settings.md); data layer: [:core:preferences](preferences.md).
 

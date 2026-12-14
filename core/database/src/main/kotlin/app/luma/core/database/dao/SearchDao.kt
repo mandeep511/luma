@@ -150,7 +150,7 @@ interface SearchDao {
         """
         SELECT COUNT(*) FROM media_text t
         JOIN media m ON m.id = t.media_id AND m.revision = t.revision
-        WHERE m.accessible = 1 AND m.hidden = 0 AND ${IndexScope.MEDIA}
+        WHERE m.kind = 0 AND m.accessible = 1 AND m.hidden = 0 AND ${IndexScope.MEDIA}
         """
     )
     fun observeTextCount(): Flow<Int>
@@ -165,7 +165,7 @@ interface SearchDao {
         """
         SELECT COUNT(DISTINCT f.media_id) FROM faces f
         JOIN media m ON m.id = f.media_id
-        WHERE m.accessible = 1 AND m.hidden = 0 AND ${IndexScope.MEDIA}
+        WHERE m.kind = 0 AND m.accessible = 1 AND m.hidden = 0 AND ${IndexScope.MEDIA}
         """
     )
     fun observeFacePhotoCount(): Flow<Int>
@@ -302,7 +302,9 @@ interface SearchDao {
         """
         SELECT COUNT(*) FROM media_vectors v
         JOIN media m ON m.id = v.media_id
-        WHERE v.space = 'image' AND m.accessible = 1 AND m.hidden = 0
+        JOIN kv_state k ON k.`key` = 'ml.image.identity:' || m.id
+          AND k.value = v.model || ':' || m.revision
+        WHERE v.space = 'image' AND m.kind = 0 AND m.accessible = 1 AND m.hidden = 0
           AND ${IndexScope.MEDIA} AND EXISTS (
             SELECT 1 FROM vector_spaces s
             WHERE s.space = v.space AND s.model = v.model AND s.active = 1

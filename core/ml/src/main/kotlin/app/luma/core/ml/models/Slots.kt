@@ -1456,6 +1456,7 @@ class PpOcrDetectorSlot(
         Lane.CpuBig,
         hotBytes = 32 * MB,
         loadNanos = 300 * MS,
+        residencyGroup = "ocr",
     ),
     OcrTextDetector {
     override val inputSize: Int = DET_SIDE
@@ -1578,6 +1579,7 @@ class PpOcrRecognizerSlot(
         Lane.CpuLittle,
         hotBytes = 48 * MB,
         loadNanos = 400 * MS,
+        residencyGroup = "ocr",
     ),
     OcrTextRecognizer {
     override val inputHeight: Int = REC_HEIGHT

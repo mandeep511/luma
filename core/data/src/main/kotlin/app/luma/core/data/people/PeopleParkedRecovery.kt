@@ -97,6 +97,8 @@ internal object PeopleParkedRecovery {
                     // Their `ambiguous` flag records why the ladder deferred them, not that they
                     // are ungroupable - the reciprocal graph fails closed on low realness anyway.
                     row.assignment <= 1 &&
+                    // Recovery creates a new identity, so the same seed rules apply here.
+                    PeopleFaceAdmission.canSeed(row.embeddingProducer, row.quality) &&
                     row.embedding != null &&
                     row.sizePx >= config.minFacePx &&
                     (row.clusterId == null ||

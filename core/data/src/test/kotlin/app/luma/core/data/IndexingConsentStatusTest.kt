@@ -39,7 +39,7 @@ class IndexingConsentStatusTest {
     fun declinedFacesDoesNotTurnConsentedVisualUnderstandingOff() = runBlocking {
         withStatus(understanding = true, faces = FaceGroupingConsent.Declined) { source, _, _ ->
             val status = source.awaitStatus()
-            assertEquals(WaitReason.Charger, status.waitingFor)
+            assertEquals(null, status.waitingFor)
             assertEquals(understandingSpaces, status.spaces.map { it.space })
             assertEquals(0, status.searchable)
             assertEquals(0, status.percent)
@@ -50,7 +50,7 @@ class IndexingConsentStatusTest {
     fun unansweredFacesDoesNotTurnConsentedVisualUnderstandingOff() = runBlocking {
         withStatus(understanding = true, faces = null) { source, _, _ ->
             val status = source.awaitStatus()
-            assertEquals(WaitReason.Charger, status.waitingFor)
+            assertEquals(null, status.waitingFor)
             assertEquals(understandingSpaces, status.spaces.map { it.space })
         }
     }
@@ -59,7 +59,7 @@ class IndexingConsentStatusTest {
     fun grantedFacesAreIncludedSeparatelyFromUnderstanding() = runBlocking {
         withStatus(understanding = true, faces = FaceGroupingConsent.Granted) { source, _, _ ->
             val status = source.awaitStatus()
-            assertEquals(WaitReason.Charger, status.waitingFor)
+            assertEquals(null, status.waitingFor)
             assertEquals(
                 listOf(
                     IndexSpace.Visual,
@@ -90,8 +90,23 @@ class IndexingConsentStatusTest {
     fun disabledUnderstandingKeepsGrantedFacesActive() = runBlocking {
         withStatus(understanding = false, faces = FaceGroupingConsent.Granted) { source, _, _ ->
             val status = source.awaitStatus()
-            assertEquals(WaitReason.Charger, status.waitingFor)
+            assertEquals(null, status.waitingFor)
             assertEquals(listOf(IndexSpace.Faces), status.spaces.map { it.space })
+        }
+    }
+
+    @Test
+    fun finishedPassWithSkipsDoesNotInventSearchablePhotos() = runBlocking {
+        val ml =
+            object : MlGateway by UnavailableMlGateway() {
+                override fun coverage(space: IndexSpace) =
+                    flowOf(SpaceProgress(0, 1, pending = 0, scheduled = true))
+            }
+        withStatus(true, FaceGroupingConsent.Declined, ml, seedVector = false) { source, _, _ ->
+            val status = source.awaitStatus { it.spaces.size == 4 && it.spaces.all { row -> row.pending == 0 } }
+            assertEquals(IndexingPhase.Complete, status.phase)
+            assertEquals(0, status.searchable)
+            assertEquals(0, status.percent)
         }
     }
 
@@ -199,7 +214,7 @@ class IndexingConsentStatusTest {
             val enabled = source.awaitStatus {
                 it.spaces.map { row -> row.space } == understandingSpaces
             }
-            assertEquals(WaitReason.Charger, enabled.waitingFor)
+            assertEquals(null, enabled.waitingFor)
             catalog.db
                 .searchDao()
                 .putKv(KvEntity(PeopleConsent.KEY, FaceGroupingConsent.Granted.name))
@@ -208,7 +223,7 @@ class IndexingConsentStatusTest {
             val facesOnly = source.awaitStatus {
                 it.spaces.map { row -> row.space } == listOf(IndexSpace.Faces)
             }
-            assertEquals(WaitReason.Charger, facesOnly.waitingFor)
+            assertEquals(null, facesOnly.waitingFor)
             catalog.db
                 .searchDao()
                 .putKv(KvEntity(PeopleConsent.KEY, FaceGroupingConsent.Declined.name))

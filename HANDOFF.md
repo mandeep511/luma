@@ -1,5 +1,13 @@
 # Gallery handoff — 4 December 2026
 
+## AI indexing follow-up — 14 December 2026
+
+The debug build and focused rerun passed. The Pixel received the signed ARM64
+update and showed 147 results for shirt. See the
+[verification ledger](docs/development/verification-ledger.md) for the APK and
+remaining device checks. Progress rules are in [Search](docs/features/search.md),
+[People](docs/features/people.md) and [Settings](docs/features/settings.md).
+
 ## Photo/video editor — active code-first lane
 
 **Latest owner direction:** docs, handoff and next plan first. Google Photos code/resources are

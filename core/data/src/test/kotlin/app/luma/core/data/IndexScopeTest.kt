@@ -37,6 +37,17 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class IndexScopeTest {
     @Test
+    fun videosDoNotInflatePhotoCoverage() = runBlocking {
+        TestCatalog().use { c ->
+            c.seed(2)
+            val video = requireNotNull(c.db.mediaDao().byId(2)).copy(kind = 1)
+            c.db.mediaDao().update(listOf(video))
+            assertEquals(1, c.db.mediaDao().indexableCount())
+            assertEquals(1, c.db.mediaDao().observeIndexableCount().first())
+        }
+    }
+
+    @Test
     fun everyFolderStartsInScope() = runBlocking {
         TestCatalog().use { c ->
             c.seed(2)

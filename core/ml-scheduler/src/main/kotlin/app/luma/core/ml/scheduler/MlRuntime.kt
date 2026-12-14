@@ -915,6 +915,7 @@ public class MlRuntime(
             var lease = residency.pin(model)
             var noRoomLogged = false
             var deferrals = 0
+            var loggedReservationWait = false
             try {
                 // Fast path: the level is already enough. Taking the model lock here would put an
                 // interactive encode behind a bulk climb waiting for a higher level (Hot warm-up)
@@ -1075,7 +1076,19 @@ public class MlRuntime(
                         awaitLaneShareClear(model)
                         lease = residency.pin(model)
                     } catch (deferred: LoadReservationDeferred) {
-                        if (bulkClimb && deferred.counted && ++deferrals >= BULK_LOAD_DEFER_LIMIT) {
+                        if (bulkClimb && !loggedReservationWait) {
+                            loggedReservationWait = true
+                            MlLog.info(
+                                "load parked model=${model.value} class=${job.effectiveClass} " +
+                                    "reason=reservation holdingStage=${synchronized(leases) { leases.isNotEmpty() }}"
+                            )
+                        }
+                        // A multi-stage task can itself be the holder blocking this climb.
+                        val holdingStage = synchronized(leases) { leases.isNotEmpty() }
+                        if (
+                            bulkClimb && (deferred.counted || holdingStage) &&
+                                ++deferrals >= BULK_LOAD_DEFER_LIMIT
+                        ) {
                             MlLog.info(
                                 "load parked model=${model.value} class=${job.effectiveClass} " +
                                     "deferrals=$deferrals -> release batch, " +
@@ -1566,7 +1579,7 @@ public class MlRuntime(
                             (c.total - (c.skippedByReason[SkipReasons.UNSUPPORTED_MEDIA] ?: 0))
                                 .coerceAtLeast(0),
                         failed = c.failed,
-                        skipped = c.skipped,
+                        skipped = (c.skipped - (c.skippedByReason[SkipReasons.UNSUPPORTED_MEDIA] ?: 0)).coerceAtLeast(0),
                         pending = c.pending,
                         skippedForMissingModel = c.skippedByReason[SkipReasons.MODEL_ABSENT] ?: 0,
                         model = model,

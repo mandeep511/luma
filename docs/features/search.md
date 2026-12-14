@@ -1,5 +1,26 @@
 # Search and Explore (`:feature:search`)
 
+## Reading coverage (13 December 2026)
+
+Visual counts photos with a vector for the active model revision. The denominator is
+visible, accessible photos. Text, People and Objects keep two independent measures.
+The bar tracks successful photo checks. Matches count distinct photos with current
+evidence. A photo with zero faces still advances detection. Face learning has its own
+denominator in [People](people.md).
+
+Keep OCR available for offline searches across receipts, screenshots and photographed
+documents. Image embeddings support visual queries independently. On a device allowing
+one heavy model at a time, OCR detection and recognition share a residency group because
+recognition requires the detector lease to remain open. Each stage still consumes its own
+memory budget. When profiling, compare committed photos per minute and energy per
+completed photo with the same corpus, battery state and thermal conditions. A loaded
+GPU delegate alone establishes neither throughput nor energy savings.
+
+For intermittent empty results, capture the debug log immediately with
+`adb logcat -d -s LumaSearch`. Compare exact, semantic and final UI lines for one
+attempt, including unavailable reason and shown count. Zero exact hits during
+the coarse phase do not establish a final miss. Avoid sharing raw query logs.
+
 ## Reliability contract — updated 4 December 2026
 
 Literal results remain available while visual search prepares. Query encoding survives the short
@@ -133,7 +154,7 @@ UI: QueryField(text) · ScopeRow(scope, suggestions) · StatusSlot(visual note |
 - Explore: `ExploreRow.of(spaces)` makes People, Wardrobe and LiveCollection full-width rows and pairs the other spaces. Preview ids resolve to `PreviewRef` once each through `PreviewLookup`. While the catalog is rebuilding face groups, the People card keeps its last groups faded and captions them "Rebuilding people · N learned faces" (or "· showing earlier groups" when no positive count is reported), using the real `FaceLearning` rebuild signal; the card remains tappable.
 - Places: `spaceTap(Places)` returns `ExplainPlaces`, so the card opens `PlacesSheet` instead of calling `onOpenSpace`. The sheet names the count the catalog really holds (`ExploreSpace.count`, distinct `media_metadata.place_name`) and says grouped browsing is not built; the optional "Search by place name" action appears only when `:app` wires `onOpenSearch` to `SearchRoute`. Typing a place name is already a real search: `media_fts.place` is matched by `SearchEngine.textHits`.
 - Documents: `DocumentsScreen` starts `SearchEntry.Scope(SearchScope(hasText = true))` with `autoFocus = false` (a browsing space never raises the keyboard). With no cards and no typed query, `DocumentsEmptyPanel` reads `documentsEmptyState(coverage)`: consent off, missing visual pack, still looking, or none found. Readiness is the **Visual** space because `media_documents` is written by the document classifier over image vectors; OCR rows are not the trigger. A typed query, find-similar or any extra filter inside Documents falls back to the ordinary `NoResultsPanel`/`NotReadyPanel`, so a real no-match is never hidden behind a space state. Long press enters result selection here too; "Why this matched" is the single-selection bar action (and a TalkBack custom action).
-- Coverage: the line under the field reads `CoverageLine.of` (Visual only). The sheet reads one `CoverageRow` per space, and each row's count is named by `coverageMeasure`: "photos searchable" (Visual), "Text found in N of M photos" (Text), "Faces found in N of M photos" (People). A row with no reported total shows no count rather than "0 of 0".
+- Coverage follows the measures above. A row with no reported total omits its count.
 - Motion ([motion.md](../design/motion.md) §e and §g): `SearchContent` draws the circle-to-field container transform (pill plus glass) behind the content, all in draw. `ThinkingSparkle` dims its petals while running and plays the glint once per landed result. `SearchHairline` steps through the phases on `drift`.
 
 Collection-name matches apply the same scope and visibility SQL as the other metadata sources,
@@ -173,7 +194,7 @@ candidate source and real-library timing are still needed before claiming genera
 | Documents is `SearchScope(hasText = true)`, not a query string | The old `SearchQueryRoute("Documents")` searched for the literal word; the scope now joins `media_documents` for the current revision. Labels (v4) come from existing Gemma image vectors scored against two sharp positives (printed page; receipt/note/whiteboard/sign) and three specific negatives (screens/app UI, portraits/selfies/groups, scenes/food/products), with a 0.05 margin and a hard veto when a detected face covers ≥2% of the frame. OCR text alone never creates a Documents card | A hidden text query, an OCR-length threshold, or a fake collection |
 | Things is a real space | Labels are counted per photo, previewed, and open their photos through a normal object search | A dead card or an "Unavailable" row |
 | Places explains instead of running a literal query | `media_metadata.place_name` (distinct names, from the offline gazetteer) and `media_fts.place` are real, but there is no place field in `SearchScope` and no grouped place listing in `ExploreRepository`. A literal `SearchQueryRoute("Places")` returned noise and claimed a browse view that does not exist. The card now opens `PlacesSheet`, which states the real count and what is missing, and points at typing a place name (which the FTS path really matches) | Keeping the literal query, a fake place grid, or silently deleting a card whose data exists |
-| Each coverage row names its measure | `coverageMeasure` maps Visual → photos searchable, Text → photos with text, People → photos with faces. "Photos understood/searchable" stays reserved for the canonical Visual number; the People row names the face rows on the phone, never a scan history that can outlive the data | One shared "N of M" line that made People look like another understanding count |
+| Each coverage row names its measure | Checks drive scan progress and matches describe live evidence | Treating photos without faces as unfinished work |
 | Documents readiness is the Visual space | `media_documents` is written by the document classifier over committed image vectors; OCR rows are not the trigger. `documentsEmptyState` therefore reads consent, model presence, queue depth and committed vectors from Visual, and a typed query falls back to the ordinary no-result help | Reading Text coverage (a supported=false text space could wrongly say "no documents") or claiming a document total the catalog does not expose |
 | A changed revision invalidates text and objects in SQL | `media_analysis_revision` deletes both and clears `media_fts.ocr`, so a changed file never answers with its old contents while re-analysis runs | Waiting for the next result page to overwrite |
 | Person matches are composed as a second scoped query, not by rewriting the user's query | The primary query must keep every literal and semantic hit; the face stream is additive and can be hidden without changing ranking. Exact names already take the engine's filter-only path | Replacing "Asha red shirt" with a person filter, which loses non-person matches and makes the toggle unable to keep literal hits |

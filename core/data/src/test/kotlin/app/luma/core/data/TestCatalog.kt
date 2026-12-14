@@ -78,6 +78,10 @@ internal class TestCatalog(
      */
     suspend fun seedActiveVector(mediaId: Long = 1) {
         val model = "fixture-model"
+        val revision = requireNotNull(db.mediaDao().byId(mediaId)).revision
+        db.searchDao().putKv(
+            app.luma.core.database.model.KvEntity("ml.image.identity:$mediaId", "$model:$revision")
+        )
         db.searchDao()
             .upsertSpace(
                 app.luma.core.database.model.VectorSpaceEntity(

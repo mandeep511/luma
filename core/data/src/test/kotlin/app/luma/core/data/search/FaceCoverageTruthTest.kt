@@ -79,11 +79,11 @@ class FaceCoverageTruthTest {
     @Test
     fun deletedFaceDataDropsTheCoverageCountToTheLiveFacesTable() = runBlocking {
         catalog.seed(20)
-        seedFaces(12)
+        seedFaces(12) // Includes one video. Only eleven photos contribute.
         buildRepos()
         people.setConsent(FaceGroupingConsent.Granted)
         // The ledger says 3,612 photos are done and will keep saying so forever; the count on the
-        // card must read the 12 photos with committed face rows instead.
+        // card must read the 11 photos with committed face rows instead.
         ledger.set(
             IndexSpace.Faces,
             Coverage(
@@ -98,10 +98,10 @@ class FaceCoverageTruthTest {
 
         val before = awaitCoverage {
             val faces = it.space(IndexSpace.Faces)
-            faces.indexed == 12 && faces.consented
+            faces.indexed == 11 && faces.consented
         }
         assertEquals(3_612, ledger.coverage(IndexSpace.Faces).value.done)
-        assertEquals(12, before.facesIndexed)
+        assertEquals(11, before.facesIndexed)
         assertTrue(before.space(IndexSpace.Faces).consented)
 
         // The owner's exact action: People -> Delete face data.
@@ -126,7 +126,7 @@ class FaceCoverageTruthTest {
         buildRepos()
         people.setConsent(FaceGroupingConsent.Granted)
 
-        val c = awaitCoverage { it.total == 20 }
+        val c = awaitCoverage { it.total == 18 }
         assertEquals(3, c.facesIndexed)
     }
 
@@ -139,7 +139,7 @@ class FaceCoverageTruthTest {
         buildRepos()
         people.setConsent(FaceGroupingConsent.Granted)
 
-        val c = awaitCoverage { it.total == 19 }
+        val c = awaitCoverage { it.total == 17 }
         assertEquals(1, c.facesIndexed)
     }
 

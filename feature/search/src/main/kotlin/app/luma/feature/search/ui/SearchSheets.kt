@@ -312,6 +312,8 @@ private fun CoverageCard(
     onOpenSettings: (() -> Unit)?,
 ) {
     val countFormat = stringResource(row.space.countRes())
+    val scanFormat = stringResource(R.string.search_coverage_checked)
+    val progressCount = row.checked ?: row.indexed
     val copy = coverageCopy(row)
     val openSettings = onOpenSettings
     val settingsAction: (@Composable () -> Unit)? =
@@ -327,10 +329,12 @@ private fun CoverageCard(
         status = coverageStatus(row),
         countLabel = {
             if (row.total <= 0) ""
+            else if (row.checked != null)
+                scanFormat.format(formatter.format(progressCount), formatter.format(row.total), formatter.format(row.indexed))
             else countFormat.format(formatter.format(row.indexed), formatter.format(row.total))
         },
         progress = {
-            if (row.total <= 0) 0f else (row.indexed.toFloat() / row.total).coerceIn(0f, 1f)
+            if (row.total <= 0) 0f else (progressCount.toFloat() / row.total).coerceIn(0f, 1f)
         },
         action = settingsAction,
     )

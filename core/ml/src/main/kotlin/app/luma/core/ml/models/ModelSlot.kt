@@ -186,6 +186,7 @@ abstract class FileSlot(
      */
     priority: Int = 0,
     sharingGroup: String? = null,
+    residencyGroup: String? = null,
 ) : ModelSlot {
     final override val descriptor: ModelDescriptor =
         ModelDescriptor(
@@ -197,6 +198,7 @@ abstract class FileSlot(
             small = hotBytes < 30L * 1024 * 1024,
             priority = priority,
             sharingGroup = sharingGroup,
+            residencyGroup = residencyGroup,
         )
 
     protected fun file(i: Int = 0): File = packs.fileFor(files[i])

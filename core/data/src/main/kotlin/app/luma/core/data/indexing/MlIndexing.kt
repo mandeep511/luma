@@ -127,8 +127,9 @@ class MlIndexingStatusSource(
             SpaceCoverage(
                 space,
                 if (space == IndexSpace.Visual) searchable else (p?.done ?: 0).coerceAtMost(total),
-                p?.total ?: total,
+                if (space == IndexSpace.Provenance) p?.total ?: 0 else total,
                 p?.modelMissing,
+                p?.pending,
             )
         }
         // Completion is the scheduler's claim ("nothing left to schedule"), which includes skips;
@@ -137,7 +138,7 @@ class MlIndexingStatusSource(
         val complete =
             total > 0 &&
                 enabled.isNotEmpty() &&
-                enabled.all { (_, p) -> (p?.done ?: 0) >= (p?.total ?: total) }
+                enabled.all { (_, p) -> p?.scheduled == true }
         val phase =
             when {
                 runtime.phase != IndexingPhase.Idle -> runtime.phase
@@ -149,7 +150,8 @@ class MlIndexingStatusSource(
             when {
                 runtime.waitingFor != null -> runtime.waitingFor
                 phase == IndexingPhase.Waiting && enabled.isEmpty() -> WaitReason.Consent
-                phase == IndexingPhase.Waiting -> WaitReason.Charger
+                phase == IndexingPhase.Waiting && runtime.onlyWhileCharging &&
+                    runtime.charging == false -> WaitReason.Charger
                 else -> null
             }
         val progress =

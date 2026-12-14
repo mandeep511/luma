@@ -12,6 +12,14 @@ import org.junit.Test
 
 /** The two-stage status mapping: detection first, learning second, never conflated. */
 class PeopleStagesTest {
+    @Test
+    fun drainedDetectorWithCoverageGapShowsRemainingFaceWork() {
+        val progress = FaceIndexProgress(98, 100, IndexingPhase.Running, pending = 0)
+        val faces = FaceLearning(detected = 150, learned = 70)
+        assertEquals(PeopleStage.Learning(70, 150), peopleStage(progress, faces))
+        assertTrue(peopleStage(progress.copy(pending = 1), faces) is PeopleStage.Scanning)
+    }
+
     private val scanning =
         FaceIndexProgress(done = 10_708, total = 23_057, phase = IndexingPhase.Running)
 

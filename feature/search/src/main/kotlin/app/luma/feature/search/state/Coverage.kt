@@ -177,6 +177,7 @@ internal data class CoverageRow(
     val total: Int,
     val queued: Int,
     val failed: Int,
+    val checked: Int? = null,
 )
 
 internal fun coverageRows(coverage: SearchCoverage): List<CoverageRow> =
@@ -241,6 +242,7 @@ internal fun coverageRow(space: CoverageSpace, s: SearchSpaceCoverage): Coverage
         total = s.total,
         queued = s.queued,
         failed = s.failed,
+        checked = if (s.consented) s.checked?.coerceIn(0, s.total.coerceAtLeast(0)) else null,
     )
 }
 

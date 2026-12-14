@@ -25,6 +25,7 @@ public data class SpaceCoverage(
      * not answered yet or cannot prove either way.
      */
     val modelMissing: Boolean? = null,
+    val pending: Int? = null,
 ) {
     public val complete: Boolean
         get() = done >= total

@@ -18,6 +18,23 @@ class ResidencyManagerTest {
     private var now = 0L
     private val clock = MonoClock { now }
 
+    @Test
+    fun dependentStagesCanClimbTogetherUnderSingleHeavyPolicy() {
+        val m = ResidencyManager(FakeModelHost(Burner.Delay), UsePredictor(clock), 120 * mb, true)
+        for (name in listOf("det", "rec")) {
+            val d = FakeModels.descriptor(ModelId(name), 48, Lane.CpuLittle)
+            m.register(ModelDescriptor(d.id, d.version, d.bytesAt, d.climbNanos, d.lane, residencyGroup = "ocr"))
+        }
+        climb(m, "det")
+        val lease = m.pin(ModelId("det"))
+        try {
+            climb(m, "rec")
+            assertEquals(96 * mb, m.usedBytes())
+        } finally {
+            lease.close()
+        }
+    }
+
     private fun manager(budget: Long, singleHeavy: Boolean = false): ResidencyManager {
         val m =
             ResidencyManager(FakeModelHost(Burner.Delay), UsePredictor(clock), budget, singleHeavy)
@@ -672,6 +689,22 @@ class ResidencyManagerTest {
                 hintOnly = false,
             ),
         )
+    }
+
+    @Test
+    fun yieldedTimeDoesNotConsumeTheNextImageWindow() {
+        val m = rankedManager(SEC, drainFloorNanos = 3 * SEC, majoritySliceNanos = 7 * SEC)
+        val people = ModelId("people")
+        m.setBulkInterest(people, 500)
+        fun request() = m.reserve(people, ResidencyLevel.Prepared, now, false, false)
+        assertTrue(request() is Reservation.NoRoom)
+        now += 4 * SEC
+        assertEquals(Reservation.Granted, request())
+        m.commitUp(people, ResidencyLevel.Prepared)
+        now += 7 * SEC
+        m.updateBudget(800 * mb)
+        climb(m, "engine")
+        assertTrue(request() is Reservation.NoRoom)
     }
 
     @Test
