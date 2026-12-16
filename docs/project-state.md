@@ -1,5 +1,13 @@
 # Gallery project state
 
+## 13 December 2026 — editor status
+
+The committed editor supports video trim, mute, orientation and frame extraction. Looks and
+adjustments are photo tools. The earlier emulator pass produced a trimmed copy and a frame
+receipt. The [report audit](development/verification-ledger.md) found 231 passing editor
+tests, one skipped test and 33 debug lint warnings with no errors. The
+[next steps](development/open-work.md) cover recovery races, exact cuts and emulator playback.
+
 ## 5 December 2026 - December wave committed
 
 The shared 26 November-4 December wave is committed on `main` in logical groups after the editor,

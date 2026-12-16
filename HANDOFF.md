@@ -1,4 +1,4 @@
-# Gallery handoff — 4 December 2026
+# Gallery handoff — editor status checked 13 December 2026
 
 ## AI indexing follow-up — 14 December 2026
 
@@ -25,8 +25,9 @@ scoped trim reset, canceled-drag rollback, explicit photo comparison, pinned lan
 stable feedback, saved-copy receipts/open actions, terminal-safe cancellation, serialized
 session-bound draft writes/removal, retryable export/storage failures, bounded off-main Look rendering.
 
-**Host gate is green; visual/runtime acceptance is not.** The scoped editor gate passed: 232 tests,
-0 failures, 1 skipped, with lint clean (see [open work](docs/development/open-work.md)). Re-run after
+**231 editor tests passed and one was skipped.** Editor debug lint reported 0 errors and
+33 warnings. Earlier emulator checks covered trim, save and a frame receipt. Full runtime
+acceptance remains open. See [open work](docs/development/open-work.md). Re-run after
 further changes with:
 
 ```powershell
@@ -36,12 +37,13 @@ further changes with:
 
 Log: `validation/video-study/editor-check-final.log`; XML:
 `feature/editor/build/test-results/testDebugUnitTest`; lint:
-`feature/editor/build/reports/lint-results-debug.*`. Read the final exit and counts, then update
-[the ledger](docs/development/verification-ledger.md). Scoped ktfmt 0.64 and whitespace checks
+`feature/editor/build/reports/lint-results-debug.*`. The [ledger](docs/development/verification-ledger.md)
+distinguishes these saved reports from a fresh run. Scoped ktfmt 0.64 and whitespace checks
 passed; independent read-only review findings were fixed and re-reviewed. This remains source
 review, not visual/runtime acceptance.
 
-Next: follow the plan's ordered code-capability and emulator acceptance steps. Video remains **stream-copy trim/mute/rotation**, with frame extraction. Pixel crop,
+Next, test cancellation during completion and draft cleanup failures. Then qualify one precise
+cut through preview, encode and playback before exposing more tools. Video remains **stream-copy trim/mute/rotation**, with frame extraction. Pixel crop,
 filters/adjustments, speed, text/music and multi-clip editing need a real render/encode pipeline.
 These are planned gaps, not delivered features. Layout/motion and speed remain unmeasured.
 

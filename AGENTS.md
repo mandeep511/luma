@@ -21,9 +21,15 @@ It makes you commit to a lane and state the **VARIANCE / MOTION / DENSITY** dial
 `5 / 4 / 7`), and it ends in a 10-dimension rubric whose pass bar is **38/50**, with no 1s and at
 least one 5 in Specificity, Honesty or Memorability. Then read [docs/start-here.md](docs/start-here.md),
 [project state](docs/project-state.md), [roadmap](docs/roadmap.md),
-[workflow](docs/development/workflow.md) and the quality standard below. It is v3.0 (formerly `taste`)
+[workflow](docs/development/workflow.md) and the quality standard below. It is v4.0 (formerly `taste`)
 and governs the whole repo, not only screens. The repo must be sufficient
 to continue without chat or ignored runtime files.
+
+For UI work read the [interaction atlas](docs/design/interaction-atlas.md) and its
+[visual references](docs/design/reference-board.md). Identify the element that must
+stay under the finger, the choice that deserves space, and what Back restores.
+Compare two structurally different approaches before polishing. Check the actual
+transition and the interrupted path on Android. A mock alone cannot establish either.
 
 **App implementation is active.** `main` (through `d1a3fe0`) carries the 16 November GPU-space
 merge, the consolidated wave (`a397450`), and the 18–19 November passes: People lifecycle fixes

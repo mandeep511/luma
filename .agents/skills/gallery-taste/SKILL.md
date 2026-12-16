@@ -1,10 +1,45 @@
 ---
 name: gallery-taste
 description: The taste contract for Gallery (app.luma.*), this repository's native Android gallery. Choose and defend specific, non-generic work across Compose UI, UX, motion, features, Room schemas, the search and index pipeline, architecture and docs. Use before any non-trivial build in this repo, and when the owner says "make it tasteful", "ultra polished", "not generic", "production depth", "feels AI", "make it feel expensive", "don't ship MVP", "reuse so we don't drift", or when two options look equally fine and nobody has committed. Web-prototype and HTML rules do not transfer; translate intent into Kotlin/Compose.
-version: "3.0"
+metadata:
+  version: "4.0"
 ---
 
 # Gallery taste
+
+## Start with the interaction
+
+For Gallery screens, dense menus, bottom sheets, multi-select, editor tools, gesture
+design and visual review, read the [interaction atlas](../../../docs/design/interaction-atlas.md).
+Start with real app screens and a working Gallery build. Pick one reference for
+the action and another for how the user gets back. Try a version that removes
+a step, then test whether it still makes the result and recovery obvious.
+Use generated mockups only when explicitly requested. A screenshot can show
+placement, but verify gestures, focus, and dismissal in a running app.
+Use its [reference board](../../../docs/design/reference-board.md) to study a relevant
+transition. Resolve these links from the canonical skill inside the app repository.
+When launched in the parent workspace, the documents are in `app/docs/design/`.
+
+1. Write one user intention in their words. Draw the resting state, the moment of
+   contact and the result. Add a cancelled or interrupted version. Mark the pixel,
+   selection or time that must survive. An agent should be able to predict each tap.
+2. Explore two genuinely different structures. Try letting the media itself own the
+   command, then try a contextual work surface. A third idea may remove the command.
+   Choose by testing reach, preview area, discoverability, reversibility and cost.
+   Invent an interaction when it removes work. Supply a visible, accessible route too.
+3. Decide which controls stay, which follow the selection, and which wait. Keep one
+   dominant decision per layer. A long menu is a sign to reconsider the task structure.
+   For each drawer, name its trigger, anchors, scroll owner, escape route, and focus return.
+4. Spend contrast deliberately. Explore matte tonal planes, a restrained active mark,
+   strong photographic crops and aligned values. Test with busy, white and dark photos.
+   Keep the product's tokens and both themes. A dark concept does not mandate dark mode.
+5. Prove the sequence on Android. Inspect first touch, mid-drag, reversal, release,
+   Back, second use and failure. Verify with a small window, large text and reduced
+   motion. Profile any claim of smoothness. Identify unmeasured outcomes explicitly.
+
+When using mobile image generation, vary the structure before refining colour. Generate
+separate screens with the same media, count and edit state. Audit model errors against
+the actual domain. Do not turn a generated label or invented capability into a requirement.
 
 Taste is not decoration. It is the visible evidence that someone decided.
 
@@ -461,6 +496,9 @@ Priors this inherits. None outrank the contract, none ship with this repo:
 ---
 
 ## History
+
+- **v4.0** (Dec 2026) — Interaction-first exploration, popup and editor decisions,
+  visual evidence, interruption checks and valid skill metadata.
 
 - **v3.0** (Nov 2026) — renamed `taste` → `gallery-taste` and scoped to Gallery. Added Scope and
   "Where Gallery already decided"; made the repo contract and token docs the authority; dropped the

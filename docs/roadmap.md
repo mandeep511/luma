@@ -1,7 +1,7 @@
 # Gallery implementation roadmap
 
-Editor priority (4 December, latest owner direction): **docs and handoff first**, verify the
-code-first candidate, complete the code capability gap plan, then qualify on the emulator.
+Editor priority (13 December): the initial trim and frame checks are recorded. Protect save
+and recovery first, then prove accurate cuts between keyframes and qualify playback on the emulator.
 Physical-device work is excluded. Ordered tasks and acceptance criteria:
 [editor continuation plan](superpowers/plans/2026-12-04-editor-code-first.md). Pixel-rendering video
 tools remain a separate engine deliverable; current trim/mute/rotation uses stream copy.

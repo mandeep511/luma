@@ -1,4 +1,4 @@
-# Open work — updated 4 December 2026
+# Open work — editor updated 13 December 2026
 
 ## Editor continuation — Google Photos-informed pass
 
@@ -11,11 +11,16 @@ walked on the emulator; real outputs exist at `/sdcard/Movies/luma-editor-test-t
 `Pictures/Gallery` JPEG. Evidence: `.re/gallery-checks/gphotos-7.8-video-*.png`,
 `gallery-video-editor-dark-stage.png`.
 
-Next, in order: (1) decide with the owner whether to remove the light top bar for a full-bleed
-picture (Google's editor has none) and whether the video tools become a circular carousel; (2)
-deliver the real video render/encode seam so pixel crop, filters, speed, music and text stop being
-deferred; (3) qualify export/recovery and storage pressure on device; (4) large text and gesture
-smoothness. No physical phone work without the owner. Reference evidence:
+The [report audit](verification-ledger.md) found 33 editor debug lint warnings and one skipped
+crop test. Next steps in order:
+
+1. Cover completion during cancellation, slow draft removal and retry after storage failure.
+2. Prove an accurate cut between keyframes through preview, encode and reopened playback.
+   Preserve stream copy for compatible edits. Add crop and mirror once timing is reliable.
+3. On the emulator, test recovery, large type, rotation and gestures. Compare available picture
+   area and tool reach before changing the top bar or replacing the rail with a carousel.
+
+Use only the emulator. Reference evidence:
 [editor interactions](../research/editor-interactions.md) and
 [the editor plan](../superpowers/plans/2026-12-04-editor-code-first.md).
 

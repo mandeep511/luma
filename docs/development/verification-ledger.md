@@ -35,6 +35,21 @@ A blocked multi-stage load releases its batch after bounded reservation retries.
 The image lane's minimum turn starts after the loan expires. Verify with committed
 ledger changes after Home, since a running notification alone did not detect the stall.
 
+## 13 December 2026 — editor report audit
+
+At `10a57567` on main the checkout started clean. This was a read of existing reports.
+No fresh build, install or device run was performed. The editor changes are committed in
+`7a25db13` and `45703cd1`.
+
+| Evidence | Recorded result |
+|---|---|
+| `feature/editor/build/test-results/testDebugUnitTest/*.xml` | 28 suites, 232 cases, 231 passed, 0 failures, 0 errors. Only `CropMathTest.reprojectKeepsMinimumEdge` was skipped. |
+| `validation/video-study/editor-check-final.log` | Combined editor unit and lint invocation completed successfully. The XML directory can be replaced by later runs. |
+| `feature/editor/build/reports/lint-results-debug.txt` | 0 errors, 33 warnings including Compose window sizing and Android KTX suggestions. The clean benchmark vital lint result below covers a different task. |
+
+The prior AVD pass below covers a trim export and a frame receipt. It leaves recovery under
+storage pressure, saved-copy playback across formats and gesture performance open.
+
 ## 4 December 2026 — editor code-first candidate
 
 The editor candidate was committed on 5 December in the shared wave; the recorded source HEAD was
