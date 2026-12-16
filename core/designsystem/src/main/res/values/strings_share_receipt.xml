@@ -1,26 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   The share receipt: the last calm step before Android's chooser. Shared by every surface that can
-  hand a photo to another app, so the privacy consequence is named in one place.
+  hand a item to another app, so the privacy consequence is named in one place.
 -->
 <resources>
     <plurals name="luma_share_receipt_title">
-        <item quantity="one">Share %s photo?</item>
-        <item quantity="other">Share %s photos?</item>
+        <item quantity="one">Share %s item</item>
+        <item quantity="other">Share %s items</item>
     </plurals>
     <plurals name="luma_share_receipt_count">
-        <item quantity="one">%s photo</item>
-        <item quantity="other">%s photos</item>
+        <item quantity="one">%s item</item>
+        <item quantity="other">%s items</item>
     </plurals>
     <plurals name="luma_share_receipt_location">
         <item quantity="one">%s with a location</item>
         <item quantity="other">%s with a location</item>
     </plurals>
     <plurals name="luma_share_receipt_location_unknown">
-        <item quantity="one">Location not checked for %s photo</item>
-        <item quantity="other">Location not checked for %s photos</item>
+        <item quantity="one">Location not checked for %s item</item>
+        <item quantity="other">Location not checked for %s items</item>
     </plurals>
     <string name="luma_share_receipt_library_note">The originals stay in your library.</string>
     <string name="luma_share_receipt_locked_note">Sharing makes a copy outside Locked. The originals stay in Locked until you move or delete them.</string>
-    <string name="luma_share_receipt_confirm">Share originals</string>
+    <string name="luma_share_receipt_confirm">Choose app</string>
+    <string name="luma_share_originals_size">Original files · %s</string>
+    <string name="luma_share_copy_size">Outside Locked · %s</string>
+    <string name="luma_share_unavailable">These items are no longer available.</string>
 </resources>

@@ -29,10 +29,13 @@ import org.robolectric.annotation.GraphicsMode
 class SelectionActionSheetTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
+    private val presses = androidx.compose.runtime.mutableStateOf(0L)
+
     private fun show(
         selection: SelectionState,
         creationsAllowed: Boolean = true,
         space: PhotoSpace = PhotoSpace.Library,
+        resolvePhotos: (suspend (List<Long>) -> List<Long>)? = null,
         onCreateCollage: (List<Long>) -> Unit = {},
     ) {
         rule.setContent {
@@ -40,6 +43,8 @@ class SelectionActionSheetTest {
                 Box(Modifier.fillMaxSize()) {
                     SelectionActionSheet(
                         selection = selection,
+                        gridPress = presses.value,
+                        resolvePhotos = resolvePhotos,
                         space = space,
                         collections = CollectionsUi(loaded = true),
                         collectionBusy = false,
@@ -59,6 +64,19 @@ class SelectionActionSheetTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun touchingGridFoldsCreationToolsAndKeepsTheSelection() {
+        val selection = SelectionState().apply { start(1L) }
+        show(selection)
+        rule.onNodeWithText("Create").performClick()
+        rule.onNodeWithText("Collage").assertIsDisplayed()
+        rule.runOnIdle { presses.value++ }
+        rule.waitForIdle()
+        rule.onNodeWithText("Collage").assertDoesNotExist()
+        rule.onNodeWithText("Share").assertIsDisplayed()
+        assertEquals(listOf(1L), selection.explicitIds().toList())
     }
 
     @Test
@@ -103,6 +121,24 @@ class SelectionActionSheetTest {
         rule.onNodeWithText("Create").performClick()
         rule.onNodeWithText("Collage").performClick()
         assertEquals(listOf(1L, 2L, 3L), ids)
+    }
+
+    @Test
+    fun mixedSelectionKeepsPhotoOrderAndRejectsTooFewImages() {
+        var ids: List<Long>? = null
+        val selection = SelectionState().apply {
+            start(7L)
+            set(3L, true)
+        }
+        show(selection, resolvePhotos = { it.filter { id -> id != 3L } }) { ids = it }
+        rule.onNodeWithText("Create").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Collage").assertHasNoClickAction()
+        rule.runOnIdle { selection.set(2L, true) }
+        rule.waitForIdle()
+        rule.onNodeWithText("Use only the 2 photos in this selection").assertIsDisplayed()
+        rule.onNodeWithText("Collage").performClick()
+        assertEquals(listOf(7L, 2L), ids)
     }
 
     @Test

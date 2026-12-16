@@ -9,6 +9,9 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.paint
+import androidx.compose.ui.layout.ContentScale
+import app.luma.core.model.MediaItem
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ImageBitmap
@@ -288,4 +291,11 @@ internal class ThumbnailBinding(
             }
         }
     }
+}
+
+/** One remembered modifier per visible original. Binding cancels when the sheet detaches. */
+fun ThumbnailPipeline.originalPreview(item: MediaItem, sizePx: Int): Modifier {
+    val painter = ThumbnailPainter()
+    return Modifier.thumbnail(this, painter, item.id.value, item.revision, 0, item.uri, sizePx)
+        .paint(painter, sizeToIntrinsics = false, contentScale = ContentScale.Crop)
 }

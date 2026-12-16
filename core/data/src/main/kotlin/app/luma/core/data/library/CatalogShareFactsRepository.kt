@@ -15,22 +15,27 @@ import dev.zacsweers.metro.Inject
 class CatalogShareFactsRepository(private val dao: MediaDao) : ShareFactsRepository {
     override suspend fun facts(ids: List<MediaId>): ShareFacts {
         if (ids.isEmpty()) return ShareFacts(0, 0, 0, 0)
-        val raw = ids.map { it.value }
-        val items = dao.byIds(raw)
         var bytes = 0L
-        for (item in items) bytes += item.sizeBytes
+        var count = 0
         var withLocation = 0
         var unknown = 0
-        for (chunk in raw.chunked(900)) {
+        val previews = ArrayList<MediaItem>(5)
+        for (chunk in ids.asSequence().map { it.value }.distinct().chunked(900)) {
+            val items = dao.byIds(chunk)
+            count += items.size
+            for (item in items) bytes += item.sizeBytes
+            if (previews.size < 5) {
+                val rows = items.associateBy { it.id }
+                for (id in chunk) {
+                    val row = rows[id] ?: continue
+                    previews.add(row.toModel())
+                    if (previews.size == 5) break
+                }
+            }
             withLocation += dao.countWithLocation(chunk)
             unknown += dao.countWithUnreadLocation(chunk)
         }
-        return ShareFacts(
-            count = if (items.size > ids.size) ids.size else items.size,
-            bytes = bytes,
-            withLocation = withLocation,
-            locationUnknown = unknown,
-        )
+        return ShareFacts(count, bytes, withLocation, unknown, previews)
     }
 
     override suspend fun items(ids: List<MediaId>): List<MediaItem> =

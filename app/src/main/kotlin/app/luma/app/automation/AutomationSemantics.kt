@@ -46,8 +46,10 @@ object AutomationSemantics {
     }
 
     /** The Compose view class is internal in Kotlin metadata but public on the JVM. */
-    private fun ownerOf(view: View): SemanticsOwner? =
-        runCatching { semanticsOwnerMethod?.invoke(view) as? SemanticsOwner }.getOrNull()
+    private fun ownerOf(view: View): SemanticsOwner? = runCatching {
+        semanticsOwnerMethod?.invoke(view) as? SemanticsOwner
+    }
+        .getOrNull()
 
     private fun <T> SemanticsConfiguration.opt(key: SemanticsPropertyKey<T>): T? =
         if (contains(key)) get(key) else null

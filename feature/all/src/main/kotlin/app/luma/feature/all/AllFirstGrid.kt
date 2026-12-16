@@ -63,6 +63,8 @@ interface AllFirstGrid {
 
     val ready: StateFlow<Int>
     val scrolling: Boolean
+    val allowsInvitation: Boolean
+        get() = true
     val visiblePhotos: Int
     val lastTouchAtMs: Long?
     val viewportCompletedAtMs: Long?
@@ -90,6 +92,9 @@ internal class AllFirstGridState(
     var touchTime: Long? = null
     private val readyState = MutableStateFlow(0)
     override val ready: StateFlow<Int> = readyState
+    val invitationAllowed = mutableStateOf(false)
+    override val allowsInvitation: Boolean
+        get() = invitationAllowed.value
     override val scrolling: Boolean
         get() = grid.isScrollInProgress
 

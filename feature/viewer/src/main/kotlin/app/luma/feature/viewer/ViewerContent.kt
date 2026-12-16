@@ -2195,28 +2195,50 @@ internal fun MoreSheet(
     onAction: (PhotoAction, MediaItem) -> Unit,
 ) {
     val context = LocalContext.current
-    // Delete is last, behind the safe actions and away from the resting thumb.
+    val library = space == PhotoSpace.Library
     val delete = actions.firstOrNull { it.action == PhotoAction.Delete }
-    val safe = actions.filter { it.action != PhotoAction.Delete }
-    Box(Modifier.fillMaxSize()) {
-        LumaBottomSheet(
-            visible = visible,
-            onDismissRequest = onDismiss,
-            title = stringResource(R.string.viewer_more),
-        ) {
-            Column(Modifier.padding(bottom = 16.dp)) {
-                LumaListRow(
-                    stringResource(R.string.viewer_details),
-                    leading = { LumaIcon(LumaIcons.Info, null) },
-                    onClick = onDetails,
-                )
-                safe.forEach { offer ->
-                    LumaListRow(
-                        photoActionLabel(offer.action, space),
-                        leading = { LumaIcon(photoActionIcon(offer.action, space), null) },
-                        onClick = { onAction(offer.action, item) },
-                    )
+    val compact = LocalDensity.current.fontScale <= 1.25f
+    val shortcuts = actions.filter { it.action == PhotoAction.Share || it.action == PhotoAction.Edit }
+    val remaining = actions.filter { it != delete && it !in shortcuts }
+    LumaBottomSheet(visible = visible, onDismissRequest = onDismiss) {
+        Column(Modifier.padding(bottom = 8.dp)) {
+            val summary = remember(item.id, item.revision, item.sizeBytes, item.widthPx, item.heightPx, context) {
+                listOfNotNull(
+                    if (item.widthPx > 0 && item.heightPx > 0) "${item.widthPx} × ${item.heightPx}" else null,
+                    if (item.sizeBytes > 0) android.text.format.Formatter.formatShortFileSize(context, item.sizeBytes) else null,
+                ).joinToString("  ·  ")
+            }
+            LumaListRow(
+                title = stringResource(R.string.viewer_details),
+                supporting = summary.takeIf { it.isNotEmpty() },
+                leading = { LumaIcon(LumaIcons.Info, null) },
+                showChevron = true,
+                onClick = onDetails,
+            )
+            if (compact && shortcuts.isNotEmpty()) {
+                androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                    shortcuts.forEach { offer ->
+                        app.luma.designsystem.component.LumaToolbarAction(
+                            photoActionIcon(offer.action, space),
+                            photoActionLabel(offer.action, space),
+                            onClick = { onAction(offer.action, item) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
+            }
+            app.luma.designsystem.component.LumaDivider(inset = 16.dp)
+            val rows = if (compact) remaining else shortcuts + remaining
+            rows.forEach { offer ->
+                LumaListRow(
+                    photoActionLabel(offer.action, space),
+                    leading = { LumaIcon(photoActionIcon(offer.action, space), null) },
+                    onClick = { onAction(offer.action, item) },
+                )
+            }
+            // Only the library may grant the actual URI to another app. Locked has its own share path.
+            if (library) {
+                app.luma.designsystem.component.LumaDivider(inset = 16.dp)
                 LumaListRow(
                     stringResource(R.string.viewer_open_with),
                     leading = { LumaIcon(LumaIcons.Link, null) },
@@ -2235,23 +2257,14 @@ internal fun MoreSheet(
                         },
                     )
                 }
-                // TODO(more): document tools and compare burst arrive with their features;
-                //  slideshow is listed disabled (with its reason) so the menu's shape is stable.
-                val later = stringResource(R.string.viewer_coming_later)
+            }
+            if (delete != null) {
+                app.luma.designsystem.component.LumaDivider(inset = 16.dp)
                 LumaListRow(
-                    stringResource(R.string.viewer_slideshow),
-                    supporting = later,
-                    leading = { LumaIcon(LumaIcons.Play, null) },
-                    enabled = false,
+                    photoActionLabel(delete.action, space),
+                    leading = { LumaIcon(photoActionIcon(delete.action, space), null, tint = LumaTheme.colors.error) },
+                    onClick = { onAction(delete.action, item) },
                 )
-                if (delete != null) {
-                    Spacer(Modifier.height(8.dp))
-                    LumaListRow(
-                        photoActionLabel(delete.action, space),
-                        leading = { LumaIcon(photoActionIcon(delete.action, space), null) },
-                        onClick = { onAction(delete.action, item) },
-                    )
-                }
             }
         }
     }

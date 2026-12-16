@@ -1,5 +1,6 @@
 package app.luma.feature.people.ui
 
+import app.luma.core.imageloading.compose.originalPreview
 import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
@@ -674,6 +675,8 @@ internal fun PersonDetailBody(
                             locationUnknown = facts.locationUnknown,
                         ),
                     locked = false,
+                    previewCount = facts.previews.size,
+                    preview = { index, px -> thumbnails.originalPreview(facts.previews[index], px) },
                     onConfirm = {
                         shareRequest = null
                         scope.launch {

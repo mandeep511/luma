@@ -74,6 +74,8 @@ class ViewerActionsTest {
     @Test
     fun lockedMenuOffersMoveOutAndPermanentDeleteOnly() {
         show(space = PhotoSpace.Locked)
+        rule.onNodeWithText("Open with…").assertDoesNotExist()
+        rule.onNodeWithText("Use as wallpaper or contact photo").assertDoesNotExist()
         rule.onNodeWithText("Move out of Locked").assertIsDisplayed()
         rule.onNodeWithText("Delete from Locked").assertIsDisplayed()
         rule.onNodeWithText("Move to Locked").assertDoesNotExist()
@@ -83,6 +85,9 @@ class ViewerActionsTest {
     @Test
     fun aClipIsNotOfferedMoveToLocked() {
         show(kind = SampleMedia.video(9))
+        rule.onNodeWithText("Use as wallpaper or contact photo").assertDoesNotExist()
+        rule.onNodeWithText("Slideshow").assertDoesNotExist()
+        rule.onNodeWithText("Open with…").assertIsDisplayed()
         rule.onNodeWithText("Move to Locked").assertDoesNotExist()
         rule.onNodeWithText("Trash").assertIsDisplayed()
     }

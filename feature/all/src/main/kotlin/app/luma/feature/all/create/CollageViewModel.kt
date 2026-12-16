@@ -138,7 +138,7 @@ class CollageViewModel(
         // A restored draft can contain photos added after the route was created; they must be
         // loaded too, or the restored order would silently lose them.
         val key =
-            (ids + draft?.order.orEmpty())
+            (draft?.order?.takeIf { it.isNotEmpty() } ?: ids)
                 .distinct()
                 .take(CollageLayout.MAX_PHOTOS)
         // A live session for the same route owns the work (rotation, a returning picker). Do not
@@ -454,6 +454,7 @@ class CollageViewModel(
                         val uri = result.value.uri.toString()
                         for (attempt in 0 until 10) {
                             val id = runCatching { media.findByUri(uri) }.getOrNull()
+                            if ((save as? CollageSaveUi.Done)?.saved != result.value) break
                             if (id != null) {
                                 savedMediaId = id
                                 break

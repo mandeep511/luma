@@ -62,7 +62,10 @@
         <item quantity="other">%s items</item>
     </plurals>
 
-    <string name="all_density">Density</string>
+    <string name="all_density">Columns</string>
+    <string name="all_taken_hint">Capture date, or file date when unavailable.</string>
+    <string name="all_added_hint">When each item arrived on this phone.</string>
+    <string name="all_modified_hint">When each file last changed.</string>
     <plurals name="all_density_readout">
         <item quantity="one">%1$d per row</item>
         <item quantity="other">%1$d per row</item>
@@ -107,6 +110,9 @@
     <string name="create_action">Create</string>
     <string name="create_collection_title">Collection</string>
     <string name="create_collection_supporting">Photos stay where they are</string>
+    <string name="create_collage_checking">Checking photos…</string>
+    <string name="create_collage_need_images">Select at least two photos. Videos can’t be used.</string>
+    <string name="create_collage_images_only">Use only the %1$d photos in this selection</string>
     <string name="create_collage_title">Collage</string>
     <plurals name="create_collage_count">
         <item quantity="one">%1$d photo</item>

@@ -349,6 +349,7 @@ internal fun SearchContent(
         CoverageSheet(controller, onOpenSettings)
         RegionSheet(controller, thumbnails, previews)
         SearchSelectionLayer(
+            thumbnails = thumbnails,
             controller = controller,
             actions = actions,
             media = media,

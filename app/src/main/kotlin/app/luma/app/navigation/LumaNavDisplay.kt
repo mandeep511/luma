@@ -1714,7 +1714,7 @@ fun LumaNavDisplay(
             }
             // Welcome covers root chrome too, including the wide-layout rail.
             if (root == AllRoute)
-                FirstRunOverlay(firstGrid, hang, openSearch, receiveRing) {
+                FirstRunOverlay(firstGrid, hang, openSearch, receiveRing, selection.active) {
                     backStack.add(PrivacyRoute)
                 }
             // The first-use Locked setup sits above every surface that can start a move. It owns

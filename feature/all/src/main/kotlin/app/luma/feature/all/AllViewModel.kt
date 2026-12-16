@@ -480,6 +480,13 @@ class AllViewModel(
         viewModelScope.launch { relayoutMutex.withLock { publish(null, 0, toTop = true) } }
     }
 
+    suspend fun collagePhotos(ids: List<Long>): List<Long> {
+        val images = media.items(ids.map(::MediaId))
+            .filter { it.kind == app.luma.core.model.MediaKind.Image }
+            .map { it.id.value }
+        return ids.filter { it in images }
+    }
+
     suspend fun shareUris(ids: LongArray): List<String> = media.uris(ids.map(::MediaId))
 
     suspend fun shareFacts(ids: LongArray): ShareFacts =

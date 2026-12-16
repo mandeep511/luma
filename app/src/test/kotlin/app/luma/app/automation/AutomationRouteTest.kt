@@ -173,9 +173,10 @@ class AutomationRouteTest {
 
     @Test
     fun unknownScreensFailWithTheAcceptedVocabulary() {
-        val error =
-            runCatching { AutomationRoutes.resolve(AutomationRouteSpec("nonsense")) }
-                .exceptionOrNull()
+        val error = runCatching {
+            AutomationRoutes.resolve(AutomationRouteSpec("nonsense"))
+        }
+            .exceptionOrNull()
         assertTrue(error is IllegalArgumentException)
         assertTrue(error!!.message!!.contains("known:"))
     }

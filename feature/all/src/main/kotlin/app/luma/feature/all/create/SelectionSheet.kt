@@ -3,10 +3,8 @@ package app.luma.feature.all.create
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -25,12 +23,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalWindowInfo
+import app.luma.designsystem.component.LumaIconButton
+import kotlinx.coroutines.Job
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -40,14 +42,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -106,12 +107,8 @@ private val SheetTrayReserve = 128.dp
  *
  * Deliberately not a modal [app.luma.designsystem.component.LumaBottomSheet]: adding or removing a
  * photo must stay possible while the actions are visible, so there is no scrim and no full-screen
- * blocker. The sheet is a card with a peek state and one expandable panel; the rail scrolls
- * horizontally instead of squeezing five equal labels into 360 dp.
- *
- * The Create control is the first item and carries the accent. Its tray opens *inside* the same
- * sheet, with the two creations that exist today: Collection and Collage. Destructive Trash is the
- * last item, after a hairline, and still goes through the named confirmation outside this file.
+ * blocker. The selection and secondary actions share a header. The main actions have
+ * complete slots, with a second line of actions at large font scales.
  */
 @Composable
 fun BoxScope.SelectionActionSheet(
@@ -136,6 +133,9 @@ fun BoxScope.SelectionActionSheet(
     onTrash: () -> Unit,
     trashEnabled: () -> Boolean,
     onRetryCollections: () -> Unit,
+    onPeekHeight: (Int) -> Unit = {},
+    gridPress: Long = 0L,
+    resolvePhotos: (suspend (List<Long>) -> List<Long>)? = null,
 ) {
     var panel by rememberSaveable { mutableStateOf(InlinePanel.None) }
     var namingCollection by rememberSaveable { mutableStateOf(false) }
@@ -153,27 +153,57 @@ fun BoxScope.SelectionActionSheet(
             canAct &&
             !selection.allSelected &&
             count in CollageLayout.MIN_PHOTOS..CollageLayout.MAX_PHOTOS
+    // Only query a bounded explicit selection while Create is visible. A changed selection
+    // immediately invalidates the previous result, even when the total stays the same.
+    val candidates = if (panel == InlinePanel.Create && collageEnabled) {
+        selection.explicitIds().toList()
+    } else emptyList()
+    var photos by remember(candidates) {
+        mutableStateOf<List<Long>?>(if (resolvePhotos == null) candidates else null)
+    }
+    LaunchedEffect(candidates) {
+        if (resolvePhotos != null && candidates.isNotEmpty()) {
+            photos = try {
+                resolvePhotos(candidates)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // The editor can retry a failed lookup and explain permission changes.
+                candidates
+            }
+        }
+    }
     val openId = if (canAct) onOpen?.let { selection.onlySelected() } else null
 
     // A fixed band under the rail holds the panel and stays *below the screen* until one opens.
     // Open and close are then a single offset spring over an unchanged layout: no gesture ever has
     // to fight a height animation, and the card never re-measures under the finger. That double
     // animation (drag + animateContentSize on different curves) was the jank.
+    val windowHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
     val trayReserve =
-        if (creationsAllowed) SheetTrayReserve * LocalDensity.current.fontScale.coerceIn(1f, 1.6f)
-        else 0.dp
+        if (creationsAllowed) {
+            val preferred = SheetTrayReserve * LocalDensity.current.fontScale.coerceIn(1f, 1.6f)
+            preferred.coerceAtMost((windowHeight * .24f).coerceAtLeast(88.dp))
+        } else 0.dp
     val reservePx = with(LocalDensity.current) { trayReserve.toPx() }
     val viscousPx = with(LocalDensity.current) { LumaLens.VISCOUS_SHEET_DP.dp.toPx() }
-    var offset by remember { mutableFloatStateOf(reservePx) }
-    LaunchedEffect(reservePx) { if (offset > reservePx) offset = reservePx }
+    var offset by remember(reservePx) {
+        mutableFloatStateOf(if (panel == InlinePanel.None) reservePx else 0f)
+    }
+    var settling by remember(reservePx) { mutableStateOf<Job?>(null) }
+    androidx.compose.runtime.DisposableEffect(reservePx) {
+        onDispose { settling?.cancel() }
+    }
 
     fun openAt(velocity: Float) {
         if (panel == InlinePanel.None) panel = InlinePanel.Create
-        scope.launch { animate(offset, 0f, velocity, motion.sheetSettle) { v, _ -> offset = v } }
+        settling?.cancel()
+        settling = scope.launch { animate(offset, 0f, velocity, motion.sheetSettle) { v, _ -> offset = v } }
     }
 
     fun closeAt(velocity: Float) {
-        scope.launch {
+        settling?.cancel()
+        settling = scope.launch {
             animate(offset, reservePx, velocity, motion.sheetSettle) { v, _ -> offset = v }
             // The band is fully off-screen now, so dropping its content cannot be seen.
             panel = InlinePanel.None
@@ -190,6 +220,7 @@ fun BoxScope.SelectionActionSheet(
 
     fun dragBy(delta: Float) {
         if (reservePx <= 0f) return
+        settling?.cancel()
         val raw = offset + delta
         offset =
             when {
@@ -218,6 +249,7 @@ fun BoxScope.SelectionActionSheet(
                 override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                     if (source != NestedScrollSource.UserInput) return Offset.Zero
                     if (offset <= 0.5f || available.y >= 0f) return Offset.Zero
+                    settling?.cancel()
                     val target = (offset + available.y).coerceAtLeast(0f)
                     val spent = target - offset
                     offset = target
@@ -246,32 +278,18 @@ fun BoxScope.SelectionActionSheet(
             }
         }
 
-    // The reference keeps the count out of the sheet: a floating capsule rides just above the
-    // sheet's top edge, so the action row itself needs no header. It moves with the same offset,
-    // which is what makes it read as attached to the surface rather than floating in the grid.
-    var sheetHeightPx by remember { mutableIntStateOf(0) }
-    val pillGap = with(LocalDensity.current) { 6.dp.roundToPx() }
-    if (sheetHeightPx > 0 && count > 0) {
-        Box(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().widthIn(max = 640.dp).offset {
-                IntOffset(0, -(sheetHeightPx - offset.roundToInt()) - pillGap)
-            }
-        ) {
-            SelectionCountPill(
-                label = selectionSummary(selection),
-                busy = collectionBusy,
-                modifier = Modifier.align(Alignment.CenterStart).padding(start = 16.dp),
-            )
-        }
+    val initialPress = remember { gridPress }
+    LaunchedEffect(gridPress) {
+        if (gridPress != initialPress && panel != InlinePanel.None) closeAt(0f)
     }
+    BackHandler(enabled = panel != InlinePanel.None && !namingCollection) { closeAt(0f) }
 
     LumaSurface(
         modifier =
             Modifier.align(Alignment.BottomCenter)
-                .fillMaxWidth()
                 .widthIn(max = 640.dp)
+                .fillMaxWidth()
                 .navigationBarsPadding()
-                .onSizeChanged { sheetHeightPx = it.height }
                 // Layout offset, not a draw-only translation: the band below the fold must not
                 // occupy the grid's touch area while it is hidden. The lambda is read during
                 // layout, so dragging never recomposes the sheet.
@@ -288,24 +306,69 @@ fun BoxScope.SelectionActionSheet(
         elevation = LumaElevationLevel.Modal,
     ) {
         Column(Modifier.fillMaxWidth()) {
-            ActionRail(
-                selection = selection,
-                space = space,
-                canAct = canAct,
-                creationsAllowed = creationsAllowed,
-                createOpen = panel == InlinePanel.Create,
-                collectionsOpen = panel == InlinePanel.Collections,
-                openId = openId,
-                onOpen = onOpen,
-                onShare = onShare,
-                onCreate = { togglePanel(InlinePanel.Create) },
-                onCollections = { togglePanel(InlinePanel.Collections) },
-                onMoveToLocked = onMoveToLocked,
-                onMoveOut = onMoveOut,
-                onDelete = onDelete,
-                onTrash = onTrash,
-                trashEnabled = trashEnabled,
-            )
+            Column(Modifier.fillMaxWidth().onSizeChanged { onPeekHeight(it.height) }) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val shape = LumaTheme.shapes.pill
+                    Row(
+                        Modifier.weight(1f).heightIn(min = 48.dp)
+                            .then(
+                                if (creationsAllowed) Modifier.lumaClickable(shape = shape) {
+                                    if (panel == InlinePanel.None) openAt(0f) else closeAt(0f)
+                                } else Modifier
+                            )
+                            .padding(horizontal = 8.dp)
+                            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (collectionBusy) {
+                            LumaProgressRing(progress = null, size = 18.dp, strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        LumaText(
+                            selectionSummary(selection),
+                            style = LumaTheme.typography.control,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (creationsAllowed) {
+                            Spacer(Modifier.width(6.dp))
+                            LumaIcon(
+                                if (panel == InlinePanel.None) LumaIcons.ChevronUp else LumaIcons.ChevronDown,
+                                contentDescription = if (panel == InlinePanel.None) "Show creation tools" else "Hide tools",
+                                size = 18.dp,
+                            )
+                        }
+                    }
+                    if (openId != null && onOpen != null) {
+                        LumaIconButton(LumaIcons.FitScreen, stringResource(R.string.all_open), { onOpen(openId) })
+                    }
+                    if (space != PhotoSpace.Locked && onMoveToLocked != null) {
+                        LumaIconButton(
+                            LumaIcons.Lock,
+                            photoActionLabel(PhotoAction.MoveToLocked, space),
+                            onMoveToLocked,
+                            enabled = canAct && !selection.allSelected,
+                        )
+                    }
+                }
+                ActionRail(
+                    selection = selection,
+                    space = space,
+                    canAct = canAct,
+                    creationsAllowed = creationsAllowed,
+                    createOpen = panel == InlinePanel.Create,
+                    collectionsOpen = panel == InlinePanel.Collections,
+                    onShare = onShare,
+                    onCreate = { togglePanel(InlinePanel.Create) },
+                    onCollections = { togglePanel(InlinePanel.Collections) },
+                    onMoveOut = onMoveOut,
+                    onDelete = onDelete,
+                    onTrash = onTrash,
+                    trashEnabled = trashEnabled,
+                )
+            }
             // Fixed band: it is laid out once and simply rides with the card, which is why the
             // open/close spring never triggers a re-measure of the sheet.
             Box(
@@ -317,13 +380,15 @@ fun BoxScope.SelectionActionSheet(
                     panel == InlinePanel.Create ->
                         CreateTray(
                             count = count,
-                            collageEnabled = collageEnabled,
+                            photoCount = photos?.size,
+                            collageEnabled = collageEnabled && photos.orEmpty().size >= CollageLayout.MIN_PHOTOS,
                             collageAvailable = collageAvailable,
                             allSelected = selection.allSelected,
                             onNewCollection = { if (canAct) namingCollection = true },
                             onCollage = {
                                 if (collageEnabled) {
-                                    val ids = selection.explicitIds().toList()
+                                    val ids = photos.orEmpty()
+                                    if (ids.size < CollageLayout.MIN_PHOTOS) return@CreateTray
                                     selection.clear()
                                     onCreateCollage(ids)
                                 }
@@ -366,55 +431,6 @@ fun BoxScope.SelectionActionSheet(
  * write.
  */
 @Composable
-private fun SelectionCountPill(
-    label: String,
-    busy: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    LumaSurface(
-        modifier =
-            modifier
-                // The capsule floats over the grid; a tap on it must not toggle a photo the
-                // person cannot see. It swallows the gesture without becoming a button.
-                .pointerInput(Unit) { detectTapGestures { } }
-                .semantics(mergeDescendants = true) {
-                    liveRegion = LiveRegionMode.Polite
-                },
-        shape = LumaTheme.shapes.pill,
-        color = LumaTheme.colors.surfaceRaised,
-        elevation = LumaElevationLevel.Floating,
-    ) {
-        Row(
-            Modifier.heightIn(min = 40.dp).padding(start = 12.dp, end = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (busy) {
-                LumaProgressRing(
-                    progress = null,
-                    size = 16.dp,
-                    strokeWidth = 2.dp,
-                    modifier = Modifier.semantics { contentDescription = "Creating collection" },
-                )
-            } else {
-                LumaIcon(
-                    LumaIcons.Check,
-                    contentDescription = null,
-                    size = 16.dp,
-                    tint = LumaTheme.colors.accent,
-                )
-            }
-            Spacer(Modifier.width(8.dp))
-            LumaText(
-                label,
-                style = LumaTheme.typography.control,
-                color = LumaTheme.colors.content,
-                maxLines = 1,
-            )
-        }
-    }
-}
-
-@Composable
 private fun ActionRail(
     selection: SelectionState,
     space: PhotoSpace,
@@ -422,126 +438,53 @@ private fun ActionRail(
     creationsAllowed: Boolean,
     createOpen: Boolean,
     collectionsOpen: Boolean,
-    openId: Long?,
-    onOpen: ((Long) -> Unit)?,
     onShare: () -> Unit,
     onCreate: () -> Unit,
     onCollections: () -> Unit,
-    onMoveToLocked: (() -> Unit)?,
     onMoveOut: (() -> Unit)?,
     onDelete: (() -> Unit)?,
     onTrash: () -> Unit,
     trashEnabled: () -> Boolean,
 ) {
-    val colors = LumaTheme.colors
-    val scroll = rememberScrollState()
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        // The work rail scrolls; the destructive action does not. Pinning Trash keeps it a full
-        // target on every screen (it used to sit half under the scroll edge) without ever putting
-        // it at the resting thumb: it is still the last thing on the row, behind a hairline, and
-        // still asks once before anything moves.
-        BoxWithConstraints(Modifier.weight(1f)) {
-            // Natural widths cannot all fit beside the pinned Trash on a 360 dp phone, and
-            // squeezing five labels is worse than scrolling. The tile is sized from the viewport so
-            // about four are visible at any width: the half action is the affordance, and a label
-            // like "Add to collection" must still fit on two lines without an ellipsis.
-            val itemWidth = (maxWidth / 3.9f).coerceIn(66.dp, 88.dp)
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(scroll).padding(horizontal = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (creationsAllowed) {
-                    RailAction(
-                        icon = LumaIcons.PlusCircle,
-                        label = stringResource(R.string.create_action),
-                        selected = createOpen,
-                        enabled = canAct,
-                        onClick = onCreate,
-                        accent = true,
-                        width = itemWidth,
-                    )
-                }
-                if (openId != null && onOpen != null) {
-                    RailAction(
-                        icon = LumaIcons.FitScreen,
-                        label = stringResource(R.string.all_open),
-                        selected = false,
-                        enabled = canAct,
-                        onClick = { onOpen(openId) },
-                        width = itemWidth,
-                    )
-                }
-                RailAction(
-                    icon = LumaIcons.Share,
-                    label = photoActionLabel(PhotoAction.Share, space),
-                    selected = false,
-                    enabled = canAct && !selection.allSelected,
-                    onClick = onShare,
-                    width = itemWidth,
-                )
-                if (creationsAllowed) {
-                    RailAction(
-                        icon = LumaIcons.Collection,
-                        label = stringResource(R.string.create_add_to_collection),
-                        selected = collectionsOpen,
-                        enabled = canAct,
-                        onClick = onCollections,
-                        width = itemWidth,
-                    )
-                }
-                if (space == PhotoSpace.Locked) {
-                    onMoveOut?.let {
-                        RailAction(
-                            icon = LumaIcons.FolderFilled,
-                            label = photoActionLabel(PhotoAction.MoveOutOfLocked, space),
-                            selected = false,
-                            enabled = canAct,
-                            onClick = it,
-                            width = itemWidth,
-                        )
-                    }
-                } else {
-                    onMoveToLocked?.let {
-                        RailAction(
-                            icon = LumaIcons.Lock,
-                            label = photoActionLabel(PhotoAction.MoveToLocked, space),
-                            selected = false,
-                            enabled = canAct && !selection.allSelected,
-                            onClick = it,
-                            width = itemWidth,
-                        )
-                    }
-                }
-            }
-            // No overlay here on purpose: the next action is deliberately half-visible at the
-            // cut, which is the affordance. A fade or a chevron on top of that sliver is what
-            // made the rail look like it ended at the third action.
-        }
-        if (space == PhotoSpace.Locked) {
-            onDelete?.let {
-                RailAction(
-                    icon = LumaIcons.Trash,
-                    label = photoActionLabel(PhotoAction.Delete, space),
-                    selected = false,
-                    enabled = canAct && !selection.allSelected,
-                    onClick = it,
-                    destructive = true,
-                )
-            }
-        } else {
-            Spacer(Modifier.width(1.dp).height(34.dp).background(colors.divider))
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
+        val locked = space == PhotoSpace.Locked
+        val slots = 1 + (if (creationsAllowed) 2 else 0) +
+            (if (locked && onMoveOut != null) 1 else 0) + (if (!locked || onDelete != null) 1 else 0)
+        val columns = if (slots > 2 && maxWidth / slots < 74.dp * LocalDensity.current.fontScale) 2 else slots
+        val width = with(LocalDensity.current) { (constraints.maxWidth / columns).toDp() }
+        androidx.compose.foundation.layout.FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            maxItemsInEachRow = columns,
+            horizontalArrangement = Arrangement.Center,
+        ) {
             RailAction(
-                icon = LumaIcons.Trash,
-                label = photoActionLabel(PhotoAction.Delete, space),
-                selected = false,
-                enabled = canAct && trashEnabled(),
-                onClick = onTrash,
-                destructive = true,
+                LumaIcons.Share, photoActionLabel(PhotoAction.Share, space), false,
+                canAct && !selection.allSelected, onShare, accent = true, width = width,
             )
+            if (creationsAllowed) {
+                RailAction(
+                    LumaIcons.PlusCircle, stringResource(R.string.create_action),
+                    createOpen, canAct, onCreate, width = width,
+                )
+                RailAction(
+                    LumaIcons.Collection, stringResource(R.string.create_add_to_collection),
+                    collectionsOpen, canAct, onCollections, width = width,
+                )
+            }
+            if (locked && onMoveOut != null) {
+                RailAction(
+                    LumaIcons.FolderFilled, photoActionLabel(PhotoAction.MoveOutOfLocked, space),
+                    false, canAct, onMoveOut, width = width,
+                )
+            }
+            if (!locked || onDelete != null) {
+                RailAction(
+                    LumaIcons.Trash, photoActionLabel(PhotoAction.Delete, space), false,
+                    canAct && (if (locked) !selection.allSelected else trashEnabled()),
+                    if (locked) requireNotNull(onDelete) else onTrash,
+                    destructive = true, width = width,
+                )
+            }
         }
     }
 }
@@ -564,13 +507,11 @@ private fun RailAction(
             destructive -> colors.error
             else -> colors.content
         }
-    // The reference never decorates Create with a filled tile: the icon carries the accent and the
-    // label stays plain, so the rail reads as one row of equals rather than a card plus four links.
-    val iconTint = if (enabled && accent) colors.accent else content
+    val iconTint = if (enabled && accent) colors.onAccentContainer else content
     val shape = LumaTheme.shapes.card
     Column(
         Modifier.width(width)
-            .heightIn(min = 76.dp)
+            .heightIn(min = 68.dp)
             .then(
                 when {
                     selected -> Modifier.background(colors.accentContainer, shape)
@@ -585,10 +526,11 @@ private fun RailAction(
                 if (!enabled) contentDescription = "$label, unavailable"
             },
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+        verticalArrangement = Arrangement.Top,
     ) {
         Box(
-            Modifier.size(width = 46.dp, height = 30.dp),
+            Modifier.size(width = 48.dp, height = 30.dp)
+                .then(if (accent && enabled) Modifier.background(colors.accentContainer, LumaTheme.shapes.pill) else Modifier),
             contentAlignment = Alignment.Center,
         ) {
             LumaIcon(icon, contentDescription = null, tint = iconTint, size = 23.dp)
@@ -607,6 +549,7 @@ private fun RailAction(
 
 @Composable
 private fun CreateTray(
+    photoCount: Int?,
     count: Int,
     collageEnabled: Boolean,
     collageAvailable: Boolean,
@@ -617,7 +560,7 @@ private fun CreateTray(
     // The reference's create menu is a list, not a pair of tiles: a 24 dp icon, one line of title,
     // and only the line that is needed. Two full-width rows read as one calm menu and leave the
     // sheet shallower than two cards ever did.
-    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp)) {
         CreateRow(
             icon = LumaIcons.Collection,
             title = stringResource(R.string.create_collection_title),
@@ -636,6 +579,9 @@ private fun CreateTray(
                         stringResource(R.string.create_collage_too_many)
                     count < CollageLayout.MIN_PHOTOS ->
                         stringResource(R.string.create_collage_unavailable)
+                    photoCount == null -> stringResource(R.string.create_collage_checking)
+                    photoCount < CollageLayout.MIN_PHOTOS -> stringResource(R.string.create_collage_need_images)
+                    photoCount < count -> stringResource(R.string.create_collage_images_only, photoCount)
                     else -> stringResource(R.string.create_collage_supporting)
                 },
             enabled = collageEnabled,
@@ -729,7 +675,7 @@ private fun CollectionTray(
     onNewCollection: () -> Unit,
     onPick: (MediaCollection) -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 8.dp)) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 2.dp, bottom = 8.dp)) {
         when {
             busy ->
                 Row(
@@ -839,7 +785,7 @@ private fun CollectionCard(
     val colors = LumaTheme.colors
     Row(
         Modifier.width(164.dp)
-            .heightIn(min = 76.dp)
+            .heightIn(min = 68.dp)
             .background(colors.surface, LumaTheme.shapes.card)
             .lumaClickable(shape = LumaTheme.shapes.card, enabled = enabled, onClick = onClick)
             .padding(10.dp)

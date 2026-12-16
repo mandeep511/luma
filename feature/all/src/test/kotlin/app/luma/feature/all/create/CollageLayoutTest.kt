@@ -261,7 +261,7 @@ class CollageLayoutTest {
     }
 
     @Test
-    fun draftSaverRoundTripsTheFormatAndOrder() {
+    fun draftSaverRoundTripsFormatOrderAndFramingByIdentity() {
         val draft =
             CollageDraft(
                 routeIds = listOf(9L, 2L, 5L),
@@ -274,6 +274,7 @@ class CollageLayoutTest {
                         radiusDp = 6f,
                     ),
                 order = listOf(9L, 2L, 5L),
+                framing = mapOf(2L to FrameTransform(2f, 0.2f, -0.3f, 90f)),
             )
         val scope =
             object : androidx.compose.runtime.saveable.SaverScope {
@@ -282,6 +283,13 @@ class CollageLayoutTest {
         val saved = with(CollageDraft.Saver) { scope.save(draft) }
         val restored = CollageDraft.Saver.restore(requireNotNull(saved))
         assertEquals(draft, restored)
+        val session = CollageSession(draft.order.reversed().map { CollageFrame(MediaId(it)) })
+        session.restoreDraft(requireNotNull(restored))
+        assertEquals(draft, session.captureDraft(draft.routeIds))
+        assertEquals(FrameTransform(), session.frameAt(0)?.transform)
+        assertEquals(draft.framing[2L], session.frameAt(1)?.transform)
+        val legacy = CollageDraft.Saver.restore((saved as List<*>).take(7))
+        assertEquals(draft.copy(framing = emptyMap()), legacy)
     }
 
     @Test

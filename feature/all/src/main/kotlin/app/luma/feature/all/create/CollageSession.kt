@@ -319,7 +319,10 @@ class CollageSession(
         return MediaId(old)
     }
 
-    /** Restores the saved options and order after process death; framing starts at fit. */
+    fun captureDraft(routeIds: List<Long>) =
+        CollageDraft(routeIds, options, order.toList(), frameTransforms().filterValues { it != FrameTransform() })
+
+    /** Restore framing by identity so a reordered or missing photo never inherits a neighbour's crop. */
     fun restoreDraft(draft: CollageDraft) {
         options = draft.options
         // A non-empty draft is authoritative: it already reflects add/replace. Appending route
@@ -331,6 +334,7 @@ class CollageSession(
         orderState.addAll(next)
         val keep = orderState.toSet()
         frameMapState.keys.retainAll(keep)
+        draft.framing.forEach { (id, transform) -> frameMapState[id]?.apply(transform) }
     }
 
     fun frameAt(index: Int): CollageFrame? = orderState.getOrNull(index)?.let(frameMap::get)

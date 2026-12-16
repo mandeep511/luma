@@ -41,6 +41,7 @@ internal fun FirstRunOverlay(
     hang: FrameHangController,
     onSearch: () -> Unit,
     onRing: ((() -> AiRingState)?) -> Unit,
+    selecting: Boolean,
     onPrivacy: () -> Unit,
 ) {
     val app = LocalContext.current.applicationContext as LumaApplication
@@ -130,7 +131,7 @@ internal fun FirstRunOverlay(
         },
         inviteEnabled =
             app.onboardingController.step is OnboardingStep.Done &&
-                firstGrid != null &&
+                !selecting && firstGrid?.allowsInvitation == true &&
                 access != MediaAccessLevel.None,
         onOpenSearch = onSearch,
         onPrivacy = onPrivacy,

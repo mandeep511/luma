@@ -57,7 +57,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -116,8 +116,8 @@ import dev.zacsweers.metrox.viewmodel.metroViewModel
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.conflate
+import app.luma.designsystem.component.LumaBottomSheet
+import app.luma.designsystem.component.LumaSavedActions
 import kotlinx.serialization.Serializable
 
 /** Navigation 3 key for a collage made from an explicit, already-resolved photo selection. */
@@ -141,49 +141,24 @@ fun CollageScreen(
     onOpenSaved: ((SavedCollage, MediaId?) -> Unit)? = null,
     viewModel: CollageViewModel = metroViewModel(),
 ) {
-    var draft by
-        rememberSaveable(stateSaver = CollageDraft.Saver) { mutableStateOf(CollageDraft()) }
+    val saver = remember(ids, viewModel) {
+        Saver<CollageDraft, Any>(
+            save = { restored ->
+                val session = (viewModel.ui as? CollageUi.Ready)?.session
+                with(CollageDraft.Saver) { save(session?.captureDraft(ids) ?: restored) }
+            },
+            restore = { CollageDraft.Saver.restore(it) },
+        )
+    }
+    val draft = rememberSaveable(ids, saver = saver) { CollageDraft() }
     LaunchedEffect(ids) {
         viewModel.open(ids, draft.takeIf { it.routeIds == ids && it.order.isNotEmpty() })
-    }
-    val session = (viewModel.ui as? CollageUi.Ready)?.session
-    LaunchedEffect(session) {
-        if (session == null) return@LaunchedEffect
-        // Persist format and order, not the live pinch. Throttled because a border drag changes
-        // options every frame; a saveable write is cheap but not per-frame cheap.
-        snapshotFlow { CollageDraft(ids, session.options, session.order.toList()) }
-            .conflate()
-            .collect {
-                draft = it
-                delay(200)
-            }
     }
     val snackbar = remember { LumaSnackbarHostState() }
     LaunchedEffect(viewModel.message) {
         val m = viewModel.message ?: return@LaunchedEffect
         viewModel.messageShown()
         snackbar.show(m)
-    }
-    // The saved result is its own surface: the file exists, and "View" always works — in-app once
-    // the catalog has the item (a save asks it to sync immediately), through the system viewer
-    // otherwise. A save is never a dead end.
-    // Keyed on the finished result, not on `save`: an export tick publishes a new `Running`, and
-    // keying on `save` restarted this effect on every one of them.
-    val savedResult by remember {
-        derivedStateOf { (viewModel.save as? CollageSaveUi.Done)?.saved }
-    }
-    LaunchedEffect(savedResult) {
-        val done = savedResult ?: return@LaunchedEffect
-        val result =
-            snackbar.show(
-                message = "Saved ${done.displayName} to Pictures/Gallery",
-                actionLabel = if (onOpenSaved != null) "View" else null,
-                durationMillis = 6000,
-            )
-        viewModel.clearResult()
-        if (result == LumaSnackbarResult.ActionPerformed) {
-            onOpenSaved?.invoke(done, viewModel.savedMediaId)
-        }
     }
     Box(modifier.fillMaxSize().background(LumaTheme.colors.canvas)) {
         when (val ui = viewModel.ui) {
@@ -228,6 +203,29 @@ fun CollageScreen(
                 )
             }
             is CollageUi.Ready -> CollageContent(ui, viewModel, onDone, snackbar, onPickPhotos)
+        }
+        val saved = (viewModel.save as? CollageSaveUi.Done)?.saved
+        LumaBottomSheet(
+            visible = saved != null,
+            onDismissRequest = viewModel::clearResult,
+            title = "Collage saved",
+        ) {
+            if (saved != null) {
+                LumaText(saved.displayName, style = LumaTheme.typography.body)
+                LumaText(
+                    "Pictures/Gallery · ${saved.widthPx} × ${saved.heightPx}",
+                    color = LumaTheme.colors.contentSecondary,
+                    modifier = Modifier.padding(top = 4.dp, bottom = 16.dp),
+                )
+                LumaSavedActions(saved.uri, "image/jpeg", "View collage", onOpenSaved?.let { open ->
+                    {
+                        val id = viewModel.savedMediaId
+                        viewModel.clearResult()
+                        open(saved, id)
+                    }
+                })
+                LumaButton("Keep editing", viewModel::clearResult, Modifier.fillMaxWidth(), LumaButtonStyle.Text)
+            }
         }
         LumaSnackbarHost(
             snackbar,

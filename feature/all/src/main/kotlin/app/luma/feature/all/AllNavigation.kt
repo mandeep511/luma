@@ -648,9 +648,17 @@ fun AllScreen(
     // The gesture node is remembered for the screen's life; only its callbacks change, so a
     // selection update mid-drag can never restart the pointer recognizer.
     val gestureHandler = remember { LumaGridGestureHandler() }
-    gestureHandler.onLongPress = gestures::onLongPress
+    // Keep the tile under the finger until a long-press range has settled.
+    var selectingByDrag by remember { mutableStateOf(false) }
+    gestureHandler.onLongPress = { index ->
+        val entering = !selection.active
+        gestures.onLongPress(index).also { selectingByDrag = entering && it }
+    }
     gestureHandler.onDragSelect = gestures::onDragSelect
-    gestureHandler.onDragSelectEnd = gestures::onDragSelectEnd
+    gestureHandler.onDragSelectEnd = {
+        gestures.onDragSelectEnd()
+        selectingByDrag = false
+    }
     gestureHandler.onPinchStart = gestures::onPinchStart
     gestureHandler.onPinch = gestures::onPinch
     gestureHandler.onPinchEnd = gestures::onPinchEnd
@@ -699,12 +707,16 @@ fun AllScreen(
     // sibling above the grid, so the first row can never slide under it.
     // Root swipe gate: no picker task, no batch selection, no sheet/dialog; a grid drag or fling
     // already owns the pointer (the recognizer locks vertical), and the dock is the visual bridge.
+    var gridPress by remember { mutableStateOf(0L) }
+    var selectionClearance by remember { mutableStateOf(0.dp) }
     val pagingEnabled =
         picker == null &&
             !selection.active &&
             !showViewOptions &&
             !showDatePicker &&
             pendingTrash == null
+    // Keep the grid bridge alive for viewer returns while local sheets own input.
+    SideEffect { firstGrid.invitationAllowed.value = pagingEnabled && surface == GridSurface.Library }
     LumaRootScaffold(
         modifier = modifier,
         dock = dock,
@@ -792,7 +804,12 @@ fun AllScreen(
             )
             return@LumaRootScaffold
         }
-        val contentPadding = remember(rootInsets) { rootInsets.contentPadding(OUTER_INSET) }
+        val clearance = if (picker == null && selection.active) selectionClearance else 0.dp
+        val contentPadding = remember(rootInsets, clearance) {
+            rootInsets.copy(
+                contentBottom = maxOf(rootInsets.contentBottom, rootInsets.navigationBar + clearance)
+            ).contentPadding(OUTER_INSET)
+        }
         val hostPanel = accessPanel
         // A None grant takes precedence over stale catalog rows: revocation while running must
         // show the recovery panel, not photos the app can no longer read. Partial only takes over
@@ -940,11 +957,14 @@ fun AllScreen(
                                             .pointerInput(firstGrid) {
                                                 awaitPointerEventScope {
                                                     while (true) {
-                                                        awaitPointerEvent(
+                                                        val event = awaitPointerEvent(
                                                             androidx.compose.ui.input.pointer
                                                                 .PointerEventPass
                                                                 .Initial
                                                         )
+                                                        if (selection.active && event.changes.any { it.pressed && !it.previousPressed }) {
+                                                            gridPress++
+                                                        }
                                                         firstGrid.touchTime =
                                                             android.os.SystemClock.uptimeMillis()
                                                     }
@@ -971,11 +991,10 @@ fun AllScreen(
                                                     onExit = { onExitLocked?.invoke() },
                                                 )
                                             }
+                                        } else if (picker == null && selection.active && !selectingByDrag) {
+                                            Spacer(Modifier.height(rootInsets.statusBar + LumaTheme.layout.childAppBarHeight))
                                         } else if (picker == null) {
-                                            // Kept composed in selection mode too: removing it
-                                            // would reflow the first screenful under the finger.
-                                            // It is hidden behind the floating selection bar, and
-                                            // its own actions must not be reachable through it.
+                                            // During a range gesture the shelf is inert but keeps its measured size.
                                             Box(
                                                 Modifier.graphicsLayer {
                                                         alpha = if (selection.active) 0f else 1f
@@ -1169,6 +1188,8 @@ fun AllScreen(
             PickerChrome(picker, selection)
         } else if (selection.active) {
             SelectionActionSheet(
+                gridPress = gridPress,
+                onPeekHeight = { px -> selectionClearance = with(density) { px.toDp() } },
                 selection = selection,
                 space =
                     if (surface == GridSurface.Locked) PhotoSpace.Locked else PhotoSpace.Library,
@@ -1176,6 +1197,7 @@ fun AllScreen(
                 collectionBusy = vm.collectionBusy,
                 creationsAllowed = surface == GridSurface.Library,
                 collageAvailable = onCreateCollage != null,
+                resolvePhotos = vm::collagePhotos,
                 // The always-available way into the selection viewer, independent of cell density.
                 // Same contract as the tile's expand affordance: the viewer keeps selection mode
                 // alive whatever happens inside it, so Back lands on a grid still selecting.
@@ -1305,6 +1327,7 @@ fun AllScreen(
             ShareReceiptSheet(
                 visible = true,
                 facts = request.facts,
+                thumbnails = pipeline,
                 locked = request.locked,
                 onConfirm = {
                     shareRequest = null

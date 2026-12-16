@@ -1,6 +1,19 @@
 package app.luma.feature.all
 
+import app.luma.core.imageloading.compose.originalPreview
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.semantics.Role
+import app.luma.designsystem.foundation.LumaIcon
+import app.luma.designsystem.icons.LumaIcons
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -73,12 +86,7 @@ internal fun ViewOptionsSheet(
                 stringResource(R.string.all_density),
                 style = LumaTheme.typography.controlSmall,
             )
-            val densityLabels = remember { DENSITIES.map { it.toString() } }
-            LumaSegmentedControl(
-                labels = densityLabels,
-                selectedIndex = densityIndex(columns),
-                onSelect = { onColumns(DENSITIES[it]) },
-            )
+            DensityChoices(columns, onColumns)
             LumaText(stringResource(R.string.all_sort), style = LumaTheme.typography.controlSmall)
             val sortLabels =
                 listOf(
@@ -92,14 +100,58 @@ internal fun ViewOptionsSheet(
                 onSelect = { onSort(MediaSort.entries[it]) },
             )
             LumaText(
-                stringResource(R.string.all_sort_explainer),
+                stringResource(
+                    when (sort) {
+                        MediaSort.Taken -> R.string.all_taken_hint
+                        MediaSort.Added -> R.string.all_added_hint
+                        MediaSort.Modified -> R.string.all_modified_hint
+                    }
+                ),
                 style = LumaTheme.typography.caption,
                 color = LumaTheme.colors.contentSecondary,
             )
             onMoreSettings?.let { navigate ->
-                LumaListRow(title = stringResource(R.string.all_more_settings), onClick = navigate)
+                LumaListRow(
+                    title = stringResource(R.string.all_more_settings),
+                    leading = { LumaIcon(LumaIcons.Settings, null) },
+                    showChevron = true,
+                    onClick = navigate,
+                )
             }
             debugTools?.invoke(this)
+        }
+    }
+}
+
+/** Each diagram uses the same viewport. The real grid remains the live preview. */
+@Composable
+private fun DensityChoices(columns: Int, onColumns: (Int) -> Unit) {
+    val colors = LumaTheme.colors
+    Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        DENSITIES.forEach { count ->
+            val active = columns == count
+            val ink = if (active) colors.onAccentContainer else colors.contentSecondary
+            Column(
+                Modifier.weight(1f)
+                    .background(if (active) colors.accentContainer else colors.surface, LumaTheme.shapes.control)
+                    .selectable(selected = active, role = Role.RadioButton, onClick = { if (!active) onColumns(count) })
+                    .padding(vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Canvas(Modifier.size(36.dp, 26.dp)) {
+                    val step = size.width / count
+                    val side = step - 1.dp.toPx()
+                    val rows = (size.height / step).toInt().coerceAtLeast(1)
+                    val top = (size.height - rows * step) / 2f
+                    repeat(rows) { row ->
+                        repeat(count) { column ->
+                            drawRect(ink, Offset(column * step, top + row * step), Size(side, side))
+                        }
+                    }
+                }
+                LumaText(count.toString(), style = LumaTheme.typography.control, color = ink)
+            }
         }
     }
 }
@@ -113,13 +165,15 @@ private fun RecentlyDeletedRow(count: Flow<Int>?, onClick: () -> Unit) {
     val numbers = remember { NumberFormat.getIntegerInstance() }
     val title = stringResource(R.string.all_recently_deleted)
     if (count == null) {
-        LumaListRow(title = title, onClick = onClick)
+        LumaListRow(title = title, leading = { LumaIcon(LumaIcons.Trash, null) }, showChevron = true, onClick = onClick)
         return
     }
     val reported by count.collectAsStateWithLifecycle(initialValue = 0)
     val badge = recentlyDeletedBadgeCount(reported)
     LumaListRow(
         title = title,
+        leading = { LumaIcon(LumaIcons.Trash, null) },
+        showChevron = true,
         supporting =
             badge?.let {
                 pluralStringResource(R.plurals.all_recently_deleted_count, it, numbers.format(it))
@@ -141,6 +195,8 @@ private fun LockedRow(count: Flow<Int>?, onClick: () -> Unit) {
     val reported = count?.collectAsStateWithLifecycle(initialValue = 0)?.value ?: 0
     LumaListRow(
         title = stringResource(R.string.all_locked),
+        leading = { LumaIcon(LumaIcons.Lock, null) },
+        showChevron = true,
         supporting =
             if (reported > 0)
                 pluralStringResource(
@@ -165,6 +221,7 @@ private fun LockedRow(count: Flow<Int>?, onClick: () -> Unit) {
 internal fun ShareReceiptSheet(
     visible: Boolean,
     facts: ShareFacts,
+    thumbnails: app.luma.core.imageloading.ThumbnailPipeline,
     locked: Boolean,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
@@ -181,6 +238,8 @@ internal fun ShareReceiptSheet(
                 )
             },
         locked = locked,
+        previewCount = facts.previews.size,
+        preview = { index, px -> thumbnails.originalPreview(facts.previews[index], px) },
         onConfirm = onConfirm,
         onDismiss = onDismiss,
     )

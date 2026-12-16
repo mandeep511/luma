@@ -142,7 +142,7 @@ fun AiAwakeningLayer(
 
     val stage = controller.stage
     Box(modifier.fillMaxSize()) {
-        if (stage == AiStage.Invitation) {
+        if (inviteEnabled && stage == AiStage.Invitation) {
             InvitationCallout(
                 onNotNow = controller::invitationNotNow,
                 onSetUp = controller::openSearchSheet,

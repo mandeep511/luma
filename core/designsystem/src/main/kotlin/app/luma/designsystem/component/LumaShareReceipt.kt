@@ -2,7 +2,16 @@ package app.luma.designsystem.component
 
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
+import app.luma.designsystem.icons.LumaIcons
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -43,9 +52,10 @@ fun LumaShareReceiptSheet(
     locked: Boolean,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
+    previewCount: Int = 0,
+    preview: (Int, Int) -> Modifier = { _, _ -> Modifier },
 ) {
     if (!visible) return
-    val context = LocalContext.current
     val numbers = remember { NumberFormat.getIntegerInstance() }
     val count = facts.count
     LumaBottomSheet(
@@ -62,14 +72,47 @@ fun LumaShareReceiptSheet(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            LumaText(
-                pluralStringResource(
-                    R.plurals.luma_share_receipt_count,
-                    count,
-                    numbers.format(count),
-                ) + " · " + Formatter.formatShortFileSize(context, facts.bytes),
-                style = LumaTheme.typography.title,
-            )
+            if (!locked && previewCount > 0) {
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val slots = if (maxWidth < 340.dp) 4 else 5
+                    val shown = minOf(slots, previewCount, count)
+                    val edge = ((maxWidth - 6.dp * (slots - 1)) / slots).coerceIn(1.dp, 100.dp)
+                    val px = with(LocalDensity.current) { edge.roundToPx() }
+                    val inline = maxWidth - (edge + 6.dp) * shown >= 160.dp * LocalDensity.current.fontScale
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        repeat(shown) { index ->
+                            Box(
+                                Modifier.size(edge).clip(LumaTheme.shapes.card)
+                                    .background(LumaTheme.colors.surfaceRaised)
+                                    .then(remember(facts, index, px) { preview(index, px) }),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (index == shown - 1 && count > shown) {
+                                    Box(
+                                        Modifier.size(edge).background(LumaTheme.colors.surface.copy(alpha = .85f)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        LumaText("+${numbers.format(count - shown + 1)}", style = LumaTheme.typography.controlSmall)
+                                    }
+                                }
+                            }
+                        }
+                        if (inline) {
+                            Row(Modifier.weight(1f).align(Alignment.CenterVertically)) {
+                                ShareSize(locked, facts.bytes)
+                            }
+                        }
+                    }
+                    if (!inline) {
+                        // Render the summary below the strip when the selection fills the row.
+                        Box(Modifier.padding(top = edge + 12.dp)) { ShareSize(locked, facts.bytes) }
+                    }
+                }
+            } else if (count > 0) {
+                ShareSize(locked, facts.bytes)
+            } else {
+                LumaText(stringResource(R.string.luma_share_unavailable), style = LumaTheme.typography.body)
+            }
             if (facts.withLocation > 0) {
                 LumaText(
                     pluralStringResource(
@@ -92,7 +135,7 @@ fun LumaShareReceiptSheet(
                     color = LumaTheme.colors.contentSecondary,
                 )
             }
-            LumaText(
+            if (count > 0) LumaText(
                 stringResource(
                     if (locked) R.string.luma_share_receipt_locked_note
                     else R.string.luma_share_receipt_library_note
@@ -103,6 +146,8 @@ fun LumaShareReceiptSheet(
             LumaButton(
                 text = stringResource(R.string.luma_share_receipt_confirm),
                 onClick = onConfirm,
+                enabled = count > 0,
+                leadingIcon = LumaIcons.Share,
                 modifier = Modifier.fillMaxWidth(),
             )
             LumaButton(
@@ -113,4 +158,15 @@ fun LumaShareReceiptSheet(
             )
         }
     }
+}
+
+@Composable
+private fun ShareSize(locked: Boolean, bytes: Long) {
+    LumaText(
+        stringResource(
+            if (locked) R.string.luma_share_copy_size else R.string.luma_share_originals_size,
+            Formatter.formatShortFileSize(LocalContext.current, bytes),
+        ),
+        style = LumaTheme.typography.title,
+    )
 }

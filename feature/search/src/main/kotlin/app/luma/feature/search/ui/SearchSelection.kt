@@ -1,5 +1,6 @@
 package app.luma.feature.search.ui
 
+import app.luma.core.imageloading.compose.originalPreview
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
@@ -62,6 +63,7 @@ import kotlinx.coroutines.launch
  */
 @Composable
 internal fun androidx.compose.foundation.layout.BoxScope.SearchSelectionLayer(
+    thumbnails: app.luma.core.imageloading.ThumbnailPipeline,
     controller: SearchController,
     actions: ResultActions,
     media: PhotoActionSession?,
@@ -218,6 +220,8 @@ internal fun androidx.compose.foundation.layout.BoxScope.SearchSelectionLayer(
                     locationUnknown = facts.locationUnknown,
                 ),
             locked = false,
+            previewCount = facts.previews.size,
+            preview = { index, px -> thumbnails.originalPreview(facts.previews[index], px) },
             onConfirm = {
                 shareRequest = null
                 scope.launch {

@@ -133,8 +133,10 @@ data class AutomationRouteSpec(val screen: String, val args: Map<String, String>
             return AutomationRouteSpec(screen, args)
         }
 
-        private fun decode(value: String): String =
-            runCatching { URLDecoder.decode(value, "UTF-8") }.getOrDefault(value)
+        private fun decode(value: String): String = runCatching {
+            URLDecoder.decode(value, "UTF-8")
+        }
+            .getOrDefault(value)
 
         private fun normalizeScreen(value: String): String =
             when (value.lowercase()) {

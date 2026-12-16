@@ -5,10 +5,7 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 
 /**
- * The part of a collage that must survive process death: the chosen format and the photo order
- * (including photos added after the route was created). Framing zoom/pan is intentionally excluded;
- * it is a per-gesture detail and losing it on a kill is honest, while losing the template and the
- * order would feel like the work vanished.
+ * Capture framing only at state save. A gesture never serializes a bitmap or a draft.
  *
  * [routeIds] is the photo set the route was opened with. A restored draft is only applied when it
  * belongs to the same route, so a recycled saveable slot can never drop an older collage's photos
@@ -19,6 +16,7 @@ data class CollageDraft(
     val routeIds: List<Long> = emptyList(),
     val options: CollageOptions = CollageOptions(),
     val order: List<Long> = emptyList(),
+    val framing: Map<Long, FrameTransform> = emptyMap(),
 ) {
     companion object {
         val Saver: Saver<CollageDraft, Any> =
@@ -32,6 +30,10 @@ data class CollageDraft(
                         draft.options.radiusDp,
                         draft.order.toLongArray(),
                         draft.routeIds.toLongArray(),
+                        draft.order.flatMap { id ->
+                            val frame = draft.framing[id] ?: FrameTransform()
+                            listOf(frame.scale, frame.offsetX, frame.offsetY, frame.rotation)
+                        }.toFloatArray(),
                     )
                 },
                 restore = { values ->
@@ -48,8 +50,21 @@ data class CollageDraft(
                     val radius = (values.getOrNull(4) as? Float) ?: 12f
                     val order = (values.getOrNull(5) as? LongArray)?.toList().orEmpty()
                     val routeIds = (values.getOrNull(6) as? LongArray)?.toList().orEmpty()
+                    val packed = values.getOrNull(7) as? FloatArray
+                    val framing = buildMap {
+                        if (packed != null && packed.size == order.size * 4) {
+                            order.forEachIndexed { index, id ->
+                                val i = index * 4
+                                val frame = FrameTransform(packed[i], packed[i+1], packed[i+2], packed[i+3])
+                                if (frame.scale in 1f..4f && frame.offsetX.isFinite() &&
+                                    frame.offsetY.isFinite() && frame.rotation.isFinite() &&
+                                    frame != FrameTransform()
+                                ) put(id, frame)
+                            }
+                        }
+                    }
                     CollageDraft(
-                        routeIds = routeIds,
+                        framing = framing,                        routeIds = routeIds,
                         options =
                             CollageOptions(
                                 template = template,

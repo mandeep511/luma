@@ -16,6 +16,7 @@ data class ShareFacts(
     val bytes: Long,
     val withLocation: Int,
     val locationUnknown: Int,
+    val previews: List<MediaItem> = emptyList(),
 )
 
 /**
