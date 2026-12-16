@@ -96,10 +96,11 @@ internal const val QUALIFICATION_MIN_COSINE = 0.995
 
 /** Stable identity of a verified model artifact: pinned hash marker, else size + mtime. */
 internal fun embeddingModelIdentity(model: File): String {
-    val pinned =
-        runCatching { File(model.parentFile, model.name + ".ok").readText().trim() }
-            .getOrNull()
-            ?.takeIf { it.isNotBlank() }
+    val pinned = runCatching {
+        File(model.parentFile, model.name + ".ok").readText().trim()
+    }
+        .getOrNull()
+        ?.takeIf { it.isNotBlank() }
     val content = pinned ?: "${model.length()}-${model.lastModified()}"
     return "${model.name}|$content"
 }
