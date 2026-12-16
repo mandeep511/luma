@@ -12,6 +12,7 @@ import app.luma.core.common.LumaDispatcher
 import app.luma.core.common.Outcome
 import app.luma.core.data.MediaRepository
 import app.luma.core.data.api.EditRepository
+import app.luma.core.data.ml.MlGateway
 import app.luma.core.model.MediaId
 import app.luma.core.model.MediaKind
 import dev.zacsweers.metro.AppScope
@@ -22,7 +23,13 @@ import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToLong
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Everything the trim UI needs about one video, measured from the file. */
 @Immutable
@@ -87,7 +94,12 @@ interface VideoMomentAnalyzer {
 
 /** Pure math shared by the analyzer and its tests. */
 object VideoMomentMath {
-    data class MotionSample(val timeMs: Long, val score: Float)
+    data class MotionSample(
+        val timeMs: Long,
+        val score: Float,
+        val activity: Float = score,
+        val group: Int = 0,
+    )
 
     /** Below this a clip is effectively static and a suggestion would be invented. */
     const val MinMotionScore = 0.03f
@@ -110,32 +122,34 @@ object VideoMomentMath {
             (durationMs / 4L).coerceIn(minWindowMs, maxWindowMs).coerceAtMost(durationMs)
         if (window >= durationMs) return null
         val sorted = samples.sortedBy { it.timeMs }
-        val median = sorted.map { it.score }.sorted()[sorted.size / 2]
-        var bestAverage = -1f
-        var bestStart = 0L
+        val median = sorted.map { it.activity }.sorted()[sorted.size / 2]
+        var bestRank = -1f
+        var best: VideoMomentSuggestion? = null
         for (sample in sorted) {
-            val start = sample.timeMs.coerceIn(0L, durationMs - window)
-            val end = start + window
-            var sum = 0f
+            val start = (sample.timeMs - window / 2).coerceIn(0L, durationMs - window)
+            var motion = 0f
+            var activity = 0f
+            var peak = 0f
             var n = 0
             for (s in sorted) {
-                if (s.timeMs in start..end) {
-                    sum += s.score
-                    n++
-                }
+                if (s.group != sample.group || s.timeMs !in start..start + window) continue
+                motion += s.score
+                activity += s.activity
+                peak = maxOf(peak, s.activity)
+                n++
             }
+            // A single hard edit can dominate the average. Require supporting motion even
+            // with the largest change removed, then give sustained activity twice its weight.
             if (n < 2) continue
-            val average = sum / n
-            if (average > bestAverage) {
-                bestAverage = average
-                bestStart = start
-            }
+            val support = (activity - peak) / (n - 1)
+            if (support < MinMotionScore || support < median + MinLeadOverMedian) continue
+            val rank = (activity / n + 2f * support) / 3f
+            if (rank <= bestRank) continue
+            bestRank = rank
+            val snapped = start / 100L * 100L
+            best = VideoMomentSuggestion(snapped, snapped + window, motion / n, sorted.size)
         }
-        if (bestAverage < MinMotionScore || bestAverage < median + MinLeadOverMedian) return null
-        val start = (bestStart / 100L) * 100L
-        val end = ((bestStart + window) / 100L * 100L).coerceAtMost(durationMs)
-        if (end - start < VideoEdit.MinSelectionMs) return null
-        return VideoMomentSuggestion(start, end, bestAverage, sorted.size)
+        return best?.takeIf { window >= VideoEdit.MinSelectionMs }
     }
 
     /** Mean absolute luma difference, normalized to 0..1. Allocation-free. */
@@ -291,6 +305,7 @@ class MediaStoreVideoSource(
             try {
                 retriever.setDataSource(context, Uri.parse(info.uri))
                 for (i in 0 until n) {
+                    ensureActive()
                     val timeMs =
                         (info.durationMs * (i + 0.5) / n)
                             .toLong()
@@ -327,58 +342,72 @@ class MediaStoreVideoSource(
 class MediaStoreVideoMomentAnalyzer(
     private val context: Context,
     @Dispatcher(LumaDispatcher.IO) private val io: CoroutineDispatcher,
+    private val ml: MlGateway,
 ) : VideoMomentAnalyzer {
     override suspend fun analyze(info: VideoSourceInfo): VideoMomentResult =
         withContext(io) {
-            if (info.durationMs < 1_500L) return@withContext VideoMomentResult.None
-            val count = (info.durationMs / 1_000L).coerceIn(8L, 24L).toInt()
-            val retriever = MediaMetadataRetriever()
-            val samples = ArrayList<VideoMomentMath.MotionSample>(count)
-            var previous: IntArray? = null
-            try {
-                retriever.setDataSource(context, Uri.parse(info.uri))
-                for (i in 0 until count) {
-                    val timeMs =
-                        (info.durationMs * i / count)
-                            .coerceIn(0L, (info.durationMs - 1L).coerceAtLeast(0L))
-                    val frame =
-                        retriever.getScaledFrameAtTime(
-                            timeMs * 1_000L,
-                            MediaMetadataRetriever.OPTION_CLOSEST,
-                            SAMPLE_WIDTH,
-                            SAMPLE_HEIGHT,
-                        ) ?: continue
-                    val pixels = IntArray(frame.width * frame.height)
-                    frame.getPixels(pixels, 0, frame.width, 0, 0, frame.width, frame.height)
-                    frame.recycle()
-                    val prev = previous
-                    if (prev != null && prev.size == pixels.size) {
-                        samples +=
-                            VideoMomentMath.MotionSample(
-                                timeMs = timeMs,
-                                score = VideoMomentMath.frameDifference(prev, pixels),
-                            )
+            if (info.durationMs <= 2_500L) return@withContext VideoMomentResult.None
+            decoder.withLock {
+                // Observe the scheduler without changing the user's pause or consent state.
+                val state =
+                    withTimeoutOrNull(100L) {
+                        // Scheduler telemetry is optional. A disconnected runtime must not
+                        // prevent a local, model-free measurement.
+                        ml.runtime
+                            .catch { error ->
+                                if (error !is IOException) {
+                                    throw error
+                                }
+                            }
+                            .firstOrNull()
                     }
-                    previous = pixels
+                ensureActive()
+                val plan = momentPlan(info.durationMs, state)
+                try {
+                    val retriever = MediaMetadataRetriever()
+                    try {
+                        retriever.setDataSource(context, Uri.parse(info.uri))
+                        analyzeFrames(plan, info.durationMs) { timeMs, pixels ->
+                            val frame =
+                                retriever.getScaledFrameAtTime(
+                                    timeMs * 1_000L,
+                                    MediaMetadataRetriever.OPTION_CLOSEST,
+                                    SAMPLE_SIZE,
+                                    SAMPLE_SIZE,
+                                ) ?: return@analyzeFrames 0
+                            try {
+                                ensureActive()
+                                // Android preserves aspect ratio. Read only the returned area.
+                                frame.getPixels(
+                                    pixels,
+                                    0,
+                                    frame.width,
+                                    0,
+                                    0,
+                                    frame.width,
+                                    frame.height,
+                                )
+                                frame.width * frame.height
+                            } finally {
+                                frame.recycle()
+                            }
+                        }
+                    } finally {
+                        retriever.release()
+                    }
+                } catch (e: IOException) {
+                    VideoMomentResult.Failed("This clip's frames can't be read.")
+                } catch (e: SecurityException) {
+                    VideoMomentResult.Failed("Gallery no longer has access.")
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: RuntimeException) {
+                    VideoMomentResult.Failed("This clip's frames can't be read.")
                 }
-            } catch (e: IOException) {
-                return@withContext VideoMomentResult.Failed("This clip's frames can't be read.")
-            } catch (e: SecurityException) {
-                return@withContext VideoMomentResult.Failed("Gallery no longer has access.")
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: RuntimeException) {
-                return@withContext VideoMomentResult.Failed("This clip's frames can't be read.")
-            } finally {
-                retriever.release()
             }
-            val suggestion = VideoMomentMath.suggestion(samples, info.durationMs)
-            if (suggestion == null) VideoMomentResult.None
-            else VideoMomentResult.Found(suggestion)
         }
 
     private companion object {
-        const val SAMPLE_WIDTH = 64
-        const val SAMPLE_HEIGHT = 36
+        val decoder = Mutex()
     }
 }

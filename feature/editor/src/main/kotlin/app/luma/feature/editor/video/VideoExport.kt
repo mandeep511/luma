@@ -49,6 +49,7 @@ data class VideoExportRequest(
     val muted: Boolean,
     /** Clockwise rotation to write into the container's orientation hint (0/90/180/270). */
     val rotationDelta: Int = 0,
+    val treatment: VideoTreatment = VideoTreatment(),
 )
 
 enum class VideoContainer(
@@ -90,12 +91,14 @@ data class VideoTrimPlan(
      * the volume cannot be measured; the sheet then says nothing rather than inventing a number.
      */
     val availableBytes: Long? = null,
+    val treatment: VideoTreatment = VideoTreatment(),
+    val sourceDurationMs: Long = requestedEndMs,
 ) {
     val keyframeShiftMs: Long
         get() = (requestedStartMs - actualStartMs).coerceAtLeast(0L)
 
     val durationMs: Long
-        get() = (endMs - actualStartMs).coerceAtLeast(0L)
+        get() = treatment.playbackDuration(endMs - actualStartMs) + treatment.reel.extraMs
 
     /** How much more space the estimated copy needs, or null when it should fit. */
     val storageShortfallBytes: Long?
@@ -206,7 +209,10 @@ class PlatformVideoExporter(
     ): Flow<ExportEvent> = channelFlow { exportInto(id, request) }.buffer(1).flowOn(io)
 
     override suspend fun cleanupStalePending() {
-        withContext(io) { VideoStoreWriter(context).cleanupStalePending() }
+        withContext(io) {
+            VideoStoreWriter(context).cleanupStalePending()
+            removeAbandonedRenders(context.cacheDir, System.currentTimeMillis())
+        }
     }
 
     private suspend fun ProducerScope<ExportEvent>.exportInto(
@@ -246,113 +252,136 @@ class PlatformVideoExporter(
             progress(5, force = true)
             val pendingUri = writer.insertPending(plan, item.relativePath, item.dateTakenMillis)
             pending = pendingUri
-            val opened = writer.openFd(pendingUri) ?: throw IOException("Can't open the copy for writing")
-            pfd = opened
-            val mux = MediaMuxer(opened.fileDescriptor, plan.container.muxerFormat())
-            muxer = mux
-            mux.setOrientationHint(plan.rotationDegrees)
-            val source = Uri.parse(item.uri)
-            val videoSource = MediaExtractor().also { it.setDataSource(context, source, null) }
-            videoExtractor = videoSource
-            val videoIndex = findTrack(videoSource, "video/")
-            if (videoIndex < 0) throw IOException("This file has no video track.")
-            val videoFormat = videoSource.getTrackFormat(videoIndex)
-            val audioIndex = if (plan.audioIncluded) findTrack(videoSource, "audio/") else -1
-            val audioFormat = if (audioIndex >= 0) videoSource.getTrackFormat(audioIndex) else null
-            val audioSource =
-                if (audioIndex >= 0) {
-                    MediaExtractor().also {
-                        it.setDataSource(context, source, null)
-                        audioExtractor = it
-                    }
-                } else null
-            val startUs = plan.actualStartMs * 1_000L
-            val endUs = plan.endMs * 1_000L
-            val videoReader =
-                TrackReader(
-                    extractor = videoSource,
-                    trackIndex = videoIndex,
-                    bufferSize = trackBufferSize(videoFormat, 8 shl 20),
-                    startUs = startUs,
-                    endUs = endUs,
-                    seekMode = MediaExtractor.SEEK_TO_PREVIOUS_SYNC,
-                )
-            var hasVideo = videoReader.advance()
-            if (!hasVideo) throw IOException("The selection has no frames to keep.")
-            val audioReader =
-                if (audioFormat != null && audioSource != null)
+            if (request.treatment.requiresRender) {
+                renderSelection(context, item.uri, request, plan, pendingUri) { percent ->
+                    progress(5 + percent * 74 / 100)
+                }
+            } else {
+                val opened =
+                    writer.openFd(pendingUri)
+                        ?: throw IOException("Can't open the copy for writing")
+                pfd = opened
+                val mux = MediaMuxer(opened.fileDescriptor, plan.container.muxerFormat())
+                muxer = mux
+                mux.setOrientationHint(plan.rotationDegrees)
+                val source = Uri.parse(item.uri)
+                val videoSource = MediaExtractor().also { it.setDataSource(context, source, null) }
+                videoExtractor = videoSource
+                val videoIndex = findTrack(videoSource, "video/")
+                if (videoIndex < 0) throw IOException("This file has no video track.")
+                val videoFormat = videoSource.getTrackFormat(videoIndex)
+                val audioIndex = if (plan.audioIncluded) findTrack(videoSource, "audio/") else -1
+                val audioFormat =
+                    if (audioIndex >= 0) videoSource.getTrackFormat(audioIndex) else null
+                val audioSource =
+                    if (audioIndex >= 0) {
+                        MediaExtractor().also {
+                            it.setDataSource(context, source, null)
+                            audioExtractor = it
+                        }
+                    } else null
+                val startUs = plan.actualStartMs * 1_000L
+                val endUs = plan.endMs * 1_000L
+                val videoReader =
                     TrackReader(
-                        extractor = audioSource,
-                        trackIndex = audioIndex,
-                        bufferSize = trackBufferSize(audioFormat, 1 shl 20),
+                        extractor = videoSource,
+                        trackIndex = videoIndex,
+                        bufferSize = trackBufferSize(videoFormat, 8 shl 20),
                         startUs = startUs,
                         endUs = endUs,
-                        seekMode = MediaExtractor.SEEK_TO_CLOSEST_SYNC,
+                        seekMode = MediaExtractor.SEEK_TO_PREVIOUS_SYNC,
                     )
-                else null
-            var hasAudio = audioReader?.advance() == true
-            val videoOut = mux.addTrack(videoFormat)
-            val audioOut =
-                if (audioReader != null && hasAudio && audioFormat != null) mux.addTrack(audioFormat)
-                else -1
-            mux.start()
-            started = true
-            var wrote = false
-            var lastVideoUs = Long.MIN_VALUE
-            var lastVideoSize = -1
-            var repeats = 0
-            var writtenBytes = 0L
-            val byteCap = VideoExportMath.maxOutputBytes(plan.estimatedBytes)
-            while (hasVideo || hasAudio) {
-                currentCoroutineContext().ensureActive()
-                val takeVideo =
-                    hasVideo &&
-                        (!hasAudio || audioReader == null || videoReader.timeUs <= audioReader.timeUs)
-                if (takeVideo) {
-                    // A stuck reader returns the very same sample forever; a valid stream may move
-                    // its presentation time backwards (B-frames), so time order alone is not a
-                    // progress signal. Eight identical samples in a row is a stuck reader.
-                    if (videoReader.timeUs == lastVideoUs && videoReader.sampleSize == lastVideoSize) {
-                        repeats++
-                        if (repeats > 8) {
-                            throw IOException("The clip's samples aren't advancing.")
+                var hasVideo = videoReader.advance()
+                if (!hasVideo) throw IOException("The selection has no frames to keep.")
+                val audioReader =
+                    if (audioFormat != null && audioSource != null)
+                        TrackReader(
+                            extractor = audioSource,
+                            trackIndex = audioIndex,
+                            bufferSize = trackBufferSize(audioFormat, 1 shl 20),
+                            startUs = startUs,
+                            endUs = endUs,
+                            seekMode = MediaExtractor.SEEK_TO_CLOSEST_SYNC,
+                        )
+                    else null
+                var hasAudio = audioReader?.advance() == true
+                val videoOut = mux.addTrack(videoFormat)
+                val audioOut =
+                    if (audioReader != null && hasAudio && audioFormat != null)
+                        mux.addTrack(audioFormat)
+                    else -1
+                mux.start()
+                started = true
+                var wrote = false
+                var lastVideoUs = Long.MIN_VALUE
+                var lastVideoSize = -1
+                var repeats = 0
+                var writtenBytes = 0L
+                val byteCap = VideoExportMath.maxOutputBytes(plan.estimatedBytes)
+                while (hasVideo || hasAudio) {
+                    currentCoroutineContext().ensureActive()
+                    val takeVideo =
+                        hasVideo &&
+                            (!hasAudio ||
+                                audioReader == null ||
+                                videoReader.timeUs <= audioReader.timeUs)
+                    if (takeVideo) {
+                        // A stuck reader returns the very same sample forever; a valid stream may
+                        // move
+                        // its presentation time backwards (B-frames), so time order alone is not a
+                        // progress signal. Eight identical samples in a row is a stuck reader.
+                        if (
+                            videoReader.timeUs == lastVideoUs &&
+                                videoReader.sampleSize == lastVideoSize
+                        ) {
+                            repeats++
+                            if (repeats > 8) {
+                                throw IOException("The clip's samples aren't advancing.")
+                            }
+                        } else {
+                            repeats = 0
+                            lastVideoUs = videoReader.timeUs
+                            lastVideoSize = videoReader.sampleSize
                         }
+                        writtenBytes += videoReader.sampleSize
+                        videoReader.write(mux, videoOut)
+                        wrote = true
+                        progress(
+                            (5 +
+                                    VideoExportMath.progressFraction(
+                                        videoReader.timeUs,
+                                        startUs,
+                                        endUs,
+                                    ) * 75f)
+                                .toInt()
+                        )
+                        hasVideo = videoReader.advance()
+                    } else if (hasAudio && audioReader != null && audioOut >= 0) {
+                        writtenBytes += audioReader.sampleSize
+                        audioReader.write(mux, audioOut)
+                        wrote = true
+                        hasAudio = audioReader.advance()
                     } else {
-                        repeats = 0
-                        lastVideoUs = videoReader.timeUs
-                        lastVideoSize = videoReader.sampleSize
+                        break
                     }
-                    writtenBytes += videoReader.sampleSize
-                    videoReader.write(mux, videoOut)
-                    wrote = true
-                    progress(
-                        (5 + VideoExportMath.progressFraction(videoReader.timeUs, startUs, endUs) * 75f)
-                            .toInt()
-                    )
-                    hasVideo = videoReader.advance()
-                } else if (hasAudio && audioReader != null && audioOut >= 0) {
-                    writtenBytes += audioReader.sampleSize
-                    audioReader.write(mux, audioOut)
-                    wrote = true
-                    hasAudio = audioReader.advance()
-                } else {
-                    break
+                    if (writtenBytes > byteCap) {
+                        throw IOException(
+                            "The copy grew past its expected size; the source may be corrupt."
+                        )
+                    }
                 }
-                if (writtenBytes > byteCap) {
-                    throw IOException("The copy grew past its expected size; the source may be corrupt.")
-                }
+                if (!wrote) throw IOException("The selection has no frames to keep.")
+                mux.stop()
+                started = false
+                mux.release()
+                muxer = null
+                opened.close()
+                pfd = null
+                videoSource.release()
+                videoExtractor = null
+                audioSource?.release()
+                audioExtractor = null
             }
-            if (!wrote) throw IOException("The selection has no frames to keep.")
-            mux.stop()
-            started = false
-            mux.release()
-            muxer = null
-            opened.close()
-            pfd = null
-            videoSource.release()
-            videoExtractor = null
-            audioSource?.release()
-            audioExtractor = null
             progress(80, force = true)
             if (!writer.validate(pendingUri, plan)) {
                 throw IOException("The exported copy didn't check out")
@@ -433,11 +462,16 @@ class PlatformVideoExporter(
                     ?: catalogDurationMs
                     ?: throw IOException("The clip's duration isn't readable.")
             extractor.selectTrack(videoIndex)
-            extractor.seekTo(request.startMs.coerceAtLeast(0L) * 1_000L, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+            extractor.seekTo(
+                request.startMs.coerceAtLeast(0L) * 1_000L,
+                MediaExtractor.SEEK_TO_PREVIOUS_SYNC,
+            )
             var firstUs = extractor.sampleTime
             if (firstUs < 0L && extractor.advance()) firstUs = extractor.sampleTime
             if (firstUs < 0L) throw IOException("The clip has no frame at that point.")
-            val actualStartMs = (firstUs / 1_000L).coerceAtLeast(0L)
+            val actualStartMs =
+                if (request.treatment.requiresRender) request.startMs
+                else (firstUs / 1_000L).coerceAtLeast(0L)
             if (actualStartMs > request.startMs + 50L) {
                 throw IOException("The clip's keyframes can't be read at that point.")
             }
@@ -446,11 +480,13 @@ class PlatformVideoExporter(
             if (endMs - actualStartMs < VideoEdit.MinSelectionMs) {
                 throw IOException("The nearest keyframe is after the out point.")
             }
-            val container = VideoExportMath.containerFor(videoMime, audioMime)
+            val container =
+                if (request.treatment.requiresRender) VideoContainer.Mp4
+                else VideoExportMath.containerFor(videoMime, audioMime)
             val bitrate = bitrateOf(videoFormat) + (audioFormat?.let(::bitrateOf) ?: 0)
             val sourceRotation = rotationOf(videoFormat)
-            // Source orientation + the editor's quarter turns. The copy is still a stream copy:
-            // only the hint changes, so resolution and quality are untouched.
+            // Display dimensions include the source rotation. The renderer receives only
+            // the user's delta because Media3 already applies the source orientation.
             val rotation = VideoExportMath.orientationHint(sourceRotation, request.rotationDelta)
             var width =
                 if (videoFormat.containsKey(MediaFormat.KEY_WIDTH))
@@ -465,6 +501,7 @@ class PlatformVideoExporter(
                 width = height
                 height = t
             }
+            val (outputWidth, outputHeight) = request.treatment.dimensions(width, height)
             return VideoTrimPlan(
                 sourceId = id,
                 requestedStartMs = request.startMs,
@@ -472,15 +509,28 @@ class PlatformVideoExporter(
                 actualStartMs = actualStartMs,
                 endMs = endMs,
                 container = container,
-                displayName = VideoExportMath.displayName(displayName, container),
+                displayName =
+                    if (request.treatment.requiresRender)
+                        displayName.substringBeforeLast('.').ifBlank { "Clip" }.take(120) +
+                            "-edit.mp4"
+                    else VideoExportMath.displayName(displayName, container),
                 hasAudio = audioIndex >= 0,
-                audioIncluded = audioIndex >= 0 && !request.muted,
+                audioIncluded =
+                    request.treatment.reel.music != null ||
+                        request.treatment.reel.clipAudio(audioIndex >= 0, request.muted),
+                sourceDurationMs = durationMs,
                 estimatedBytes =
-                    VideoExportMath.estimateBytes(bitrate.takeIf { it > 0 }, endMs - actualStartMs),
+                    if (request.treatment.requiresRender) null
+                    else
+                        VideoExportMath.estimateBytes(
+                            bitrate.takeIf { it > 0 },
+                            endMs - actualStartMs,
+                        ),
                 rotationDegrees = rotation,
-                widthPx = width,
-                heightPx = height,
+                widthPx = outputWidth,
+                heightPx = outputHeight,
                 availableBytes = freeBytes(),
+                treatment = request.treatment,
             )
         } finally {
             extractor.release()
@@ -492,13 +542,12 @@ class PlatformVideoExporter(
      * is the closest path this process can stat without a broad storage permission; a failed stat
      * returns null and the sheet stays quiet instead of guessing.
      */
-    private fun freeBytes(): Long? =
-        runCatching {
-                val dir = context.getExternalFilesDir(null) ?: context.filesDir
-                StatFs(dir.absolutePath).availableBytes
-            }
-            .getOrNull()
-            ?.takeIf { it > 0L }
+    private fun freeBytes(): Long? = runCatching {
+        val dir = context.getExternalFilesDir(null) ?: context.filesDir
+        StatFs(dir.absolutePath).availableBytes
+    }
+        .getOrNull()
+        ?.takeIf { it > 0L }
 
     private fun findTrack(extractor: MediaExtractor, prefix: String): Int {
         for (i in 0 until extractor.trackCount) {
@@ -514,11 +563,13 @@ class PlatformVideoExporter(
         else null
 
     private fun bitrateOf(format: MediaFormat): Int =
-        if (format.containsKey(MediaFormat.KEY_BIT_RATE)) format.getInteger(MediaFormat.KEY_BIT_RATE)
+        if (format.containsKey(MediaFormat.KEY_BIT_RATE))
+            format.getInteger(MediaFormat.KEY_BIT_RATE)
         else 0
 
     private fun rotationOf(format: MediaFormat): Int =
-        if (format.containsKey(MediaFormat.KEY_ROTATION)) format.getInteger(MediaFormat.KEY_ROTATION)
+        if (format.containsKey(MediaFormat.KEY_ROTATION))
+            format.getInteger(MediaFormat.KEY_ROTATION)
         else 0
 
     private fun trackBufferSize(format: MediaFormat, fallback: Int): Int {
@@ -530,8 +581,8 @@ class PlatformVideoExporter(
     }
 
     /**
-     * One track's current sample. [advance] skips samples before the cut and stops at the out point;
-     * [write] writes the current sample with a timeline starting at zero.
+     * One track's current sample. [advance] skips samples before the cut and stops at the out
+     * point; [write] writes the current sample with a timeline starting at zero.
      */
     private class TrackReader(
         private val extractor: MediaExtractor,
@@ -545,6 +596,7 @@ class PlatformVideoExporter(
         private val info = MediaCodec.BufferInfo()
         var timeUs: Long = -1L
             private set
+
         private var size: Int = 0
         private var flags: Int = 0
 
@@ -645,37 +697,38 @@ private class VideoStoreWriter(private val context: Context) {
     }
 
     /** Re-opens the pending copy and checks it has a video track and a plausible duration. */
-    fun validate(uri: Uri, plan: VideoTrimPlan): Boolean =
-        runCatching {
-                val pfd = resolver.openFileDescriptor(uri, "r") ?: return@runCatching false
-                pfd.use { descriptor ->
-                    val extractor = MediaExtractor()
-                    try {
-                        extractor.setDataSource(descriptor.fileDescriptor)
-                        var videos = 0
-                        var audios = 0
-                        var durationUs = -1L
-                        for (i in 0 until extractor.trackCount) {
-                            val format = extractor.getTrackFormat(i)
-                            val mime = format.getString(MediaFormat.KEY_MIME).orEmpty()
-                            if (mime.startsWith("video/")) videos++
-                            if (mime.startsWith("audio/")) audios++
-                            if (format.containsKey(MediaFormat.KEY_DURATION)) {
-                                durationUs =
-                                    max(durationUs, format.getLong(MediaFormat.KEY_DURATION))
-                            }
-                        }
-                        val hasVideo = videos > 0
-                        val hasExpectedAudio = !plan.audioIncluded || audios > 0
-                        val durationOk =
-                            durationUs <= 0L || durationUs >= plan.durationMs * 500L
-                        hasVideo && hasExpectedAudio && durationOk
-                    } finally {
-                        extractor.release()
+    fun validate(uri: Uri, plan: VideoTrimPlan): Boolean = runCatching {
+        val pfd = resolver.openFileDescriptor(uri, "r") ?: return@runCatching false
+        pfd.use { descriptor ->
+            val extractor = MediaExtractor()
+            try {
+                extractor.setDataSource(descriptor.fileDescriptor)
+                var videos = 0
+                var audios = 0
+                var durationUs = -1L
+                for (i in 0 until extractor.trackCount) {
+                    val format = extractor.getTrackFormat(i)
+                    val mime = format.getString(MediaFormat.KEY_MIME).orEmpty()
+                    if (mime.startsWith("video/")) videos++
+                    if (mime.startsWith("audio/")) audios++
+                    if (format.containsKey(MediaFormat.KEY_DURATION)) {
+                        durationUs = max(durationUs, format.getLong(MediaFormat.KEY_DURATION))
                     }
                 }
+                val hasVideo = videos > 0
+                val hasExpectedAudio = if (plan.audioIncluded) audios > 0 else audios == 0
+                val durationOk =
+                    if (plan.treatment.requiresRender)
+                        kotlin.math.abs(durationUs - plan.durationMs * 1000L) <= 250_000L &&
+                            durationUs > 0
+                    else durationUs <= 0L || durationUs >= plan.durationMs * 500L
+                hasVideo && hasExpectedAudio && durationOk
+            } finally {
+                extractor.release()
             }
-            .getOrDefault(false)
+        }
+    }
+        .getOrDefault(false)
 
     /**
      * Pending rows are invisible to the gallery but can survive a process death. Delete our own
@@ -683,7 +736,8 @@ private class VideoStoreWriter(private val context: Context) {
      */
     fun cleanupStalePending() {
         runCatching {
-            val collection = MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            val collection =
+                MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
             val projection =
                 arrayOf(
                     MediaStore.MediaColumns._ID,

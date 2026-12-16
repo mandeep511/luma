@@ -14,6 +14,7 @@ import app.luma.core.data.api.ExportEvent
 import app.luma.core.model.ExportOptions
 import app.luma.core.model.MediaId
 import app.luma.feature.editor.adjust.renderAdjusted
+import app.luma.feature.editor.data.CoverPlan
 import app.luma.feature.editor.data.EditorDraft
 import app.luma.feature.editor.data.EditorDraftStore
 import app.luma.feature.editor.data.EditorSource
@@ -24,7 +25,7 @@ import app.luma.feature.editor.export.EditorExport
 import app.luma.feature.editor.export.ExportMath
 import app.luma.feature.editor.look.EditLook
 import app.luma.feature.editor.look.EditLooks
-import app.luma.feature.editor.look.LookAnalysis
+import app.luma.feature.editor.look.meteredAuto
 import app.luma.feature.editor.recipe.AdjustParam
 import app.luma.feature.editor.recipe.Adjustments
 import app.luma.feature.editor.recipe.CoreRecipeMapping
@@ -266,6 +267,7 @@ class EditorViewModel(
             try {
                 val measured =
                     withContext(Dispatchers.Default) {
+                        val subjects = suggester.meteringSubjects(ready.info.id)
                         val scale =
                             minOf(
                                 1.0,
@@ -280,7 +282,7 @@ class EditorViewModel(
                                 true,
                             )
                         source = sample
-                        val auto = EditLooks.auto(LookAnalysis.analyze(sample))
+                        val auto = subjects.meteredAuto(sample)
                         for (look in listOf(auto) + EditLooks.fixed) {
                             val dst =
                                 Bitmap.createBitmap(
@@ -406,6 +408,49 @@ class EditorViewModel(
         val values = clipboard.adjustments ?: return
         ready.session.applyAdjustments(values)
         message = clipboard.sourceName?.let { "Edits pasted from $it." } ?: "Edits pasted."
+    }
+
+    internal suspend fun coverDetected(session: EditorSession, text: Boolean): String {
+        val id = mediaId ?: return "Reopen the photo to try again."
+        val before = session.history
+        val target = if (text) "text" else "faces"
+        val covers =
+            try {
+                val result =
+                    if (text) {
+                        when (val plan = suggester.textCovers(id, session.srcW, session.srcH)) {
+                            is CoverPlan.Ready -> plan.covers
+                            is CoverPlan.Unavailable -> return plan.reason
+                        }
+                    } else suggester.faceCovers(id, session.srcW, session.srcH)
+                if (result.isNotEmpty()) {
+                    val fingerprint = edits.sourceFingerprint(id)
+                    if (
+                        fingerprint !is Outcome.Success ||
+                            fingerprint.value != (ui as? EditorUi.Ready)?.info?.fingerprint
+                    )
+                        return "Couldn’t verify this photo. Reopen it before adding covers."
+                }
+                result
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                return "Couldn’t check $target. Try again or draw a solid cover."
+            }
+        if ((ui as? EditorUi.Ready)?.session !== session || mediaId != id) return ""
+        if (
+            busy ||
+                export is ExportUi.Running ||
+                session.history !== before ||
+                session.isManipulating
+        )
+            return "The edit changed. Check $target again when ready."
+        if (covers.isEmpty()) return "No indexed faces available. Draw solid covers by hand."
+        return when (val count = session.addCovers(covers)) {
+            0 -> "These covers are already in place. Check for missed $target."
+            1 -> "Added one cover. Check for missed $target before sharing."
+            else -> "Added $count covers. Check for missed $target before sharing."
+        }
     }
 
     fun requestSuggestions() {

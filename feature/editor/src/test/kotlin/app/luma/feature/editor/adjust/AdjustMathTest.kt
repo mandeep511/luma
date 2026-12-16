@@ -36,6 +36,40 @@ class AdjustMathTest {
         AdjustMath.adjustPixels(intArrayOf(px), 1, 1, p)[0]
 
     @Test
+    fun opposingCurvePointsPreserveOrderAndEndpoints() {
+        for (sign in listOf(-1f, 1f)) {
+            val p =
+                params(
+                    AdjustParam.CurveLow to sign,
+                    AdjustParam.CurveMid to -sign,
+                    AdjustParam.CurveHigh to sign,
+                )
+            val ramp = IntArray(256) { argb(it, it, it) }
+            val out = AdjustMath.adjustPixels(ramp, 256, 1, p)
+            assertEquals(ramp.first(), out.first())
+            assertEquals(ramp.last(), out.last())
+            for (i in 1..255) assertTrue(r(out[i]) >= r(out[i - 1]))
+            assertTrue((r(out[64]) - 64) * sign > 18f)
+            assertTrue((r(out[128]) - 128) * sign < -18f)
+        }
+    }
+
+    @Test
+    fun mixerWrapsRedInBothDirectionsAndLeavesOtherBandsAndGreyAlone() {
+        val red = argb(255, 0, 0)
+        val shift = params(AdjustParam.RedHue to -1f)
+        assertTrue(b(single(red, shift)) in 127..128)
+        assertTrue(g(single(red, params(AdjustParam.RedHue to 1f))) in 127..128)
+        assertEquals(argb(0, 255, 0), single(argb(0, 255, 0), shift))
+        val lighten = params(AdjustParam.RedLightness to 1f)
+        assertEquals(argb(100, 100, 100), single(argb(100, 100, 100), lighten))
+        assertTrue(g(single(red, lighten)) in 127..128)
+        val grey = single(red, params(AdjustParam.RedSaturation to -1f))
+        assertEquals(r(grey), g(grey))
+        assertEquals(g(grey), b(grey))
+    }
+
+    @Test
     fun neutralReturnsInputWithinOneLsb() {
         val w = 32
         val h = 24

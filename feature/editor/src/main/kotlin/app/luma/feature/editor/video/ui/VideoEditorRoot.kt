@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -77,7 +78,22 @@ internal fun VideoEditorRoot(
     onExit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    LaunchedEffect(mediaId) { viewModel.open(mediaId) }
+    val appContext = LocalContext.current.applicationContext
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, viewModel) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) viewModel.cancelSuggestion()
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(mediaId, viewModel) {
+        viewModel.addCloseable(
+            "reelAccess",
+            app.luma.feature.editor.video.ReelGrants.open(appContext),
+        )
+        viewModel.open(mediaId)
+    }
     Box(modifier.fillMaxSize().background(LumaTheme.colors.canvas)) {
         when (val ui = viewModel.ui) {
             VideoEditorUi.Loading -> Unit
@@ -124,6 +140,12 @@ private enum class VideoTool {
     Frame,
     Orient,
     Sound,
+    Look,
+    Speed,
+    Title,
+    Captions,
+    Reel,
+    Motion,
 }
 
 @Composable
@@ -134,28 +156,50 @@ private fun VideoEditorContent(
 ) {
     val info = ui.info
     val session = ui.session
+    var previewReel by remember { mutableStateOf(false) }
+    var tool by rememberSaveable { mutableIntStateOf(0) }
+    if (previewReel) {
+        ReelPreview(info, session.history.present) { previewReel = false }
+        return
+    }
     val player = rememberVideoPlayer()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var sheet by rememberSaveable { mutableStateOf(VideoSheet.None) }
+    var audioOptions by rememberSaveable { mutableStateOf(false) }
+    var audioAction by remember { mutableStateOf<ReelAudioAction?>(null) }
     var pointDialog by rememberSaveable { mutableStateOf(VideoPointDialog.None) }
     var confirmDiscard by rememberSaveable { mutableStateOf(false) }
     var confirmCancelExport by rememberSaveable { mutableStateOf(false) }
     var loopSelection by rememberSaveable { mutableStateOf(true) }
-    var tool by rememberSaveable { mutableIntStateOf(0) }
     // A tool carries a dot only when it has a non-default decision. This is the same state-by-
     // exception idea as the photo editor's edited-tool badges: the rail tells you where your edits
     // are without turning every tab into a notification.
     val trimmed by remember(session) { derivedStateOf { !session.edit.isFullClip } }
     val muted by remember(session) { derivedStateOf { session.edit.muted } }
     val rotated by remember(session) { derivedStateOf { session.edit.rotationDelta != 0 } }
+    val treatment by remember(session) { derivedStateOf { session.edit.treatment } }
     val tools =
-        remember(trimmed, muted, rotated) {
+        remember(trimmed, muted, rotated, treatment) {
             listOf(
                 LumaTool("Trim", VideoGlyphs.Trim, badge = trimmed),
                 LumaTool("Frame", LumaIcons.Image),
-                LumaTool("Orient", LumaIcons.Rotate90, badge = rotated),
-                LumaTool("Sound", VideoGlyphs.Sound, badge = muted),
+                LumaTool(
+                    "Orient",
+                    LumaIcons.Rotate90,
+                    badge = rotated || treatment.mirror || treatment.crop.ratio != 0f,
+                ),
+                LumaTool("Sound", VideoGlyphs.Sound, badge = muted || treatment.level != 100),
+                LumaTool(
+                    "Look",
+                    LumaIcons.Filter,
+                    badge = treatment.look.ordinal != 0 || treatment.fadeIn || treatment.fadeOut,
+                ),
+                LumaTool("Speed", LumaIcons.Adjust, badge = treatment.speed != 1f),
+                LumaTool("Text", LumaIcons.Markup, badge = treatment.title.isNotEmpty()),
+                LumaTool("Captions", LumaIcons.TextSelect, badge = treatment.captions.isNotEmpty()),
+                LumaTool("Reel", LumaIcons.Collection, badge = treatment.reel.active),
+                LumaTool("Motion", VideoGlyphs.Motion, badge = treatment.motion.isNotEmpty()),
             )
         }
     val snackbar = remember { LumaSnackbarHostState() }
@@ -216,14 +260,16 @@ private fun VideoEditorContent(
             }
         } catch (_: SecurityException) {
             scope.launch {
-                snackbar.show("The photo is saved, but it couldn't be opened. Find it in your library.")
+                snackbar.show(
+                    "The photo is saved, but it couldn't be opened. Find it in your library."
+                )
             }
         }
     }
 
     BackHandler(
         enabled =
-            sheet == VideoSheet.None &&
+            !audioOptions && sheet == VideoSheet.None &&
                 pointDialog == VideoPointDialog.None &&
                 !confirmDiscard &&
                 !confirmCancelExport
@@ -259,7 +305,8 @@ private fun VideoEditorContent(
             playheadMs = { player.positionMs },
             suggestion = suggestion,
             onSeek = player::seekTo,
-            onTrimStarted = player::pause,
+            onTrimStarted = player::beginScrub,
+            onTrimFinished = player::finishScrub,
             onUseSuggestion = ::applySuggestion,
             headerAction = {
                 // Save copy is the primary action and belongs in the lower half, within reach,
@@ -278,11 +325,19 @@ private fun VideoEditorContent(
             modifier = m,
         )
     }
-    val toolRail: @Composable () -> Unit = {
+    var expanded by rememberSaveable { mutableStateOf(true) }
+    val toolRail: @Composable (Boolean) -> Unit = { docked ->
         LumaToolRail(
             tools = tools,
             selectedIndex = tool,
-            onSelect = { tool = it },
+            expanded = if (docked) expanded else null,
+            onSelect = {
+                expanded = !docked || it != tool || !expanded
+                if (!expanded) viewModel.cancelSuggestion()
+                if (it != VideoTool.Trim.ordinal) viewModel.cancelSuggestion()
+                if (it == VideoTool.Captions.ordinal || it == VideoTool.Reel.ordinal || it == VideoTool.Motion.ordinal) player.pause()
+                tool = it
+            },
             modifier = Modifier.fillMaxWidth(),
         )
     }
@@ -301,20 +356,49 @@ private fun VideoEditorContent(
                     onUseSuggestion = ::applySuggestion,
                 )
             VideoTool.Frame ->
-                VideoFramePanel(
-                    positionMs = { player.positionMs },
-                    saving = viewModel.frameSaving,
-                    saved = viewModel.frameSaved,
-                    error = viewModel.frameError,
-                    onSave = {
-                        player.pause()
-                        viewModel.saveFrame(player.positionMs)
-                    },
-                    onViewPhoto = ::openSavedFrame,
-                    onDismissReceipt = viewModel::dismissFrameReceipt,
-                )
-            VideoTool.Orient -> VideoOrientPanel(info, session)
+                Column {
+                    if (treatment.changesPicture || treatment.fadeIn || treatment.fadeOut)
+                        LumaText(
+                            "Frames use the original picture with your rotation. Video effects are excluded.",
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            style = LumaTheme.typography.caption,
+                        )
+                    VideoFramePanel(
+                        positionMs = { player.positionMs },
+                        saving = viewModel.frameSaving,
+                        saved = viewModel.frameSaved,
+                        error = viewModel.frameError,
+                        onSave = {
+                            player.pause()
+                            viewModel.saveFrame(player.positionMs)
+                        },
+                        onViewPhoto = ::openSavedFrame,
+                        onDismissReceipt = viewModel::dismissFrameReceipt,
+                    )
+                }
+            VideoTool.Orient ->
+                Column {
+                    VideoFormatPanel(session)
+                    VideoOrientPanel(info, session)
+                }
             VideoTool.Sound -> VideoSoundPanel(info, session)
+            VideoTool.Look -> VideoLookPanel(session)
+            VideoTool.Speed -> VideoSpeedPanel(session)
+            VideoTool.Title -> VideoTitlePanel(session)
+            VideoTool.Captions -> VideoCaptionsPanel(session) { player.positionMs }
+            VideoTool.Motion -> VideoMotionPanel(session, { player.positionMs }, player::seekTo)
+            VideoTool.Reel ->
+                ReelPanel(
+                    session,
+                    onAudio = { audioOptions = true },
+                    audioAction = audioAction,
+                    onAudioHandled = { audioAction = null },
+                    onPreview = {
+                        player.pause()
+                        previewReel = true
+                    },
+                    onPause = player::pause,
+                )
         }
     }
 
@@ -346,8 +430,9 @@ private fun VideoEditorContent(
                     ) {
                         topBar(false)
                         rail(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
-                        toolRail()
-                        val toolsScroll = rememberScrollState()
+                        toolRail(false)
+                        val toolsScroll =
+                            androidx.compose.runtime.key(tool) { rememberScrollState() }
                         Column(
                             Modifier.fillMaxWidth()
                                 .weight(1f)
@@ -378,18 +463,19 @@ private fun VideoEditorContent(
                         Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars)
                     ) {
                         rail(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp))
-                        toolRail()
-                        val toolsScroll = rememberScrollState()
-                        // The picture keeps at least two thirds of the screen: the video is the
-                        // work, the tool panel is the instrument. Only the active tool scrolls.
-                        Column(
+                        val toolsScroll =
+                            androidx.compose.runtime.key(tool) { rememberScrollState() }
+                        if (expanded) Column(
                             Modifier.fillMaxWidth()
-                                .heightIn(max = (stageHeight * 0.30f).coerceAtMost(240.dp))
+                                .heightIn(max = (stageHeight * 0.24f).coerceAtMost(208.dp))
                                 .verticalScroll(toolsScroll)
                                 .lumaScrollIndicator(toolsScroll)
                         ) {
                             toolContent()
                         }
+                        Spacer(Modifier.height(6.dp))
+                        toolRail(true)
+                        Spacer(Modifier.height(8.dp))
                     }
                 }
             }
@@ -400,6 +486,15 @@ private fun VideoEditorContent(
         )
     }
 
+    ReelAudioSheet(
+        audioOptions = audioOptions,
+        trackName = treatment.reel.music?.name,
+        onDismiss = { audioOptions = false },
+        onAction = {
+            audioOptions = false
+            audioAction = it
+        },
+    )
     VideoExportSheet(
         visible = sheet == VideoSheet.Export,
         info = info,

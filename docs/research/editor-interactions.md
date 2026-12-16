@@ -8,8 +8,8 @@ No Google source code, assets or proprietary resources were copied into the prod
 
 `C:/Projects/reverse-engineering/binaries/gphotos/manifest.txt:3–4` identifies the supplied APK as
 8.1.0.1020990585 (versionCode 52683123). The emulator's installed Photos reports 7.8.0.697873850.
-These are different references. Visual exploration was stopped at the owner's request; observations
-from that emulator do not establish the newer editor's layout or performance.
+The initial visual study paused for code review. The later AVD comparison covers 7.8 only.
+It cannot establish the newer editor's layout or performance.
 
 Labels below follow the Gallery evidence rules: `[DOCUMENTED]` names a resource, layout, dimension
 or source line; `[INFERRED]` follows structure; `[MEASURED]` requires a Gallery device run.
@@ -154,6 +154,21 @@ frame extraction and measured moment suggestions. Pixel crop, filters, speed, mu
 require a decode/render/encode pipeline and output qualification. The interaction changes do not
 pretend those capabilities exist. Photo rendering already supports its documented tools.
 
+## Editor capability matrix
+
+Status checked against main at `10a57567`. The [ledger](../development/verification-ledger.md)
+records which journeys ran. The acceptance criteria below also cover untested paths.
+
+| User goal | Gallery today | Next proof or implementation |
+|---|---|---|
+| Shorten a clip before sharing | `VideoTimeline` and `VideoTrimPlan` separate selection from keyframe limits. A handle hit-test fix and trim export were exercised on the AVD. | Choose a start between keyframes. Reopen the copy and compare its first visible frame and audio onset with the selection. Disclose any shift before saving. |
+| Rotate, mute or take a still | `PlatformVideoExporter` can change orientation metadata or omit audio. Frame extraction saves a separate photo. | Verify silent clips explain unavailable mute, rotated copies play upright and View photo returns to the same edit. |
+| Compare a photo or reuse adjustments | Photo Look, Adjust and `EditClipboard` operate on photo edits. | Exercise compare, undo, paste and Back after reopening a draft. A photo Look does not imply video filter support. |
+| Leave or recover an interrupted save | The editor view models own receipts and cancellation. `EditorDraftWriter` orders changes and removals. | Block draft deletion, dismiss the receipt, then release deletion. Confirm it stays dismissed. Force deletion failure and retry without losing edits. |
+| Cut exactly or change video pixels | Stream copy cannot render a crop, mirror or filter. | Route an unsupported cut to an encoder only after the same edit can be previewed. Test first and last frames, audio sync, rotation, color and cleanup on cancellation. |
+| Add speed changes, music, text or multiple clips | These need timeline, mixing or compositing support. | Define timestamp mapping and track ownership before exposing controls. Keep existing single-clip saves working. |
+| Use a Photos-specific enhancement | Reference resources alone cannot establish model availability or device eligibility. | Keep device-dependent AI outside the supported set until a local implementation and fallback are qualified. |
+
 ## Journey acceptance
 
 | Route | Required behavior in this pass |
@@ -170,5 +185,5 @@ pretend those capabilities exist. Photo rendering already supports its documente
 | Storage/write/removal failure | Stay in context with retryable feedback, never silently claim success |
 | Long screenshot in Look | Bounded thumbnail memory; no per-tile main-thread filtering |
 
-Tests and lint are recorded after the final candidate gate. Visual acceptance, gesture smoothness,
-large-text rendering and physical performance remain unmeasured for this code-first pass.
+The earlier AVD pass demonstrated trim/save and a frame receipt. Large text, gesture smoothness,
+storage pressure and process recovery still need separate checks.

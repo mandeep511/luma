@@ -22,6 +22,8 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import app.luma.feature.editor.video.VideoSourceInfo
+import app.luma.feature.editor.video.VideoTreatment
+import app.luma.feature.editor.video.effects
 
 /**
  * One ExoPlayer for the trim preview. The clip is loaded once; the trim range is enforced in
@@ -53,6 +55,9 @@ class VideoPlayerController internal constructor(private val context: Context) {
     var durationMs: Long by mutableLongStateOf(0L)
         private set
 
+    private val gain: Float
+        get() = (lastTreatment?.level ?: 100) / 100f
+
     private var mutedState: Boolean by mutableStateOf(false)
 
     /**
@@ -65,7 +70,7 @@ class VideoPlayerController internal constructor(private val context: Context) {
             if (mutedState == value) return
             mutedState = value
             exo?.let {
-                it.volume = if (value) 0f else 1f
+                it.volume = if (value) 0f else gain
                 it.setAudioAttributes(MEDIA_AUDIO, /* handleAudioFocus= */ !value)
             }
         }
@@ -83,11 +88,21 @@ class VideoPlayerController internal constructor(private val context: Context) {
         object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
-                if (!playing) positionMs = exo?.currentPosition?.coerceAtLeast(0L) ?: positionMs
+                if (!playing && !scrubbing)
+                    positionMs = exo?.currentPosition?.coerceAtLeast(0L) ?: positionMs
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 val p = exo ?: return
+                // At the natural end the frame clock stops before updatePosition can loop.
+                if (
+                    playbackState == Player.STATE_ENDED &&
+                        p.playWhenReady &&
+                        loopSelection &&
+                        !scrubbing
+                ) {
+                    seekTo(rangeStartMs)
+                }
                 if (playbackState == Player.STATE_READY) {
                     val d = p.duration
                     if (d != C.TIME_UNSET && d > 0L) durationMs = d
@@ -121,11 +136,43 @@ class VideoPlayerController internal constructor(private val context: Context) {
                 )
                 .build()
                 .also { player ->
-                    player.volume = if (isMuted) 0f else 1f
+                    player.volume = if (isMuted) 0f else gain
                     player.addListener(listener)
                     exo = player
                     surfacePlayer = player
                 }
+
+    private var lastTreatment: VideoTreatment? = null
+    private var lastRotation = 0
+
+    private var effectsEnabled = false
+
+    fun updateTreatment(info: VideoSourceInfo, treatment: VideoTreatment, rotation: Int) {
+        val previous = lastTreatment
+        val sameSource = loadedUri == info.uri
+        if (sameSource && previous == treatment && lastRotation == rotation) return
+        val player = obtain()
+        if (previous?.speed != treatment.speed) player.setPlaybackSpeed(treatment.speed)
+        val changed =
+            !sameSource || lastRotation != rotation || previous?.samePicture(treatment) != true
+        if (changed && (effectsEnabled || treatment.changesPicture || rotation != 0)) {
+            // Keep the direct decoder surface for ordinary trim, sound and speed sessions.
+            // Media3 needs its first effect list before prepare. Restart only on that first edit.
+            val prepareAgain = sameSource && !effectsEnabled
+            val position = player.currentPosition
+            if (prepareAgain) player.stop()
+            val w = VideoPreviewMath.displayWidth(info.widthPx, info.heightPx, rotation)
+            val h = VideoPreviewMath.displayHeight(info.widthPx, info.heightPx, rotation)
+            val (width, height) = treatment.dimensions(w, h)
+            player.setVideoEffects(treatment.effects(rotation, width, height))
+            effectsEnabled = true
+            if (prepareAgain) player.prepare()
+            if (sameSource && !player.isPlaying) player.seekTo(position)
+        }
+        lastTreatment = treatment
+        if (!isMuted && previous?.level != treatment.level) player.volume = gain
+        lastRotation = rotation
+    }
 
     fun bind(info: VideoSourceInfo, muted: Boolean, startMs: Long, endMs: Long) {
         val player = obtain()
@@ -138,7 +185,7 @@ class VideoPlayerController internal constructor(private val context: Context) {
             player.prepare()
         }
         isMuted = muted
-        player.volume = if (muted) 0f else 1f
+        player.volume = if (muted) 0f else gain
         player.setAudioAttributes(MEDIA_AUDIO, /* handleAudioFocus= */ !muted)
         setRange(startMs, endMs)
         player.seekTo(startMs.coerceAtLeast(0L))
@@ -151,6 +198,7 @@ class VideoPlayerController internal constructor(private val context: Context) {
         if (rangeStartMs == start && rangeEndMs == end) return
         rangeStartMs = start
         rangeEndMs = end
+        if (scrubbing) return
         val p = exo ?: return
         val position = p.currentPosition.coerceAtLeast(0L)
         if (position < rangeStartMs || position > rangeEndMs) {
@@ -177,14 +225,41 @@ class VideoPlayerController internal constructor(private val context: Context) {
         if (isPlaying) pause() else play()
     }
 
+    private var scrubbing = false
+    private var pendingSeek: Long? = null
+    private val seekFrame =
+        android.view.Choreographer.FrameCallback {
+            val target = pendingSeek
+            pendingSeek = null
+            if (target != null) exo?.seekTo(target)
+        }
+
+    fun beginScrub() {
+        pause()
+        scrubbing = true
+        exo?.setScrubbingModeEnabled(true)
+    }
+
+    fun finishScrub(finalMs: Long?) {
+        if (!scrubbing) return
+        scrubbing = false
+        android.view.Choreographer.getInstance().removeFrameCallback(seekFrame)
+        pendingSeek = null
+        exo?.setScrubbingModeEnabled(false)
+        seekTo(finalMs ?: positionMs)
+    }
+
     fun seekTo(ms: Long) {
         val player = exo ?: return
         val target = ms.coerceIn(0L, (durationMs.takeIf { it > 0L } ?: ms).coerceAtLeast(0L))
-        player.seekTo(target)
+        // Track the finger immediately but only ask the decoder for the newest target per frame.
+        if (scrubbing) {
+            if (pendingSeek == null)
+                android.view.Choreographer.getInstance().postFrameCallback(seekFrame)
+            pendingSeek = target
+        } else player.seekTo(target)
         positionMs = target
     }
-
-
 
     /**
      * Called from a frame clock while playing. Enforces the selection end: loop back to the in
@@ -206,11 +281,16 @@ class VideoPlayerController internal constructor(private val context: Context) {
     }
 
     internal fun release() {
+        if (scrubbing) android.view.Choreographer.getInstance().removeFrameCallback(seekFrame)
+        pendingSeek = null
+        scrubbing = false
         exo?.let {
             it.removeListener(listener)
             it.release()
         }
         exo = null
+        effectsEnabled = false
+        lastTreatment = null
         surfacePlayer = null
         loadedUri = null
         isPlaying = false

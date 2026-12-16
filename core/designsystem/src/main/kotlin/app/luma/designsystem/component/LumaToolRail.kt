@@ -62,14 +62,16 @@ fun LumaToolRail(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    expanded: Boolean? = null,
 ) {
     val colors = LumaTheme.colors
     val type = LumaTheme.typography
     val scroll = rememberScrollState()
     val density = LocalDensity.current
-    val slotPx = with(density) { (ToolWidth + ToolGap).toPx() }
+    val width = ToolWidth * density.fontScale.coerceIn(1f, 2f)
+    val slotPx = with(density) { (width + ToolGap).toPx() }
     val contentWidth =
-        ToolWidth * tools.size + ToolGap * (tools.size - 1).coerceAtLeast(0)
+        width * tools.size + ToolGap * (tools.size - 1).coerceAtLeast(0)
     val reduced = LumaTheme.motion.reduced
     BoxWithConstraints(modifier) {
         // When the tools fit, centre the row instead of leaving a dead gap at the end. When they
@@ -109,7 +111,7 @@ fun LumaToolRail(
                         else -> colors.contentSecondary
                     }
                 Column(
-                    Modifier.width(ToolWidth)
+                    Modifier.width(width)
                         .heightIn(min = 56.dp)
                         .then(
                             if (selected) {
@@ -127,13 +129,27 @@ fun LumaToolRail(
                             indication = LumaIndication(shape = LumaTheme.shapes.card),
                             onClick = { onSelect(index) },
                         )
-                        .semantics { if (tool.badge) stateDescription = "Changed" }
+                        .semantics {
+                            if (selected && expanded != null) {
+                                val state = if (expanded) "Expanded" else "Collapsed"
+                                stateDescription = if (tool.badge) "Changed, $state" else state
+                            } else if (tool.badge) stateDescription = "Changed"
+                        }
                         .padding(vertical = 7.dp, horizontal = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         LumaIcon(tool.icon, contentDescription = null, tint = content, size = 21.dp)
+                        if (selected && expanded != null) {
+                            LumaIcon(
+                                if (expanded) app.luma.designsystem.icons.LumaIcons.ChevronDown
+                                else app.luma.designsystem.icons.LumaIcons.ChevronUp,
+                                contentDescription = null,
+                                tint = content,
+                                size = 14.dp,
+                            )
+                        }
                         if (tool.badge) {
                             Spacer(Modifier.width(3.dp))
                             Spacer(

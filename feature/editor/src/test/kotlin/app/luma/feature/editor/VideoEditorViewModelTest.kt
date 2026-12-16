@@ -70,25 +70,46 @@ class VideoEditorViewModelTest {
     @After fun tearDown() = Dispatchers.resetMain()
 
     private fun vm(
+        sourceInfo: VideoSourceInfo = info,
         frameExport: app.luma.feature.editor.video.VideoFrameExport =
             object : app.luma.feature.editor.video.VideoFrameExport {
                 override suspend fun save(
                     id: MediaId,
                     positionMs: Long,
                     rotationDelta: Int,
-                ) =
-                    app.luma.core.common.Outcome.Failure(
-                        app.luma.core.common.LumaError.NotFound
-                    )
-            }
+                ) = app.luma.core.common.Outcome.Failure(app.luma.core.common.LumaError.NotFound)
+            },
     ) =
         VideoEditorViewModel(
-            source = FakeVideoSource(info),
+            source = FakeVideoSource(sourceInfo),
             drafts = drafts,
             exporter = exporter,
             frameExport = frameExport,
             analyzer = analyzer,
         )
+
+    @Test
+    fun silentMainClipDoesNotUnmuteImportedSoundOnRestore() = runTest {
+        val clip = app.luma.feature.editor.video.ReelClip("content://second", "Second", 3000L, true)
+        val treatment =
+            app.luma.feature.editor.video.VideoTreatment(
+                reel = app.luma.feature.editor.video.Reel(clips = listOf(clip))
+            )
+        drafts.saved[1L] =
+            VideoEditDraft(
+                fingerprint = info.fingerprint,
+                startMs = 0,
+                endMs = 5000,
+                muted = true,
+                treatment = treatment,
+            )
+        val vm = vm(sourceInfo = info.copy(hasAudio = false))
+        vm.open(info.id)
+        advanceUntilIdle()
+        val edit = (vm.ui as VideoEditorUi.Ready).session.edit
+        assertTrue(edit.muted)
+        assertFalse(edit.treatment.reel.clipAudio(false, edit.muted))
+    }
 
     @Test
     fun openRestoresAValidDraftAndExposesIt() = runTest {
@@ -144,6 +165,85 @@ class VideoEditorViewModelTest {
         advanceUntilIdle()
         assertEquals(VideoExportUi.Idle, vm.export)
         assertTrue(exporter.cancelled)
+    }
+
+    @Test
+    fun retryWaitsForCancelledCodecCleanup() = runTest {
+        val released = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var attempts = 0
+        exporter.exportFlow = flow {
+            attempts++
+            try {
+                awaitCancellation()
+            } finally {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                    released.await()
+                }
+            }
+        }
+        val vm = vm()
+        vm.open(info.id)
+        advanceUntilIdle()
+        vm.exportCopy()
+        vm.cancelExport()
+        vm.exportCopy()
+        runCurrent()
+        assertEquals(1, attempts)
+        released.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(2, attempts)
+        vm.cancelExport()
+    }
+
+    @Test
+    fun repeatedBackWhileRemovingDraftOnlyExitsOnceAndFailureCanRetry() = runTest {
+        val vm = vm()
+        vm.open(info.id)
+        advanceUntilIdle()
+        val session = (vm.ui as VideoEditorUi.Ready).session
+        session.setMuted(true)
+        advanceUntilIdle()
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        drafts.beforeClear = { gate.await() }
+        var exits = 0
+        repeat(2) { vm.discard { exits++ } }
+        assertEquals(0, exits)
+        gate.completeExceptionally(java.io.IOException("storage unavailable"))
+        advanceUntilIdle()
+        assertEquals(0, exits)
+        assertTrue(vm.hasUnsavedChanges)
+        drafts.beforeClear = {}
+        vm.discard { exits++ }
+        advanceUntilIdle()
+        assertEquals(1, exits)
+        assertTrue(drafts.saved.isEmpty())
+    }
+
+    @Test
+    fun dismissingReceiptDuringCleanupDoesNotReopenIt() = runTest {
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        drafts.beforeClear = { gate.await() }
+        exporter.exportFlow = flow {
+            emit(
+                ExportEvent.Done(
+                    ExportedCopy(info.id, "content://test/2", "saved.mp4", 320, 240, 1000L)
+                )
+            )
+        }
+        val vm = vm()
+        vm.open(info.id)
+        advanceUntilIdle()
+        val session = (vm.ui as VideoEditorUi.Ready).session
+        session.setMuted(true)
+        vm.exportCopy()
+        runCurrent()
+        assertTrue(vm.export is VideoExportUi.Done)
+        vm.clearExportResult()
+        session.rotateBy(90)
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(VideoExportUi.Idle, vm.export)
+        assertEquals(90, drafts.saved[1L]?.rotationDelta)
     }
 
     @Test
@@ -321,6 +421,7 @@ private class FakeVideoSource(private val info: VideoSourceInfo) : VideoEditorSo
 }
 
 private class FakeVideoDrafts : VideoEditorDraftStore {
+    var beforeClear: suspend () -> Unit = {}
     val saved = HashMap<Long, VideoEditDraft>()
 
     override suspend fun load(id: MediaId): VideoEditDraft? = saved[id.value]
@@ -330,6 +431,7 @@ private class FakeVideoDrafts : VideoEditorDraftStore {
     }
 
     override suspend fun clear(id: MediaId) {
+        beforeClear()
         saved.remove(id.value)
     }
 }

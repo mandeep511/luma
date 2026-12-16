@@ -13,11 +13,8 @@ The top bar is one row: close, mode title, undo, redo, overflow (Export copy / C
 and Done. The modes are a horizontally scrolling `LumaToolRail`; the active tool's controls scroll
 inside a bounded tray, so a long Adjust list can no longer push the canvas off screen.
 
-Video trim editor (separate route): real in/out points with frame-step preview, mute, a measured
-motion-based "Suggest a moment", **save the current frame as a photo**, **lossless quarter-turn
-orientation**, undo/redo, and an honest stream-copy export (MP4/WebM, progress, cancel, validation).
-There is no saved video recipe on the original yet; the source is never modified.
-The video tools are a horizontal Trim / Frame / Orient / Sound rail. The primary
+The video editor works on a copy. Trim, Frame, Orient, Sound, Look, Speed, Text,
+Captions, Reel and Motion share one undo history. The main clip remains editable. The primary
 video action is **Save copy**; the preview takes at least two thirds of the phone above a bounded
 control tray (the active tool viewport is capped at 30% / 240 dp).
 
@@ -113,6 +110,17 @@ Export: EditorExporter ─TileSource tiles─> ExportRenderer (same math) ─> M
   follow. `EditorViewModel.prepareLooks` renders one real 120 px filtered thumbnail per look off
   Main using `renderAdjusted`; a tile cannot promise a colour the file will not contain. A balanced
   photo says so (“Already balanced…”) instead of inventing a change.
+- **Backlit portraits.** When Look opens, Auto allows 200 ms for the consent-gated People index.
+  It compares light on the most prominent reliable face with the rest of the scene using the
+  oriented thumbnail. A dark face against a bright scene can shift the global adjustment toward
+  shadow lift and highlight protection. The caption identifies the change. With missing, tiny or
+  unreliable faces, Auto keeps its ordinary histogram result. No model starts or mask is saved.
+- **Markup → Redact → Solid.** Cover faces reads the People index. Cover text reads only the
+  current photo’s committed OCR through `MediaDetailsRepository.observeText`. Each padded line
+  becomes an editable opaque rectangle. The recipe stores geometry alone. Missing geometry,
+  malformed boxes and pages over 96 lines leave the edit untouched and offer manual coverage.
+  Both actions recheck the source fingerprint, session and edit history before one undoable
+  commit. Detection can miss content, so the user must review the exported copy before sharing.
 - **One-row chrome:** `EditorTopBar` replaced the title row plus the history strip. The overflow
   sheet keeps Export copy, Compare and Reset all without competing with the canvas; press-and-hold
   compare still works in Look and Adjust.
@@ -129,17 +137,29 @@ Export: EditorExporter ─TileSource tiles─> ExportRenderer (same math) ─> M
   batch edit ruins photos. A neutral photo copies nothing (the row explains why), and the paste row
   names the source photo. `EditClipboardTest` and `EditorScreenTest` cover the session and the menu.
 
-### Video trim (`video/`)
-```
-VideoEditorViewModel ── open ──> VideoEditorSource (MediaStore metadata, measured fps/audio)
-      │                          + VideoEditorDraftStore (in/out + mute, process death)
-      ▼
-VideoEditSession (immutable VideoEdit + bounded history) ──> VideoPlayerController (one ExoPlayer)
-      │                                                       range enforced in the frame loop
-      ├── Suggest a moment: MediaStoreVideoMomentAnalyzer samples ≤24 real frames
-      └── Export: PlatformVideoExporter ── probe keyframe/container ──> MediaExtractor →
-          MediaMuxer into a pending MediaStore row → validate → publish
-```
+### Professional photo controls
+
+Light adds a three-point curve. Mixer targets hue, saturation and lightness across six
+feathered bands. The optional histogram samples the whole photo after a commit at up to
+128 pixels per side. My presets stores 24 local adjustment sets without framing or markup.
+
+### Video and reels
+
+- The reel keeps the main selection and up to 11 additional cuts as source references.
+  Imported clips can be split, trimmed, moved, duplicated and removed. They fill the main
+  output shape. Joins use a direct cut or dip to black.
+- The additional audio track loops as music or plays once as a voiceover. If the external
+  recorder returns temporary access, import the saved recording. Waveform reads are opt-in
+  and limited to the first 30 seconds. Drafts retain references to picked files.
+- Typed captions and UTF-8 SRT (1 MiB, 4096 non-overlapping cues, 240 characters per cue)
+  follow the main source clock. Binary search finds the active cue, rasterized on change.
+- Motion stores up to 64 pan and zoom keyframes on the main source clock. Trimming
+  retains keys outside the selection. Preview and export ease between keyframes and
+  hold the nearest pose beyond the ends. Pan stays within the available zoom margin.
+- Precise cuts, pixel edits, speed, gain, overlays and reels use Media3 Transformer.
+  Play reel uses the same composition in CompositionPlayer and releases the source player.
+  A rendered MP4 needs room for its temporary file and pending MediaStore copy. On editor
+  entry the app reclaims abandoned staging files older than a day.
 - **Preview:** one ExoPlayer; the clip is loaded once and the trim range is enforced by
   `updatePosition` (loop or pause at the out point), not by rebuilding a clipping configuration.
   Handle drags therefore never restart the decoder. The playhead is snapshot state read only in the
@@ -155,16 +175,8 @@ VideoEditSession (immutable VideoEdit + bounded history) ──> VideoPlayerCont
   least 200 ms (or the whole short clip). A handle drag previews without history, snaps to the
   measured nominal frame step on release, and commits one undo step. Mute, reset, suggestion and
   typed times are immediate steps. `VideoEditHistory` is bounded to 50 steps.
-- **Orient (Orient tool):** one quarter turn at a time, 0/90/180/270, committed as one history step
-  and persisted in the draft. It is a **container orientation hint**, not a pixel operation: the
-  stream copy keeps the source resolution and quality, and `MediaMuxer.setOrientationHint` writes
-  `source rotation + delta` (the same mechanism a phone camera uses). The preview rotates the media
-  content inside an already-swapped display rect (`VideoPreviewMath.displayWidth/Height` plus
-  `Modifier.mediaRotation`), so a portrait clip turned 90° is previewed as landscape while the
-  transport controls stay upright. Saving a still frame applies the same delta. The filmstrip stays
-  in source orientation — it is a time reference, not the output. Crop and filters are *not* offered:
-  they need a real decode→render→encode pipeline, which this tool deliberately does not pretend to
-  be. `mp4-rotation.mjs` reads the written matrix from the file for verification.
+- Orientation uses a metadata hint on the fast path. Rendering rotates before mirror,
+  crop and overlays. Frame extraction includes rotation but excludes video effects.
 
 **Export runaway (found 4 Dec while verifying rotate, fixed).** The copy loop had a severe,
 **pre-existing** defect: `TrackReader.advance()` read a sample but never called
@@ -190,11 +202,10 @@ sheet and completed the copy without one.
   exposes a static description plus the suggested-moment state when one exists; the playhead and
   selection readouts are live text outside the gesture surface. The picture exposes a "Play/Pause"
   semantics action alongside the visible transport button.
-- **Suggest a moment:** a deterministic measurement, not a model. It samples up to 24 frames with
-  `MediaMetadataRetriever` at 64×36, computes mean absolute luma change between neighbours, and
-  proposes the strongest sustained window (quarter-clip, 2.5–12 s). It returns "No clear moment"
-  below a motion floor or when the best window is not clearly above the clip median. The UI says
-  "measured from N frames" and never calls it AI.
+- Suggest a moment scores sustained motion in up to 24 frames bounded to 64 by 64.
+  The limit drops to 15 under indexing, power or thermal pressure or absent scheduler
+  telemetry. Sampling waits for the filmstrip, discounts exposure shifts, and cancels
+  when leaving the tool, backgrounding or exporting. No extra inference model is loaded.
 - **Save a frame (`video/VideoFrameExport.kt`):** the Frame tool asks `MediaMetadataRetriever` for
   the exact frame at the playhead (`OPTION_CLOSEST`, with a sync-frame fallback), caps it at 4096 px,
   and writes one validated `IS_PENDING` JPEG through
@@ -202,13 +213,8 @@ sheet and completed the copy without one.
   will save. Success becomes a receipt — "Photo created", the real file name, the saved size,
   **View photo** and **Done** — instead of a toast that can disappear before the result is checked.
   Failure stays in the Frame tool with a checkable error and "Try saving again". No clip is modified
-  and no second video pipeline exists.
-- **Tools:** `VideoTool.Trim / Frame / Orient / Sound` on a horizontal rail. Trim keeps the summary,
-  precise endpoints and the measured suggestion; Sound is one mute decision; Frame is the still
-  export. The same mute decision is one tap on the picture: a quiet speaker glyph when there is
-  sound, a tappable "Muted" chip when there is not. Silent clips show no quick control and the Sound
-  tab explains why its switch is disabled. Undo/redo moved to the single top bar.
-- **Export:** `MediaExtractor` stream-copies the selected video track and, unless muted, the audio
+  by saving a frame.
+- **Fast export** uses MediaExtractor to copy the selected video and optional audio
   track into `MediaMuxer`. There is no re-encode, so the cut starts at the nearest sync sample; the
   export sheet probes and shows the real keyframe shift, container (MP4/WebM by codec), whether
   sound is included, an estimated size and the free space on the destination volume. If the
@@ -235,7 +241,7 @@ sheet and completed the copy without one.
 | Tiled export (1024px tiles, region decode at coarsest sample) | Bounded memory for 200 MP sources | Full decode then transform |
 | Ultra HDR: transform gain map with the same matrices, clear it under markup; flatten otherwise | Keeps HDR for crops; no leak under redactions | Always flatten |
 | Draft format with a shared markup node table | Size grows with markup, not markup × undo steps | Serialize `EditHistory` directly |
-| Video export is stream copy (no re-encode) | Fast, lossless, bounded memory, and honest about keyframe-aligned cuts; Media3 Transformer would add a transcode path and a new dependency | Pretending a frame-exact cut without re-encoding |
+| Two export paths | Keep simple cuts fast and render precise cuts, effects and assemblies | Re-encode every save |
 | Video preview uses one ExoPlayer with a manual range loop | Handle drags never reload/reset the decoder; one codec total | Rebuilding a `ClippingConfiguration` on every trim change |
 | Video preview letterboxes at the clip's aspect | A fixed-ratio stage stretched portrait clips sideways (reported). Fit + centred matte is the only honest geometry for arbitrary clips | `fillMaxSize` on the surface, or a cover-crop that hides part of the frame while trimming |
 | Motion suggestion is a measured frame-difference window | Useful without a video model, and never fabricated; returns "No clear moment" | Calling a heuristic "AI" or inventing a highlight |
@@ -359,8 +365,7 @@ collection, not owner data.
 - **New ratio preset:** `RatioPreset` + `AspectChoice.ratio` → tile in `ui/FramePanel.kt` (or `MorePresets` + `MoreRatiosSheet`) → `RatioCycle` → `AspectChoiceTest`.
 - **New adjust parameter:** add to `recipe.AdjustParam` **and** `core.model.AdjustParam` (same name)
   → math in `adjust/AdjustMath.kt` and mirrored in `AdjustShader` (constants spliced) →
-  `AdjustMathTest`. Uniform slots `p0..p2` are full (p2 = sharpness, vignette, whites, blacks); add
-  `p3` for the next one.
+  `AdjustMathTest`. Match curve and mixer uniforms to the CPU math.
 - **New markup tool:** node in `recipe/Markup.kt` (+ `MarkupLimits.sanitize`) → draw/hit-test in `MarkupRenderer` → live shape in `LiveMarkup` + `markupInput` → tool in `MarkupTool`/`MarkupPanel` → `DraftCodecTest`.
 - **Real detectors:** implement `FrameSubjectSource` (persons/objects, `horizonTiltDegrees`) and move the binding; rules live in `FrameSuggestionMath`.
 - **Video trim presets:** add to `VideoEdit`/`VideoEditSession` and a row in `VideoControls`; commit as one history step.
@@ -382,17 +387,8 @@ bindings and a second route. The orchestrator must add `entry<VideoEditorRoute>`
 - HEIF export falls back to JPEG (no platform bitmap encoder). PNG/WebP flatten HDR.
 - If the EXIF rewrite drops an Ultra HDR gain map, the copy is rewritten without EXIF.
 - Preview is SDR; HDR display in the editor is TODO. Gain-map behaviour under heavy adjustments needs device checks (Pixel 9).
-- Video export is a **stream copy**, not a transcode. A cut starts at the nearest sync sample; the
-  sheet shows the measured shift. It cannot trim inside a GOP to an exact frame without re-encoding.
-- Video export supports codecs the platform muxer can place in MP4/WebM. Unsupported codec
-  combinations fail with a readable error; there is no silent transcode fallback.
-- Video export does not verify or transform HDR metadata. It copies the source tracks; HDR display
-  and gain-map behavior for video are unverified on device.
-- Video preview uses one ExoPlayer. If preview fails, trimming and export still work from the rail's
-  measured frames; the UI says so instead of showing a black success.
-- Video **rotation** is implemented as a container orientation hint (lossless, no re-encode); crop,
-  filters, speed changes and generative extension still need a decode→render→encode pipeline and are
-  separate future work. The export sheet's "no re-encode" sentence stays true for a rotated copy.
+- Fast copy may start at a preceding keyframe. Choose Precise cut to render.
+  Platform codec support, large projects, variable frame rates and HDR need further checks.
 - A process death during export leaves an `IS_PENDING` MediaStore row. It is hidden from the
   gallery and cleaned on the next video-editor open after an hour; it is never published as success.
 - Video export does not survive process death (it survives ordinary backgrounding while the process

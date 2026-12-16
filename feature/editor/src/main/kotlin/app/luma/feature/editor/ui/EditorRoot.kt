@@ -53,9 +53,9 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -115,12 +115,8 @@ internal fun EditorRoot(
     onExit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val config = LocalConfiguration.current
-    val density = LocalDensity.current
-    // Screen-resolution preview: the long screen edge, never the full source.
-    val previewEdge =
-        with(density) { max(config.screenWidthDp, config.screenHeightDp).dp.roundToPx() }
-            .coerceIn(720, 2560)
+    val window = LocalWindowInfo.current.containerSize
+    val previewEdge = max(window.width, window.height).coerceIn(720, 2560)
     LaunchedEffect(mediaId) { viewModel.open(mediaId, previewEdge) }
     Box(modifier.fillMaxSize().background(LumaTheme.colors.canvas)) {
         when (val ui = viewModel.ui) {
@@ -153,15 +149,13 @@ internal fun EditorContent(ui: EditorUi.Ready, viewModel: EditorViewModel, onExi
     val session = ui.session
     val scope = rememberCoroutineScope()
     val reduced = LumaTheme.motion.reduced
-    val config = LocalConfiguration.current
+    val window = LocalWindowInfo.current.containerSize
     val density = LocalDensity.current
-    LaunchedEffect(session, scope, reduced, config) {
+    LaunchedEffect(session, scope, reduced, window) {
         session.animationScope = scope
         session.reducedMotion = reduced
-        with(density) {
-            session.displayW = config.screenWidthDp.dp.roundToPx()
-            session.displayH = config.screenHeightDp.dp.roundToPx()
-        }
+        session.displayW = window.width.coerceAtLeast(1)
+        session.displayH = window.height.coerceAtLeast(1)
     }
     var sheet by rememberSaveable { mutableStateOf(EditorSheet.None) }
     var confirmDiscard by rememberSaveable { mutableStateOf(false) }
@@ -258,6 +252,7 @@ internal fun EditorContent(ui: EditorUi.Ready, viewModel: EditorViewModel, onExi
             }
         }
 
+    var histogram by rememberSaveable { mutableStateOf(false) }
     val canvas: @Composable (Modifier) -> Unit = { m ->
         Box(m) {
             CropCanvas(
@@ -283,6 +278,12 @@ internal fun EditorContent(ui: EditorUi.Ready, viewModel: EditorViewModel, onExi
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
             )
             if (mode == EditorMode.Look || mode == EditorMode.Adjust) {
+                if (histogram)
+                    app.luma.feature.editor.adjust.PhotoHistogram(
+                        session,
+                        base.value.bitmap,
+                        Modifier.align(Alignment.TopStart).padding(12.dp),
+                    )
                 PhotoCompareButton(
                     session = session,
                     modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
@@ -317,7 +318,13 @@ internal fun EditorContent(ui: EditorUi.Ready, viewModel: EditorViewModel, onExi
                         onApply = { look -> showEdits { viewModel.applyLook(look) } },
                     )
                 EditorMode.Adjust -> EditorAdjustPanel(session)
-                EditorMode.Markup -> MarkupPanel(session, tools)
+                EditorMode.Markup ->
+                    MarkupPanel(
+                        session,
+                        tools,
+                        coverFaces = { viewModel.coverDetected(session, text = false) },
+                        coverText = { viewModel.coverDetected(session, text = true) },
+                    )
             }
         }
     }
@@ -333,11 +340,18 @@ internal fun EditorContent(ui: EditorUi.Ready, viewModel: EditorViewModel, onExi
                 LumaTool("Markup", LumaIcons.Markup, badge = markupPresent),
             )
         }
-    val modeSwitch: @Composable () -> Unit = {
+    var expanded by rememberSaveable(mode) { mutableStateOf(true) }
+    val modeSwitch: @Composable (Boolean) -> Unit = { docked ->
         LumaToolRail(
             tools = modes,
             selectedIndex = mode.ordinal,
+            expanded = if (docked) expanded else null,
             onSelect = {
+                if (docked && it == mode.ordinal) {
+                    expanded = !expanded
+                    return@LumaToolRail
+                }
+                expanded = true
                 tools.selected = null
                 showEdits { viewModel.selectMode(EditorMode.entries[it]) }
             },
@@ -381,7 +395,7 @@ internal fun EditorContent(ui: EditorUi.Ready, viewModel: EditorViewModel, onExi
                             compact = true,
                         )
                         Spacer(Modifier.height(4.dp))
-                        modeSwitch()
+                        modeSwitch(false)
                         Spacer(Modifier.height(16.dp))
                         key(mode) {
                             val toolsScroll = rememberScrollState()
@@ -424,16 +438,8 @@ internal fun EditorContent(ui: EditorUi.Ready, viewModel: EditorViewModel, onExi
                             .windowInsetsPadding(WindowInsets.navigationBars)
                             .padding(vertical = 8.dp)
                     ) {
-                        modeSwitch()
-                        Spacer(Modifier.height(6.dp))
-                        // The rail stays put; only the active tool's controls scroll. A long Adjust
-                        // list can no longer push the photo off the screen. The viewport follows
-                        // the
-                        // stage so the Frame tool's ratio, straighten and action rows all fit on a
-                        // normal phone instead of leaving a half-cut row at the edge; small screens
-                        // cap lower rather than starving the photo.
-                        val toolsHeight = (stageHeight * 0.33f).coerceIn(220.dp, 300.dp)
-                        key(mode) {
+                        val toolsHeight = (stageHeight * 0.32f).coerceAtMost(288.dp)
+                        if (expanded) key(mode) {
                             val toolsScroll = rememberScrollState()
                             Column(
                                 Modifier.fillMaxWidth()
@@ -444,6 +450,8 @@ internal fun EditorContent(ui: EditorUi.Ready, viewModel: EditorViewModel, onExi
                                 toolsContent(false)
                             }
                         }
+                        Spacer(Modifier.height(6.dp))
+                        modeSwitch(true)
                     }
                 }
             }
@@ -532,6 +540,22 @@ internal fun EditorContent(ui: EditorUi.Ready, viewModel: EditorViewModel, onExi
                     if (mode != EditorMode.Look && mode != EditorMode.Adjust) {
                         viewModel.selectMode(EditorMode.Adjust)
                     }
+                    sheet = EditorSheet.None
+                },
+            )
+            LumaListRow(
+                title = if (histogram) "Hide histogram" else "Show histogram",
+                supporting = "Whole photo brightness after each adjustment",
+                leading = {
+                    app.luma.designsystem.component.LumaIconWell(
+                        icon = LumaIcons.Adjust,
+                        size = 40.dp,
+                    )
+                },
+                onClick = {
+                    histogram = !histogram
+                    if (histogram && mode != EditorMode.Look)
+                        viewModel.selectMode(EditorMode.Adjust)
                     sheet = EditorSheet.None
                 },
             )
@@ -806,7 +830,7 @@ private fun ExportSizeLabel(
         }
     val tight = min(size.width, size.height) < LowResolutionShortEdge
     val manipulating by remember(session) { derivedStateOf { session.isManipulating } }
-    val show = visibleInFrame && (manipulating || tight)
+    val show = visibleInFrame && (manipulating || (tight && session.hasChanges))
     val alpha by
         animateFloatAsState(if (show) 1f else 0f, tween(if (show) 120 else 300), label = "size")
     LumaSurface(
@@ -815,13 +839,13 @@ private fun ExportSizeLabel(
                 .graphicsLayer { this.alpha = alpha }
                 .semantics { liveRegion = LiveRegionMode.Polite },
         shape = LumaTheme.shapes.pill,
-        color = if (tight) LumaTheme.colors.errorContainer else LumaTheme.colors.surfaceRaised,
+        color = LumaTheme.colors.surfaceRaised,
     ) {
         LumaText(
             (if (tight) "Low resolution · " else "") +
                 "${formatPx(size.width)} × ${formatPx(size.height)}",
             style = LumaTheme.typography.bodyNumeric,
-            color = if (tight) LumaTheme.colors.error else LumaTheme.colors.content,
+            color = LumaTheme.colors.content,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
         )
     }

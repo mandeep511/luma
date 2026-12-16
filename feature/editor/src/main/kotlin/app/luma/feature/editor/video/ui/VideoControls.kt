@@ -69,15 +69,24 @@ internal fun VideoControls(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (suggestion == null && !suggestionLoading) {
+                LumaButton(
+                    "Find moment",
+                    onClick = onRequestSuggestion,
+                    leadingIcon = VideoGlyphs.Motion,
+                    style = LumaButtonStyle.Text,
+                    size = LumaButtonSize.Compact,
+                    modifier = Modifier.weight(3f, fill = false),
+                )
+            }
             Spacer(Modifier.weight(1f))
-            val trimmed by remember(session) { derivedStateOf { !session.edit.isFullClip } }
-            LumaButton(
-                "Reset",
-                onClick = session::resetTrim,
-                style = LumaButtonStyle.Text,
-                size = LumaButtonSize.Compact,
-                enabled = trimmed,
-            )
+            if (!session.history.present.isFullClip) {
+                LumaIconButton(
+                    icon = LumaIcons.Reset,
+                    contentDescription = "Reset trim",
+                    onClick = session::resetTrim,
+                )
+            }
             LumaIconButton(
                 icon = VideoGlyphs.Loop,
                 contentDescription =
@@ -86,7 +95,26 @@ internal fun VideoControls(
                 tint = if (loopSelection) LumaTheme.colors.accent else LumaTheme.colors.content,
             )
         }
-        VideoSuggestionRow(suggestion, suggestionLoading, onRequestSuggestion, onUseSuggestion)
+        val committed = session.history.present
+        val treatment = committed.treatment
+        val required = committed.outputTreatment.needsProcessing
+        if (!committed.isFullClip)
+            LumaSwitchRow(
+                title = "Precise cut",
+                checked = treatment.precise || required,
+                enabled = !required,
+                onCheckedChange = { session.setTreatment(treatment.copy(precise = it)) },
+                supporting =
+                    when {
+                        required -> "Your edits already require rendering."
+                        treatment.precise -> "Cut at the selection. Saving takes longer."
+                        else -> "Fast copy may start at an earlier keyframe."
+                    },
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+        if (suggestionLoading || suggestion != null) {
+            VideoSuggestionRow(suggestion, suggestionLoading, onRequestSuggestion, onUseSuggestion)
+        }
         Spacer(Modifier.height(4.dp))
     }
 }
@@ -130,24 +158,29 @@ private fun TrimPoint(
 /** Sound is its own small tool: one decision, stated in terms of what the copy keeps. */
 @Composable
 internal fun VideoSoundPanel(info: VideoSourceInfo, session: VideoEditSession) {
+    val hasClipAudio =
+        info.hasAudio || session.history.present.treatment.reel.clips.any { it.hasAudio }
+    val treatment = session.history.present.treatment
     val muted by remember(session) { derivedStateOf { session.edit.muted } }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
         LumaSwitchRow(
             title = "Mute sound",
             checked = muted,
-            enabled = info.hasAudio,
+            enabled = hasClipAudio,
             supporting =
                 when {
-                    !info.hasAudio -> "This clip has no audio track"
-                    muted -> "The copy has no sound"
+                    !hasClipAudio -> "This clip has no audio track"
+                    muted ->
+                        if (treatment.reel.music == null) "The copy has no sound" else "Music only"
+                    treatment.level != 100 -> "Original sound at ${treatment.level}%"
                     else -> "The copy keeps the original sound"
                 },
             icon = if (muted) VideoGlyphs.Muted else VideoGlyphs.Sound,
             onCheckedChange = session::setMuted,
         )
+        if (hasClipAudio && !muted) VideoLevelPanel(session)
         LumaText(
-            if (info.hasAudio) "Your original keeps its sound."
-            else "There is no audio to keep.",
+            if (hasClipAudio) "Your original keeps its sound." else "There is no audio to keep.",
             style = LumaTheme.typography.caption,
             color = LumaTheme.colors.contentSecondary,
             modifier = Modifier.padding(top = 12.dp),
@@ -197,7 +230,9 @@ internal fun VideoOrientPanel(info: VideoSourceInfo, session: VideoEditSession) 
             )
         }
         LumaText(
-            "Saved size: $width × $height. Original quality is preserved.",
+            if (session.history.present.outputTreatment.requiresRender)
+                "The copy will be rendered with your edits."
+            else "Saved size: $width × $height. Original quality is preserved.",
             style = LumaTheme.typography.caption,
             color = LumaTheme.colors.contentSecondary,
             modifier = Modifier.padding(top = 12.dp),
@@ -268,12 +303,6 @@ private fun VideoSuggestionRow(
                     )
                 },
             )
-        else ->
-            LumaListRow(
-                title = "Suggest a moment",
-                leading = { LumaIconWell(VideoGlyphs.Motion, size = 28.dp) },
-                onClick = onRequest,
-                showChevron = true,
-            )
+        else -> Unit
     }
 }

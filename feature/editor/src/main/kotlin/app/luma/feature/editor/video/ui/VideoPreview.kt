@@ -14,7 +14,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -23,9 +22,10 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
@@ -70,9 +70,11 @@ internal fun VideoPreview(
 ) {
     LaunchedEffect(player, info.id) {
         val initial = session.edit
+        player.updateTreatment(info, initial.treatment, initial.rotationDelta)
         player.bind(info, initial.muted, initial.startMs, initial.endMs)
         snapshotFlow { session.edit }
             .collect { e ->
+                player.updateTreatment(info, e.treatment, e.rotationDelta)
                 player.setRange(e.startMs, e.endMs)
                 player.isMuted = e.muted
             }
@@ -85,22 +87,26 @@ internal fun VideoPreview(
     }
     val colors = LumaTheme.colors
     val rotation by remember(session) { derivedStateOf { session.edit.rotationDelta } }
+    val treatment by remember(session) { derivedStateOf { session.edit.treatment } }
+    val (displayWidth, displayHeight) =
+        remember(info, rotation, treatment.crop) {
+            treatment.dimensions(
+                VideoPreviewMath.displayWidth(info.widthPx, info.heightPx, rotation),
+                VideoPreviewMath.displayHeight(info.widthPx, info.heightPx, rotation),
+            )
+        }
     val muted by remember(session) { derivedStateOf { session.edit.muted } }
     Box(
-        modifier
-            .fillMaxSize()
-            .background(colors.mediaStage)
-            .semantics { contentDescription = "Video preview" },
+        modifier.fillMaxSize().background(colors.mediaStage).semantics {
+            contentDescription = "Video preview"
+        },
         contentAlignment = Alignment.Center,
     ) {
         // The media rect: the largest centred box with the clip's aspect. Everything visual lives
         // inside it, so the matte belongs to the editor's canvas rather than to a grey slab.
         Box(
             Modifier.fillMaxSize()
-                .mediaFit(
-                    VideoPreviewMath.displayWidth(info.widthPx, info.heightPx, rotation),
-                    VideoPreviewMath.displayHeight(info.widthPx, info.heightPx, rotation),
-                )
+                .mediaFit(displayWidth, displayHeight)
                 .background(colors.mediaStage)
                 // Video is a thing you tap. The transport controls stay visible, but the picture
                 // itself is a play/pause target, matching every video player people already know.
@@ -115,11 +121,23 @@ internal fun VideoPreview(
                     detectTapGestures { player.togglePlayPause() }
                 }
         ) {
-            // The rotating content sits alone in its own clipped box; the play/pause, time and
-            // error
-            // overlays stay upright outside it.
-            Box(Modifier.fillMaxSize().clipToBounds()) {
-                Box(Modifier.fillMaxSize().mediaRotation(rotation)) {
+            // Read time in draw only. Trim movement never reconstructs an effect chain.
+            Box(
+                Modifier.fillMaxSize().clipToBounds().drawWithContent {
+                    drawContent()
+                    if (treatment.fadeIn || treatment.fadeOut) {
+                        val edit = session.edit
+                        val elapsed = treatment.playbackDuration(player.positionMs - edit.startMs)
+                        val light =
+                            treatment.brightnessAt(
+                                elapsed,
+                                treatment.playbackDuration(edit.selectionMs),
+                            )
+                        if (light < 1f) drawRect(Color.Black, alpha = 1f - light)
+                    }
+                }
+            ) {
+                Box(Modifier.fillMaxSize()) {
                     val surface = player.surfacePlayer
                     if (surface != null && !player.hasError) {
                         PlayerSurface(
@@ -128,7 +146,13 @@ internal fun VideoPreview(
                             surfaceType = SURFACE_TYPE_TEXTURE_VIEW,
                         )
                     }
-                    if (poster != null && !player.hasFirstFrame && !player.hasError) {
+                    if (
+                        poster != null &&
+                            rotation == 0 &&
+                            !treatment.changesPicture &&
+                            !player.hasFirstFrame &&
+                            !player.hasError
+                    ) {
                         Image(
                             bitmap = poster,
                             contentDescription = null,
@@ -268,7 +292,7 @@ private fun VideoStageTime(
  * Sizes the media box to the clip's aspect inside the available space and centres it. One measure
  * per layout; nothing here runs per frame.
  */
-private fun Modifier.mediaFit(widthPx: Int, heightPx: Int): Modifier =
+internal fun Modifier.mediaFit(widthPx: Int, heightPx: Int): Modifier =
     layout { measurable, constraints ->
         val rect =
             VideoPreviewMath.fitRect(
@@ -284,34 +308,3 @@ private fun Modifier.mediaFit(widthPx: Int, heightPx: Int): Modifier =
             placeable.place(rect.left.roundToInt(), rect.top.roundToInt())
         }
     }
-
-/**
- * Rotates the media content inside the already-rotated display rect. A quarter turn measures the
- * content in the *source* aspect (swapped constraints) and rotates it about its centre; the parent
- * clips, so the rotated box lands exactly inside the portrait/landscape rect. Only the picture
- * rotates — the transport controls stay upright outside this modifier.
- */
-private fun Modifier.mediaRotation(degrees: Int): Modifier {
-    val normalized = ((degrees % 360) + 360) % 360
-    return when (normalized) {
-        0 -> this
-        180 -> this.graphicsLayer { rotationZ = 180f }
-        90,
-        270 ->
-            this.then(
-                    Modifier.layout { measurable, constraints ->
-                        val w = constraints.maxHeight
-                        val h = constraints.maxWidth
-                        val placeable = measurable.measure(Constraints.fixed(w, h))
-                        layout(constraints.maxWidth, constraints.maxHeight) {
-                            placeable.place(
-                                (constraints.maxWidth - w) / 2,
-                                (constraints.maxHeight - h) / 2,
-                            )
-                        }
-                    }
-                )
-                .graphicsLayer { rotationZ = normalized.toFloat() }
-        else -> this
-    }
-}

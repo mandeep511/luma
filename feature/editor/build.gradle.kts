@@ -24,6 +24,8 @@ dependencies {
     implementation(libs.androidx.exifinterface)
     // Video trim preview: one ExoPlayer and the Compose surface.
     implementation(libs.androidx.media3.exoplayer)
+    implementation(libs.androidx.media3.transformer)
+    implementation(libs.androidx.media3.effect)
     implementation(libs.androidx.media3.ui.compose)
 
     testImplementation(libs.junit4)

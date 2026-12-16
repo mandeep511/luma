@@ -146,7 +146,7 @@ object CropMath {
         val mw = maxWidth(newRatio, deg, bw, bh)
         // Snap tiny residuals so Original -> 1:1 -> Original returns to the full photo exactly.
         val s = if (zoom > 0.995f) 1f else sqrt(zoom)
-        val w = max(mw * s, MinCropPx)
+        val w = max(mw * s, MinCropPx * max(1f, newRatio)).coerceAtMost(mw)
         out.set(box.cx, box.cy, w, w / newRatio)
         constrain(out, deg, bw, bh)
         return out

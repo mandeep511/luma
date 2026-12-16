@@ -31,6 +31,7 @@ data class VideoEdit(
      * place.
      */
     val rotationDelta: Int = 0,
+    val treatment: VideoTreatment = VideoTreatment(),
 ) {
     val selectionMs: Long
         get() = (endMs - startMs).coerceAtLeast(0L)
@@ -40,7 +41,14 @@ data class VideoEdit(
 
     /** True when this differs from a fresh, full-length, unmuted, unrotated session. */
     val isEdited: Boolean
-        get() = !isFullClip || muted || rotationDelta != 0
+        get() = !isFullClip || muted || rotationDelta != 0 || outputTreatment.requiresRender
+
+    /** A trim preference cannot force a full-length re-encode after resetting the handles. */
+    val outputTreatment: VideoTreatment
+        get() {
+            val output = treatment.forOutput(muted)
+            return if (isFullClip && output.precise) output.copy(precise = false) else output
+        }
 
     fun withStart(ms: Long): VideoEdit = copy(startMs = clampStart(ms))
 
@@ -61,6 +69,7 @@ data class VideoEdit(
         val s = if (snapStart) snap(startMs, frameStepMs) else startMs
         val e = if (snapEnd) snap(endMs, frameStepMs) else endMs
         return VideoEdit.clamp(durationMs, frameStepMs, s, e, muted, rotationDelta)
+            .copy(treatment = treatment)
     }
 
     private fun clampStart(ms: Long): Long {
@@ -247,6 +256,11 @@ class VideoEditSession(
         edit = history.present
     }
 
+    fun setTreatment(value: VideoTreatment) {
+        edit = edit.copy(treatment = value)
+        commit()
+    }
+
     fun setMuted(muted: Boolean) {
         edit = edit.withMuted(muted)
         commit()
@@ -273,13 +287,14 @@ class VideoEditSession(
     fun applyRange(startMs: Long, endMs: Long) {
         edit =
             VideoEdit.clamp(
-                edit.durationMs,
-                edit.frameStepMs,
-                startMs,
-                endMs,
-                edit.muted,
-                edit.rotationDelta,
-            )
+                    edit.durationMs,
+                    edit.frameStepMs,
+                    startMs,
+                    endMs,
+                    edit.muted,
+                    edit.rotationDelta,
+                )
+                .copy(treatment = edit.treatment)
         commit()
     }
 

@@ -3,13 +3,17 @@ package app.luma.feature.editor.data
 import androidx.compose.runtime.Immutable
 import app.luma.core.common.Dispatcher
 import app.luma.core.common.LumaDispatcher
+import app.luma.core.data.api.MediaDetailsRepository
 import app.luma.core.data.api.PeopleRepository
+import app.luma.core.model.CommittedText
 import app.luma.core.model.MediaId
 import app.luma.core.model.NormBox
 import app.luma.feature.editor.recipe.Affine
 import app.luma.feature.editor.recipe.CropBox
 import app.luma.feature.editor.recipe.CropMath
 import app.luma.feature.editor.recipe.Geometry
+import app.luma.feature.editor.recipe.MarkupNode
+import app.luma.feature.editor.recipe.RedactStyle
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
@@ -53,6 +57,9 @@ data class FrameAnalysis(
  */
 interface FrameSubjectSource {
     suspend fun analyze(id: MediaId): FrameAnalysis
+
+    /** Query only on an explicit text action. Never pull transcription into a crop or look. */
+    suspend fun indexedText(id: MediaId): CommittedText? = null
 }
 
 /**
@@ -61,7 +68,12 @@ interface FrameSubjectSource {
  */
 @Inject
 @ContributesBinding(AppScope::class)
-class PeopleFrameSubjectSource(private val people: PeopleRepository) : FrameSubjectSource {
+class PeopleFrameSubjectSource(
+    private val people: PeopleRepository,
+    private val details: MediaDetailsRepository,
+) : FrameSubjectSource {
+    override suspend fun indexedText(id: MediaId): CommittedText? = details.observeText(id).first()
+
     override suspend fun analyze(id: MediaId): FrameAnalysis {
         val faces =
             withTimeoutOrNull(1_500) { people.observeFacesIn(id).first() }
@@ -108,12 +120,64 @@ data class FrameSuggestion(val kind: SuggestionKind, val reason: String, val geo
         get() = kind.title
 }
 
+/** Normalized oriented centres, but rectangle lengths are relative to the long edge. */
+internal fun FrameAnalysis.faceCovers(width: Int, height: Int): List<MarkupNode.Redact> {
+    if (width <= 0 || height <= 0) return emptyList()
+    val edge = max(width, height).toFloat()
+    return subjects
+        .asSequence()
+        .filter { it.kind == SubjectKind.Face }
+        .mapNotNull { subject ->
+            val b = subject.box
+            if (
+                b.left !in 0f..1f ||
+                    b.top !in 0f..1f ||
+                    b.right !in 0f..1f ||
+                    b.bottom !in 0f..1f ||
+                    b.width <= 0f ||
+                    b.height <= 0f
+            )
+                return@mapNotNull null
+            // Give the detector some margin, particularly above the eyes and along the jaw.
+            MarkupNode.Redact(
+                RedactStyle.Solid,
+                (b.left + b.right) / 2f,
+                (b.top + b.bottom) / 2f,
+                max(.004f, b.width * 1.28f * width / edge),
+                max(.004f, b.height * 1.36f * height / edge),
+            )
+        }
+        .distinct()
+        .toList()
+}
+
 /** Suggest frame: detected boxes in, at most three useful candidates out. */
 @Inject
 class FrameSuggester(
     private val source: FrameSubjectSource,
     @Dispatcher(LumaDispatcher.Default) private val cpu: CoroutineDispatcher,
 ) {
+    internal suspend fun textCovers(id: MediaId, width: Int, height: Int): CoverPlan =
+        withTimeoutOrNull(1_500) {
+            val text = source.indexedText(id)
+            withContext(cpu) { text.coverPlan(width, height) }
+        } ?: CoverPlan.Unavailable("Checking text took too long. Try again or draw covers.")
+
+    internal suspend fun meteringSubjects(id: MediaId): FrameAnalysis =
+        try {
+            // Never hold up the whole Look rail for an optional refinement.
+            withTimeoutOrNull(200) { source.analyze(id) } ?: FrameAnalysis.Empty
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            FrameAnalysis.Empty
+        }
+
+    internal suspend fun faceCovers(id: MediaId, width: Int, height: Int): List<MarkupNode.Redact> {
+        val analysis = source.analyze(id)
+        return withContext(cpu) { analysis.faceCovers(width, height) }
+    }
+
     /**
      * Candidates for the oriented [srcW] × [srcH] photo framed as [current]. [lockedRatio] (w / h,
      * base space) is honoured when the user has a lock; otherwise the current frame's shape is

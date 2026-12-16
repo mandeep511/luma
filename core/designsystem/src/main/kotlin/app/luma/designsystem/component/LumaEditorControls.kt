@@ -402,7 +402,7 @@ fun LumaRatioTile(
     Column(
         modifier
             .widthIn(min = 52.dp)
-            .heightIn(min = 72.dp)
+            .heightIn(min = 60.dp)
             .background(if (selected) colors.accentContainer else colors.surface, shape)
             .border(1.dp, if (selected) colors.accentContainer else colors.divider, shape)
             .lumaClickable(shape = shape, role = Role.RadioButton, onClick = onClick)
@@ -422,14 +422,14 @@ fun LumaRatioTile(
                     )
                 }
             }
-            .padding(horizontal = 10.dp, vertical = 10.dp),
+            .padding(horizontal = 2.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
         LumaIcon(icon, null, size = 24.dp)
         if (label != null) {
             Spacer(Modifier.height(6.dp))
-            LumaText(label, style = LumaTheme.typography.body, maxLines = 1)
+            LumaText(label, style = LumaTheme.typography.controlSmallRegular, maxLines = 1)
         }
     }
 }

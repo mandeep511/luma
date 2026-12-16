@@ -1,7 +1,7 @@
 # Photo and video editing interaction upgrades
 
 **Goal:** Make the existing editors quicker to understand and safer to leave, save and resume.
-**Authority:** Owner requested code-first implementation on 4 December; visual study is deferred.
+**Authority:** Owner requested code first and emulator-only visual work. Initial AVD checks are recorded below.
 **Architecture:** Keep native Compose and existing editing/rendering owners. Study Photos 8.1 resources
 and decompiled interaction boundaries as reference; implement independently with Gallery tokens.
 **Brief:** Someone edits a clip or photo before sharing. First feeling: “I can change this safely.”
@@ -11,7 +11,7 @@ The media is the hook; controls expose the next useful action. Dial: 5 / 4 / 7.
 - [x] Video controls: compact precise trim, media-first layout, scoped reset, clear save feedback.
 - [x] Lifecycle: preserve output URI, stop stale draft/plan writes, recover export exceptions,
   preserve a successful saved result while edits continue, and test meaningful failure paths.
-- [ ] Run affected editor tests and compile/lint, review exact changes, update feature evidence.
+- [x] Run affected editor tests and compile/lint, review exact changes, update feature evidence.
 
 Constraints: preserve unrelated dirty work, no physical-device commands, no proprietary code/assets,
 no speculative unsupported tools, no performance claims without measurement. Crop/filter/speed for
@@ -24,9 +24,9 @@ while a draft write is queued; unchanged exit; saved copy remains accessible aft
 
 Owner's direction: use the supplied Google Photos sources/resources as the reference, upgrade
 Gallery's photo and video editor code, then **visually use Google Photos on the emulator** and fix
-the gaps the comparison exposes. The visual pass is now done on a 4 GB AVD. Implementation is saved
-in the shared dirty main checkout; no commit or release-signed APK is claimed. HEAD at documentation
-checkpoint: `ec3043a4a90da0933ccb09be048008080c393dba`.
+the gaps the comparison exposes. Initial trim/save and frame checks ran on a 4 GB AVD.
+The implementation landed on main in `7a25db13` and `45703cd1`. The
+[13 December report audit](../../development/verification-ledger.md) records the current evidence.
 
 ### Code-first Google Photos-informed pass (4 Dec, after the handoff)
 
@@ -82,8 +82,8 @@ rail rather than a carousel; the render/encode seam (crop, filters, speed, music
 
 Independent source review found and corrected duplicate-exit races, self-canceling/repeated
 snackbars, late export cancellation, inversion of typed trim endpoints, unbounded Look thumbnail
-height, and recovery state resurrecting a successfully saved video. Final editor tests/lint are
-running. Review acceptance covers source mechanisms, not measured UX quality.
+height, and recovery state resurrecting a successfully saved video. Editor debug lint finished
+with 0 errors and 33 warnings. Gesture latency remains unmeasured.
 
 ## File ownership and implementation map
 
@@ -97,23 +97,19 @@ All paths below are under `feature/editor/src/`.
 | Photo/video session and export lifecycle | `main/kotlin/app/luma/feature/editor/EditorViewModel.kt`, `VideoEditorViewModel.kt` | `EditorLifecycleTest`, `VideoEditorViewModelTest` |
 | Coalesced recovery persistence and checked file publication | `main/kotlin/app/luma/feature/editor/EditorDraftWriter.kt`, `EditorDraftFiles.kt`, `data/EditorFakes.kt`, `video/VideoDraft.kt` | `EditorDraftWriterTest`, `EditorDraftFilesTest` |
 
-These files overlap earlier dirty work. Inspect current contents and hunks before extending them;
-whole-file diffs against HEAD include work preceding this pass. New helper files are not yet tracked.
+The helpers are tracked. Check the working tree again before extending these files.
 
 ## Next work, in order
 
-### 1. Close the candidate verification gate
+### 1. Protect the remaining save and recovery boundaries
 
-- [ ] Read the running gate's final exit, test XML and lint report. Do not start another Gradle
-  invocation while one for this checkout is active.
-- [ ] Fix actual compiler/test/lint failures within the candidate; preserve unrelated dirty work.
-- [ ] Record test totals/failures/skips and lint errors/warnings in the verification ledger and
-  handoff. Keep any skipped qualification explicit.
+- [x] Check the completed gate, test XML and lint report. Record totals and skip in the ledger and handoff.
+- [ ] Triage the 33 debug lint warnings, starting with window sizing in EditorRoot. Investigate
+  the skipped crop minimum-edge test separately. Run one Gradle invocation at a time.
 - [ ] Add deterministic lifecycle coverage where a source-only review found a race: completion
   while a cancellation dialog is open; receipt dismissed while draft cleanup waits; retry after
   draft removal failure; rapid repeated Back/Done; Undo to the last exported edit.
-- [ ] Review the final scoped diff and update the feature documentation. Commit only a separable
-  verified group; do not stage the entire existing editor diff by default.
+- [x] Review the scoped implementation and update feature documentation.
 
 Acceptance: editor suite and lint pass; no success reported before publication; saved output can
 be opened; no failed or canceled operation loses the working edit or resurrects a discarded draft.
@@ -128,8 +124,7 @@ be opened; no failed or canceled operation loses the working edit or resurrects 
 - [ ] Walk quick share preparation, careful correction, and interrupted editing end to end.
   Include permissions/storage loss, unsupported media, no audio, failed/empty suggestions,
   canceled export, saved-copy return, process recreation, and editing again after saving.
-- [ ] Produce a capability matrix separating existing behavior, interaction defects, missing
-  backend capability, and device-specific Google features. Do not call unavailable AI tools parity.
+- [x] Record the [capability matrix](../../research/editor-interactions.md#editor-capability-matrix).
 
 Acceptance: every proposed UI control has an implemented backend or a named engine task; each
 flow has a reversible exit and an honest failure/unsupported route.

@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,6 +35,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.luma.designsystem.component.LumaAdjustmentSlider
 import app.luma.designsystem.component.LumaButton
 import app.luma.designsystem.component.LumaButtonSize
 import app.luma.designsystem.component.LumaButtonStyle
@@ -42,6 +44,8 @@ import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.icons.LumaIcons
 import app.luma.designsystem.theme.LumaTheme
 import app.luma.feature.editor.EditorSession
+import app.luma.feature.editor.recipe.AdjustParam
+import kotlin.math.roundToInt
 
 /**
  * The Look rail: measured Auto first, then seven fixed looks. Each tile uses the real preview,
@@ -58,7 +62,12 @@ fun LookPanel(
     modifier: Modifier = Modifier,
 ) {
     val looks = remember(auto) { listOfNotNull(auto) + EditLooks.fixed }
-    val current = session.adjustmentsSnapshot()
+    val current = session.history.present.recipe.adjustments
+    val selected =
+        remember(looks, current) {
+            looks.firstOrNull { it.values == current }
+                ?: looks.firstOrNull { it.strengthFor(current) != null }
+        }
     Column(modifier.fillMaxWidth()) {
         LazyRow(
             Modifier.fillMaxWidth(),
@@ -69,13 +78,15 @@ fun LookPanel(
                 LookTile(
                     look = look,
                     bitmap = previews[look.name],
-                    selected = current == look.values,
+                    selected = selected == look,
                     loading = loading && previews[look.name] == null,
                     onClick = { onApply(look) },
                 )
             }
         }
-        val selected = looks.firstOrNull { it.values == current }
+        if (selected != null && !selected.values.isNeutral) {
+            LookStrength(session, selected)
+        }
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -111,6 +122,7 @@ fun LookPanel(
                 size = LumaButtonSize.Compact,
                 enabled = !current.isNeutral,
             )
+            PhotoPresets(session)
         }
     }
 }
@@ -196,4 +208,39 @@ private fun LookTile(
             overflow = TextOverflow.Ellipsis,
         )
     }
+}
+
+@Composable
+private fun LookStrength(session: EditorSession, look: EditLook) {
+    val open = remember(session) { BooleanArray(1) }
+    val anchor = remember(look) { AdjustParam.entries.maxBy { kotlin.math.abs(look.values[it]) } }
+    fun finish() {
+        if (open[0]) {
+            open[0] = false
+            session.endManipulation()
+        }
+    }
+    DisposableEffect(session) { onDispose { finish() } }
+    LumaAdjustmentSlider(
+        label = look.name + " strength",
+        modifier = Modifier.padding(horizontal = 16.dp),
+        valueRange = 0f..100f,
+        neutral = 100f,
+        value = { (100f * session.adjust(anchor) / look.values[anchor]).coerceIn(0f, 100f) },
+        valueText = { it.roundToInt().toString() + "%" },
+        onValueChangeStarted = {
+            session.comparing = false
+            if (!open[0]) {
+                open[0] = true
+                session.beginManipulation()
+            }
+        },
+        onValueChange = { amount ->
+            for (param in AdjustParam.entries) session.setAdjust(
+                param,
+                look.values[param] * (amount / 100f),
+            )
+        },
+        onValueChangeFinished = ::finish,
+    )
 }

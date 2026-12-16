@@ -129,6 +129,52 @@ private class ShaderAdjustRenderer(private val bitmap: Bitmap) : AdjustRenderer 
             params[AdjustParam.Whites.ordinal],
             params[AdjustParam.Blacks.ordinal],
         )
+        val mixer = AdjustMath.mixerActive(params)
+        shader.setFloatUniform(
+            "curveMix",
+            params[AdjustParam.CurveLow.ordinal],
+            params[AdjustParam.CurveMid.ordinal],
+            params[AdjustParam.CurveHigh.ordinal],
+            if (mixer) 1f else 0f,
+        )
+        if (mixer) {
+            shader.setFloatUniform(
+                "band0",
+                params[AdjustParam.RedHue.ordinal],
+                params[AdjustParam.RedSaturation.ordinal],
+                params[AdjustParam.RedLightness.ordinal],
+            )
+            shader.setFloatUniform(
+                "band1",
+                params[AdjustParam.YellowHue.ordinal],
+                params[AdjustParam.YellowSaturation.ordinal],
+                params[AdjustParam.YellowLightness.ordinal],
+            )
+            shader.setFloatUniform(
+                "band2",
+                params[AdjustParam.GreenHue.ordinal],
+                params[AdjustParam.GreenSaturation.ordinal],
+                params[AdjustParam.GreenLightness.ordinal],
+            )
+            shader.setFloatUniform(
+                "band3",
+                params[AdjustParam.CyanHue.ordinal],
+                params[AdjustParam.CyanSaturation.ordinal],
+                params[AdjustParam.CyanLightness.ordinal],
+            )
+            shader.setFloatUniform(
+                "band4",
+                params[AdjustParam.BlueHue.ordinal],
+                params[AdjustParam.BlueSaturation.ordinal],
+                params[AdjustParam.BlueLightness.ordinal],
+            )
+            shader.setFloatUniform(
+                "band5",
+                params[AdjustParam.MagentaHue.ordinal],
+                params[AdjustParam.MagentaSaturation.ordinal],
+                params[AdjustParam.MagentaLightness.ordinal],
+            )
+        }
         val save = canvas.save()
         canvas.concat(matrix)
         canvas.drawRect(0f, 0f, w, h, paint)

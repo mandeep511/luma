@@ -1,12 +1,11 @@
 package app.luma.feature.editor.video.ui
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import app.luma.designsystem.component.LumaSavedActions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -62,21 +61,11 @@ internal fun VideoFramePanel(
                     modifier = Modifier.padding(top = 2.dp),
                 )
                 Spacer(Modifier.height(14.dp))
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    LumaButton(
-                        "View photo",
-                        onClick = { onViewPhoto(saved) },
-                        modifier = Modifier.weight(1f),
-                    )
-                    LumaButton(
-                        "Done",
-                        onClick = onDismissReceipt,
-                        style = LumaButtonStyle.Secondary,
-                    )
-                }
+                LumaSavedActions(saved.uri, "image/jpeg", "View photo") { onViewPhoto(saved) }
+                LumaButton(
+                    "Done", onClick = onDismissReceipt, style = LumaButtonStyle.Text,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
             else -> {
                 LumaText("Save this frame", style = LumaTheme.typography.headline)

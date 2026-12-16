@@ -24,6 +24,18 @@ class CoreRecipeMappingTest {
         )
 
     @Test
+    fun curveAndEveryMixerChannelSurviveSharedAndJsonRoundTrips() {
+        val values = FloatArray(Adjustments.Count) { (it + 1f) / Adjustments.Count }
+        val edit = EditRecipe(adjustments = Adjustments.of(values))
+        val core = CoreRecipeMapping.toCore(edit, "fp")
+        assertEquals(
+            CoreRecipeMapping.Decoded.Ok(edit),
+            CoreRecipeMapping.fromCore(core, emptyList()),
+        )
+        assertEquals(edit to "fp", RecipeCodec.decode(RecipeCodec.encode(edit, "fp")))
+    }
+
+    @Test
     fun adjustParamsMatchTheSharedModelByName() {
         assertEquals(AdjustParam.entries.map { it.name }, CoreAdjustParam.entries.map { it.name })
     }

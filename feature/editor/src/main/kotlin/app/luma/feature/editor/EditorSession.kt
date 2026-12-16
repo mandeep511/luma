@@ -12,7 +12,6 @@ import androidx.compose.runtime.setValue
 import app.luma.feature.editor.recipe.AdjustParam
 import app.luma.feature.editor.recipe.Adjustments
 import app.luma.feature.editor.recipe.AspectChoice
-
 import app.luma.feature.editor.recipe.CropBox
 import app.luma.feature.editor.recipe.CropMath
 import app.luma.feature.editor.recipe.EditHistory
@@ -311,7 +310,17 @@ class EditorSession(
 
     // ---- markup (commit-level) ----
 
-    /** Adds a finished shape: one undo step. */
+    /** Apply all detected covers as a single reversible edit. */
+    internal fun addCovers(covers: List<MarkupNode.Redact>): Int {
+        val existing = markup.filterIsInstance<MarkupNode.Redact>().toHashSet()
+        val additions = covers.filter { existing.add(it) }
+        if (additions.isNotEmpty()) {
+            markup = markup + additions
+            commit()
+        }
+        return additions.size
+    }
+
     fun addMarkup(node: MarkupNode) {
         markup = markup + node
         commit()

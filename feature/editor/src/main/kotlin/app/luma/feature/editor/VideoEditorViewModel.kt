@@ -10,6 +10,7 @@ import app.luma.core.common.LumaError
 import app.luma.core.common.Outcome
 import app.luma.core.data.api.ExportEvent
 import app.luma.core.model.MediaId
+import app.luma.feature.editor.video.SavedFrame
 import app.luma.feature.editor.video.VideoEdit
 import app.luma.feature.editor.video.VideoEditDraft
 import app.luma.feature.editor.video.VideoEditSession
@@ -18,7 +19,6 @@ import app.luma.feature.editor.video.VideoEditorSource
 import app.luma.feature.editor.video.VideoExportRequest
 import app.luma.feature.editor.video.VideoExporter
 import app.luma.feature.editor.video.VideoFrameExport
-import app.luma.feature.editor.video.SavedFrame
 import app.luma.feature.editor.video.VideoMomentAnalyzer
 import app.luma.feature.editor.video.VideoMomentResult
 import app.luma.feature.editor.video.VideoSourceInfo
@@ -28,6 +28,7 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 @Immutable
@@ -103,7 +104,9 @@ class VideoEditorViewModel(
     var frameSaving: Boolean by mutableStateOf(false)
         private set
 
-    /** The last saved frame stays visible as a receipt until it is dismissed or a new save starts. */
+    /**
+     * The last saved frame stays visible as a receipt until it is dismissed or a new save starts.
+     */
     var frameSaved: SavedFrame? by mutableStateOf(null)
         private set
 
@@ -200,13 +203,15 @@ class VideoEditorViewModel(
             val initial =
                 if (draft != null)
                     VideoEdit.clamp(
-                        durationMs = info.durationMs,
-                        frameStepMs = info.frameStepMs,
-                        startMs = draft.startMs,
-                        endMs = draft.endMs,
-                        muted = draft.muted && info.hasAudio,
-                        rotationDelta = draft.rotationDelta,
-                    )
+                            durationMs = info.durationMs,
+                            frameStepMs = info.frameStepMs,
+                            startMs = draft.startMs,
+                            endMs = draft.endMs,
+                            muted =
+                                draft.muted && draft.treatment.reel.clipAudio(info.hasAudio, false),
+                            rotationDelta = draft.rotationDelta,
+                        )
+                        .copy(treatment = draft.treatment)
                 else VideoEdit.initial(info.durationMs, info.frameStepMs)
             val session =
                 VideoEditSession(initial) { e ->
@@ -214,7 +219,7 @@ class VideoEditorViewModel(
                     plan = null
                     planLoading = false
                     planError = null
-                    if (e == savedEdit) {
+                    if (!e.isEdited || e == savedEdit) {
                         draftWriter.submitRemoval(draftToken)
                     } else {
                         draftWriter.submit(
@@ -225,6 +230,7 @@ class VideoEditorViewModel(
                                 endMs = e.endMs,
                                 muted = e.muted,
                                 rotationDelta = e.rotationDelta,
+                                treatment = e.treatment,
                             ),
                         )
                     }
@@ -292,15 +298,22 @@ class VideoEditorViewModel(
         }
     }
 
-    /** Computes a suggestion from sampled frames; never fabricates one. */
+    fun cancelSuggestion() {
+        suggestionJob?.cancel()
+        suggestionLoading = false
+    }
+
+    /** Avoid opening a second frame retriever during filmstrip decoding or encoding. */
     fun requestSuggestion() {
         val ready = ui as? VideoEditorUi.Ready ?: return
-        if (suggestionLoading) return
+        if (suggestionLoading || export is VideoExportUi.Running || frameSaving) return
         suggestionJob?.cancel()
         suggestion = null
         suggestionLoading = true
+        val strip = openJob
         suggestionJob = viewModelScope.launch {
-            suggestion =
+            strip?.join()
+            val result =
                 try {
                     analyzer.analyze(ready.info)
                 } catch (e: kotlinx.coroutines.CancellationException) {
@@ -308,6 +321,9 @@ class VideoEditorViewModel(
                 } catch (e: Exception) {
                     VideoMomentResult.Failed(e.message ?: "The frames couldn't be read.")
                 }
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            if (ui !== ready) return@launch
+            suggestion = result
             suggestionLoading = false
         }
     }
@@ -316,6 +332,7 @@ class VideoEditorViewModel(
     fun saveFrame(positionMs: Long) {
         val id = mediaId ?: return
         if (frameSaving) return
+        cancelSuggestion()
         // Capture the edit's orientation at the tap; the copy should match what the preview shows.
         val rotationDelta = (ui as? VideoEditorUi.Ready)?.session?.edit?.rotationDelta ?: 0
         frameSaving = true
@@ -349,11 +366,17 @@ class VideoEditorViewModel(
     fun exportCopy() {
         val ready = ui as? VideoEditorUi.Ready ?: return
         val id = mediaId ?: return
-        if (export is VideoExportUi.Running) return
+        if (export is VideoExportUi.Running || exiting) return
         val editToSave = ready.session.edit
         val request = editToSave.toRequest()
         export = VideoExportUi.Running("Checking the clip", 0f)
+        val previous = exportJob
+        val analysis = suggestionJob
+        cancelSuggestion()
         exportJob = viewModelScope.launch {
+            // A quick retry must not compete with a cancelled encoder for a hardware codec.
+            previous?.join()
+            analysis?.join()
             var terminal = false
             try {
                 exporter.export(id, request).collect { e ->
@@ -361,7 +384,11 @@ class VideoEditorViewModel(
                     when (e) {
                         is ExportEvent.Running -> {
                             val f = e.progress.fraction ?: 0f
-                            export = VideoExportUi.Running(stageFor(f), f)
+                            export =
+                                VideoExportUi.Running(
+                                    stageFor(f, request.treatment.requiresRender),
+                                    f,
+                                )
                         }
                         is ExportEvent.Done -> {
                             terminal = true
@@ -400,7 +427,7 @@ class VideoEditorViewModel(
     fun cancelExport() {
         if (export !is VideoExportUi.Running) return
         exportJob?.cancel()
-        exportJob = null
+        // Keep the handle until retry or exit joins the pending-row and codec cleanup.
         export = VideoExportUi.Idle
     }
 
@@ -433,11 +460,13 @@ class VideoEditorViewModel(
         }
     }
 
-    private fun VideoEdit.toRequest() = VideoExportRequest(startMs, endMs, muted, rotationDelta)
+    private fun VideoEdit.toRequest() =
+        VideoExportRequest(startMs, endMs, muted, rotationDelta, outputTreatment)
 
-    private fun stageFor(f: Float): String =
+    private fun stageFor(f: Float, render: Boolean): String =
         when {
             f < 0.05f -> "Checking the clip"
+            render && f < 0.8f -> "Rendering video"
             f < 0.12f -> "Reading tracks"
             f < 0.8f -> "Copying the selection"
             f < 0.95f -> "Checking the copy"

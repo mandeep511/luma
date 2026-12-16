@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import app.luma.designsystem.component.LumaSavedActions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
@@ -59,18 +60,15 @@ internal fun VideoExportSheet(
             exportState is VideoExportUi.Done -> {
                 LumaText(exportState.displayName, style = LumaTheme.typography.body)
                 LumaText(
-                    "Saved to ${VideoExportMath.relativePath(info.relativePath).trimEnd('/')} · " +
-                        "your original is unchanged.",
+                    "Your original is unchanged.",
                     color = LumaTheme.colors.contentSecondary,
                     modifier = Modifier.padding(top = 4.dp),
                 )
                 Spacer(Modifier.height(20.dp))
                 if (exportState.uri.isNotEmpty()) {
-                    LumaButton(
-                        "View copy",
-                        onClick = { onViewCopy(exportState.uri) },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    LumaSavedActions(android.net.Uri.parse(exportState.uri), "video/mp4", "View copy") {
+                        onViewCopy(exportState.uri)
+                    }
                 }
                 LumaButton(
                     "Keep editing",
@@ -129,8 +127,14 @@ internal fun VideoExportSheet(
                     supporting =
                         "${plan.widthPx} × ${plan.heightPx} · " +
                             when {
+                                plan.treatment.reel.music != null -> "Music mix"
+                                plan.treatment.reel.active && plan.audioIncluded -> "Clip audio"
                                 !plan.hasAudio -> "No audio track"
-                                plan.audioIncluded -> "Original sound"
+                                plan.audioIncluded && plan.treatment.level != 100 ->
+                                    "Sound at ${plan.treatment.level}%"
+                                plan.audioIncluded ->
+                                    if (plan.treatment.speed == 1f) "Original sound"
+                                    else "Sound at ${plan.treatment.speed}×"
                                 else -> "Muted"
                             },
                     leading = { LumaIcon(VideoGlyphs.Trim, null) },
@@ -138,8 +142,11 @@ internal fun VideoExportSheet(
                 LumaListRow(
                     title = VideoExportMath.relativePath(info.relativePath).trimEnd('/'),
                     supporting =
-                        plan.estimatedBytes?.let { "About ${formatBytes(it)} · Original quality" }
-                            ?: "Original quality",
+                        if (plan.treatment.requiresRender) "MP4 · Re-encoded for your edits"
+                        else
+                            plan.estimatedBytes?.let {
+                                "About ${formatBytes(it)} · Original quality"
+                            } ?: "Original quality",
                     leading = { LumaIcon(LumaIcons.Folder, null) },
                 )
                 if (plan.keyframeShiftMs >= 50L) {

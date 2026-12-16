@@ -18,13 +18,17 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selectableGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -46,6 +50,7 @@ import app.luma.feature.editor.recipe.MarkupLimits
 import app.luma.feature.editor.recipe.MarkupNode
 import app.luma.feature.editor.recipe.RedactStyle
 import app.luma.feature.editor.ui.EditorGlyphs
+import kotlinx.coroutines.launch
 
 private val RedactStyles = RedactStyle.entries.toList()
 private val RedactLabels = listOf("Solid", "Pixelate", "Blur")
@@ -61,6 +66,8 @@ internal fun MarkupPanel(
     session: EditorSession,
     tools: MarkupTools,
     modifier: Modifier = Modifier,
+    coverFaces: (suspend () -> String)? = null,
+    coverText: (suspend () -> String)? = null,
 ) {
     val spacing = LumaTheme.spacing
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(spacing.m)) {
@@ -103,6 +110,50 @@ internal fun MarkupPanel(
                 style = LumaTheme.typography.caption,
                 color = LumaTheme.colors.contentSecondary,
             )
+            if (coverFaces != null && tools.redactStyle == RedactStyle.Solid) {
+                val scope = rememberCoroutineScope()
+                var pending by remember(session) { mutableStateOf<String?>(null) }
+                var feedback by remember(session) { mutableStateOf("") }
+                var checkedHistory by remember(session) { mutableStateOf(session.history) }
+                fun check(target: String, action: suspend () -> String) {
+                    if (pending != null) return
+                    pending = target
+                    tools.selected = null
+                    scope.launch {
+                        try {
+                            feedback = action()
+                            checkedHistory = session.history
+                        } finally {
+                            pending = null
+                        }
+                    }
+                }
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                ) {
+                    LumaButton(
+                        text = "Cover faces",
+                        enabled = pending == null,
+                        onClick = { check("faces", coverFaces) },
+                    )
+                    if (coverText != null) {
+                        LumaButton(
+                            text = "Cover text",
+                            enabled = pending == null,
+                            onClick = { check("text", coverText) },
+                        )
+                    }
+                }
+                LumaText(
+                    pending?.let { "Checking $it…" }
+                        ?: feedback.takeIf { it.isNotEmpty() && checkedHistory === session.history }
+                        ?: "Uses indexed detections. Check for misses before sharing.",
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    style = LumaTheme.typography.caption,
+                    color = LumaTheme.colors.contentSecondary,
+                )
+            }
         } else {
             ColorRow(tools)
             LumaSegmentedControl(

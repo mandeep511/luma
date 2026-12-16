@@ -1,13 +1,14 @@
 package app.luma.feature.editor.adjust
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
@@ -28,6 +29,7 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.dp
 import app.luma.designsystem.component.LumaAdjustmentSlider
 import app.luma.designsystem.component.LumaButton
 import app.luma.designsystem.component.LumaButtonSize
@@ -39,11 +41,15 @@ import app.luma.feature.editor.EditorSession
 import app.luma.feature.editor.recipe.AdjustGroup
 import app.luma.feature.editor.recipe.AdjustParam
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 private val Groups = AdjustGroup.entries
 private val GroupLabels = Groups.map { it.label }
 private val ParamsByGroup: Map<AdjustGroup, List<AdjustParam>> =
     AdjustParam.entries.groupBy { it.group }
+
+private val MixerBands = ParamsByGroup.getValue(AdjustGroup.Mixer).chunked(3)
+private val MixerControls = listOf("Hue", "Saturation", "Lightness")
 
 /**
  * Adjust mode controls under the canvas: group switch, a chip per parameter of the group (a dot
@@ -88,29 +94,86 @@ fun AdjustPanel(session: EditorSession, modifier: Modifier = Modifier) {
             },
             modifier = Modifier.fillMaxWidth(),
         )
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(spacing.s),
-        ) {
-            for (p in params) {
-                key(p) {
-                    ParamChip(
-                        session = session,
-                        param = p,
-                        selected = p == param,
-                        onSelect = { paramOrdinal = p.ordinal },
+        if (group == AdjustGroup.Mixer) {
+            val index = params.indexOf(param)
+            val channel = index % 3
+            val band = index / 3
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(spacing.s),
+            ) {
+                MixerBands.forEachIndexed { i, controls ->
+                    val edited by
+                        remember(session, controls) {
+                            derivedStateOf { controls.any { session.adjust(it) != 0f } }
+                        }
+                    val label = controls.first().label.substringBefore(' ')
+                    LumaFilterChip(
+                        label = if (edited) "$label •" else label,
+                        selected = i == band,
+                        onSelectedChange = { paramOrdinal = controls[channel].ordinal },
+                        modifier = Modifier.semantics { if (edited) stateDescription = "Edited" },
                     )
                 }
+            }
+            LumaSegmentedControl(
+                labels = MixerControls,
+                selectedIndex = channel,
+                onSelect = { paramOrdinal = MixerBands[band][it].ordinal },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        } else {
+            key(group) {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(spacing.s),
+                ) {
+                    for (p in params) {
+                        ParamChip(
+                            session = session,
+                            param = p,
+                            selected = p == param,
+                            onSelect = { paramOrdinal = p.ordinal },
+                        )
+                    }
+                }
+            }
+            if (param in AdjustParam.CurveLow..AdjustParam.CurveHigh) {
+                CurveGraph(session, param)
             }
         }
         key(param) { ParamSlider(session, param, open) }
         Row(
-            Modifier.fillMaxWidth(),
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(spacing.xs),
         ) {
             ResetButtons(session, param)
-            Spacer(Modifier.weight(1f))
+            StepButton(session, param, -1)
+            StepButton(session, param, 1)
+        }
+    }
+}
+
+@Composable
+private fun CurveGraph(session: EditorSession, param: AdjustParam) {
+    val accent = LumaTheme.colors.accent
+    Canvas(Modifier.fillMaxWidth().height(64.dp).padding(6.dp)) {
+        val low = session.adjust(AdjustParam.CurveLow)
+        val mid = session.adjust(AdjustParam.CurveMid)
+        val high = session.adjust(AdjustParam.CurveHigh)
+        var last = Offset(0f, size.height)
+        drawLine(accent.copy(alpha = 0.35f), last, Offset(size.width, 0f), density)
+        for (i in 1..128) {
+            val x = i / 128f
+            val y = x + AdjustMath.curveDelta(x, low, mid, high)
+            val point = Offset(size.width * x, size.height * (1f - y))
+            drawLine(accent, last, point, 2f * density)
+            if (i % 32 == 0 && i < 128) {
+                val selected = i / 32 == param.ordinal - AdjustParam.CurveLow.ordinal + 1
+                drawCircle(accent, (if (selected) 5f else 3f) * density, point)
+            }
+            last = point
         }
     }
 }
@@ -167,6 +230,33 @@ private fun ParamSlider(session: EditorSession, param: AdjustParam, open: Boolea
                 session.endManipulation()
             }
         },
+    )
+}
+
+@Composable
+private fun StepButton(session: EditorSession, param: AdjustParam, delta: Int) {
+    val increase = delta > 0
+    val enabled by
+        remember(session, param, delta) {
+            derivedStateOf { session.adjust(param) * delta < 1f }
+        }
+    LumaButton(
+        text = if (increase) "+1" else "−1",
+        onClick = {
+            session.comparing = false
+            session.beginManipulation()
+            val points = (session.adjust(param) * 100f).roundToInt()
+            session.setAdjust(param, (points + delta) / 100f)
+            session.endManipulation()
+        },
+        enabled = enabled,
+        style = LumaButtonStyle.Secondary,
+        size = LumaButtonSize.Compact,
+        modifier =
+            Modifier.semantics {
+                contentDescription =
+                    (if (increase) "Increase " else "Decrease ") + param.label + " by one"
+            },
     )
 }
 

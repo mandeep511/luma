@@ -8,7 +8,6 @@ import kotlin.math.sqrt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Ignore
 import org.junit.Test
 
 class CropMathTest {
@@ -425,12 +424,6 @@ class CropMathTest {
         assertBox(CropBox(2000f, 1500f, 2250f, 3000f), portrait, 1e-2f)
     }
 
-    @Ignore(
-        "BUG: CropMath.reproject enforces MinCropPx on the width only " +
-            "(w = max(mw * s, MinCropPx); h = w / newRatio), so for a landscape ratio the short " +
-            "edge drops below MinCropPx: a 32x32 crop on 4000x3000 switched to 16:9 becomes " +
-            "about 42.7x24. HandleDrag gets this right with minFrame * max(1, ratio)."
-    )
     @Test
     fun reprojectKeepsMinimumEdge() {
         val tiny = CropBox(2000f, 1500f, CropMath.MinCropPx, CropMath.MinCropPx)

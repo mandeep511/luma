@@ -50,6 +50,7 @@ enum class AdjustGroup(val label: String) {
     Light("Light"),
     Color("Colour"),
     Detail("Detail"),
+    Mixer("Mixer"),
 }
 
 enum class AdjustParam(val label: String, val group: AdjustGroup) {
@@ -65,6 +66,27 @@ enum class AdjustParam(val label: String, val group: AdjustGroup) {
     Vibrance("Vibrance", AdjustGroup.Color),
     Sharpness("Sharpness", AdjustGroup.Detail),
     Vignette("Vignette", AdjustGroup.Detail),
+    CurveLow("Low curve", AdjustGroup.Light),
+    CurveMid("Mid curve", AdjustGroup.Light),
+    CurveHigh("High curve", AdjustGroup.Light),
+    RedHue("Red hue", AdjustGroup.Mixer),
+    RedSaturation("Red saturation", AdjustGroup.Mixer),
+    RedLightness("Red lightness", AdjustGroup.Mixer),
+    YellowHue("Yellow hue", AdjustGroup.Mixer),
+    YellowSaturation("Yellow saturation", AdjustGroup.Mixer),
+    YellowLightness("Yellow lightness", AdjustGroup.Mixer),
+    GreenHue("Green hue", AdjustGroup.Mixer),
+    GreenSaturation("Green saturation", AdjustGroup.Mixer),
+    GreenLightness("Green lightness", AdjustGroup.Mixer),
+    CyanHue("Cyan hue", AdjustGroup.Mixer),
+    CyanSaturation("Cyan saturation", AdjustGroup.Mixer),
+    CyanLightness("Cyan lightness", AdjustGroup.Mixer),
+    BlueHue("Blue hue", AdjustGroup.Mixer),
+    BlueSaturation("Blue saturation", AdjustGroup.Mixer),
+    BlueLightness("Blue lightness", AdjustGroup.Mixer),
+    MagentaHue("Magenta hue", AdjustGroup.Mixer),
+    MagentaSaturation("Magenta saturation", AdjustGroup.Mixer),
+    MagentaLightness("Magenta lightness", AdjustGroup.Mixer),
 }
 
 /**

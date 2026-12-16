@@ -102,6 +102,34 @@ object AdjustMath {
     @Suppress("NOTHING_TO_INLINE")
     private inline fun contrast(x: Float, c: Float): Float = x + c * (x * x * (3f - 2f * x) - x)
 
+    // At most 2 * 0.08 * 4 * 1.5 slope change, so even opposing points stay monotone.
+    internal const val CURVE_GAIN = 0.08f
+    internal const val HUE_GAIN = 0.5f // 30 degrees in sixty-degree sectors
+    internal const val LIGHTNESS_GAIN = 0.25f
+
+    internal fun curveDelta(x: Float, low: Float, mid: Float, high: Float): Float {
+        val t = x.coerceIn(0f, 1f) * 4f
+        return CURVE_GAIN *
+            when {
+                t < 1f -> low * smoothstep(0f, 1f, t)
+                t < 2f -> low + (mid - low) * smoothstep(1f, 2f, t)
+                t < 3f -> mid + (high - mid) * smoothstep(2f, 3f, t)
+                else -> high * (1f - smoothstep(3f, 4f, t))
+            }
+    }
+
+    internal fun mixerActive(params: FloatArray): Boolean {
+        for (i in AdjustParam.RedHue.ordinal..AdjustParam.MagentaLightness.ordinal) {
+            if (params[i] != 0f) return true
+        }
+        return false
+    }
+
+    private fun hueChannel(hue: Float): Float {
+        val t = if (hue >= 6f) hue - 6f else hue
+        return (kotlin.math.abs(t - 3f) - 1f).coerceIn(0f, 1f)
+    }
+
     @Suppress("NOTHING_TO_INLINE")
     private inline fun quantize(x: Float): Int {
         val v = (x * 255f + 0.5f).toInt()
@@ -142,6 +170,12 @@ object AdjustMath {
         val bl = params[AdjustParam.Blacks.ordinal]
         val sat1 = 1f + params[AdjustParam.Saturation.ordinal]
         val vib = params[AdjustParam.Vibrance.ordinal]
+        val low = params[AdjustParam.CurveLow.ordinal]
+        val mid = params[AdjustParam.CurveMid.ordinal]
+        val high = params[AdjustParam.CurveHigh.ordinal]
+        val curve = low != 0f || mid != 0f || high != 0f
+        val mixer = mixerActive(params)
+        val firstBand = AdjustParam.RedHue.ordinal
         val vig = params[AdjustParam.Vignette.ordinal]
         val vigTarget = if (vig > 0f) 0f else 1f
         val vigAmt = if (vig > 0f) vig * VIG_DARK else -vig * VIG_LIGHT
@@ -222,6 +256,50 @@ object AdjustMath {
                     r = lum + (r - lum) * k
                     g = lum + (g - lum) * k
                     b = lum + (b - lum) * k
+                }
+                // 8a. Piecewise smooth luma offsets, anchored at black and white.
+                if (curve) {
+                    val delta = curveDelta(LUMA_R * r + LUMA_G * g + LUMA_B * b, low, mid, high)
+                    r += delta
+                    g += delta
+                    b += delta
+                }
+                // 8b. Interpolate neighbouring HSL bands using the original hue, once.
+                if (mixer) {
+                    val cr = r.coerceIn(0f, 1f)
+                    val cg = g.coerceIn(0f, 1f)
+                    val cb = b.coerceIn(0f, 1f)
+                    val top = max(cr, max(cg, cb))
+                    val bottom = min(cr, min(cg, cb))
+                    val span = top - bottom
+                    if (span > 0.0001f) {
+                        val raw =
+                            when (top) {
+                                cr -> (cg - cb) / span
+                                cg -> 2f + (cb - cr) / span
+                                else -> 4f + (cr - cg) / span
+                            }
+                        val hue = if (raw < 0f) raw + 6f else raw
+                        val sector = hue.toInt().coerceAtMost(5)
+                        val a = firstBand + sector * 3
+                        val z = if (sector == 5) firstBand else a + 3
+                        val t = smoothstep(0f, 1f, hue - sector)
+                        val dh = params[a] + (params[z] - params[a]) * t
+                        val ds = params[a + 1] + (params[z + 1] - params[a + 1]) * t
+                        val dl = params[a + 2] + (params[z + 2] - params[a + 2]) * t
+                        if (dh != 0f || ds != 0f || dl != 0f) {
+                            val shifted = hue + dh * HUE_GAIN
+                            val h = if (shifted < 0f) shifted + 6f else shifted
+                            val l = (top + bottom) * 0.5f
+                            val s = (span * (1f + ds) / (2f * min(l, 1f - l))).coerceAtMost(1f)
+                            val light = (l + dl * span * LIGHTNESS_GAIN).coerceIn(0f, 1f)
+                            val chroma = 2f * min(light, 1f - light) * s
+                            val base = light - chroma * 0.5f
+                            r = base + chroma * hueChannel(h)
+                            g = base + chroma * hueChannel(h + 4f)
+                            b = base + chroma * hueChannel(h + 2f)
+                        }
+                    }
                 }
                 // 9. vignette
                 if (vigAmt != 0f) {

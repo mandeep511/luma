@@ -8,6 +8,17 @@ import org.junit.Test
 
 class LooksTest {
     @Test
+    fun histogramAndAutoIgnoreTransparentMargins() {
+        val pixels = intArrayOf(0, 0x00ffffff, 0xff000000.toInt(), 0xffffffff.toInt())
+        val counts = app.luma.feature.editor.adjust.lumaCounts(pixels)
+        assertEquals(2, counts.sum())
+        assertEquals(1, counts[0])
+        assertEquals(1, counts[255])
+        assertEquals(.5f, LookAnalysis.analyzePixels(pixels).meanLuma, .001f)
+        assertEquals(.5f, LookAnalysis.analyzePixels(IntArray(30)).meanLuma, .001f)
+    }
+
+    @Test
     fun blackAndWhitePixelsSplitTheHistogram() {
         val black = LookAnalysis.analyzePixels(IntArray(100) { 0xFF000000.toInt() })
         assertEquals(0f, black.meanLuma, 0.001f)

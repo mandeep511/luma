@@ -1,6 +1,7 @@
 package app.luma.feature.editor.ui
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -10,9 +11,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selectableGroup
@@ -80,23 +83,26 @@ internal fun FramePanel(
                 }
             }
         } else {
-            Row(
-                Modifier.fillMaxWidth()
-                    .horizontalScroll(androidx.compose.foundation.rememberScrollState())
-                    .semantics { selectableGroup() }
-                    .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                // Natural widths plus a horizontal scroller: at font scale 2.0 the row scrolls
-                // instead of squeezing five labels into unreadable slivers.
-                FreeTile(session, aspect, Modifier.width(62.dp))
-                OriginalTile(session, aspect, Modifier.width(62.dp))
-                SquareTile(session, aspect, Modifier.width(62.dp))
-                FourThreeTile(session, aspect, Modifier.width(62.dp))
-                MoreTile(aspect, onMoreRatios, Modifier.width(62.dp))
-                Spacer(Modifier.width(1.dp).height(40.dp).background(LumaTheme.colors.divider))
-                SwapTile(session, aspect, Modifier.width(56.dp))
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+                val fits = maxWidth >= 318.dp * scale
+                val more = aspect.preset in MorePresets
+                Row(
+                    Modifier.fillMaxWidth()
+                        .then(if (fits && !more) Modifier else Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()))
+                        .semantics { selectableGroup() }
+                        .padding(horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val slot = if (fits && !more) Modifier.weight(1f) else Modifier.width(58.dp * scale)
+                    FreeTile(session, aspect, slot)
+                    OriginalTile(session, aspect, slot)
+                    SquareTile(session, aspect, slot)
+                    FourThreeTile(session, aspect, slot)
+                    MoreTile(aspect, onMoreRatios, if (more) Modifier.width(108.dp * scale) else slot)
+                    SwapTile(session, aspect, slot)
+                }
             }
         }
         Spacer(Modifier.height(16.dp))
@@ -109,17 +115,10 @@ internal fun FramePanel(
             onValueChangeFinished = session::endManipulation,
         )
         Spacer(Modifier.height(8.dp))
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
         Row(
-            Modifier.fillMaxWidth()
-                .then(
-                    if (!grid) {
-                        Modifier.horizontalScroll(
-                                androidx.compose.foundation.rememberScrollState()
-                            )
-                            .padding(horizontal = 16.dp)
-                    } else Modifier
-                ),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()).widthIn(min = maxWidth),
+            horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             LumaToolbarAction(LumaIcons.Rotate90, "Rotate", onClick = { session.rotate() })
@@ -139,16 +138,14 @@ internal fun FramePanel(
             )
             LumaToolbarAction(LumaIcons.Reset, "Reset", onClick = { session.resetGeometry() })
             if (!grid) {
-                // Natural widths in a scrolling rail: "Suggest frame" keeps its whole label instead
-                // of being squeezed off the edge of a narrow phone.
-                Spacer(Modifier.width(8.dp))
-                LumaButton(
-                    text = "Suggest frame",
+                LumaToolbarAction(
+                    LumaIcons.Sparkle,
+                    "Suggest",
+                    modifier = Modifier.semantics { contentDescription = "Suggest frame" },
                     onClick = onSuggestFrame,
-                    style = LumaButtonStyle.Secondary,
-                    leadingIcon = LumaIcons.Sparkle,
                 )
             }
+        }
         }
         if (grid) {
             Spacer(Modifier.height(8.dp))
@@ -177,7 +174,8 @@ private fun FreeTile(session: EditorSession, aspect: AspectChoice, modifier: Mod
 @Composable
 private fun OriginalTile(session: EditorSession, aspect: AspectChoice, modifier: Modifier) =
     LumaRatioTile(
-        label = "Original",
+        label = "As shot",
+        contentDescription = "Original aspect ratio",
         icon = LumaIcons.RatioOriginal,
         selected = aspect.preset == RatioPreset.Original,
         onClick = { session.selectRatio(RatioPreset.Original) },

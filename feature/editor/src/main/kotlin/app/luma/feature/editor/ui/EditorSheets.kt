@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
+import app.luma.designsystem.component.LumaSavedActions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -336,7 +337,7 @@ internal fun ExportSheet(
                 )
             }
             if (state.uri.isNotEmpty()) {
-                LumaButton("Open copy", onClick = onOpenCopy, modifier = Modifier.fillMaxWidth())
+                LumaSavedActions(android.net.Uri.parse(state.uri), "image/*", "Open copy", onOpenCopy)
                 Spacer(Modifier.height(8.dp))
             }
             LumaButton(

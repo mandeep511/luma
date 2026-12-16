@@ -27,6 +27,7 @@ data class VideoEditDraft(
     val muted: Boolean,
     /** Container orientation hint the editor applied; absent in older drafts means 0. */
     val rotationDelta: Int = 0,
+    val treatment: VideoTreatment = VideoTreatment(),
 ) {
     companion object {
         const val VERSION = 1
