@@ -30,6 +30,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.height
 import androidx.compose.ui.unit.width
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -287,6 +288,7 @@ class AllScreenTest {
     private fun show(
         dark: Boolean = false,
         real: Boolean = false,
+        withMemories: Boolean = false,
         picker: AllPhotoPicker? = null,
         firstGrid: ((AllFirstGrid?) -> Unit)? = null,
         onSettings: (() -> Unit)? = {},
@@ -308,6 +310,9 @@ class AllScreenTest {
                     surface = surface,
                     onExitLocked = onExitLocked,
                     onFirstGrid = firstGrid,
+                    memoriesLine = if (withMemories) ({
+                        androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.height(168.dp))
+                    }) else null,
                     onOpenSettings = onSettings,
                     onMoreSettings = onMoreSettings,
                     onOpenRecentlyDeleted = onRecentlyDeleted,
@@ -637,7 +642,7 @@ class AllScreenTest {
      */
     @Test
     fun enteringSelectionDoesNotMoveThePressedPhoto() {
-        show()
+        show(withMemories = true)
         val before =
             rule.onAllNodesWithContentDescription("Photo")[0].fetchSemanticsNode().boundsInRoot
         rule.onAllNodesWithContentDescription("Photo")[0].performTouchInput { longClick() }
@@ -701,7 +706,7 @@ class AllScreenTest {
         rule.waitForIdle()
         // The bar's Open is the full-size reachability path at every density; the tile discs are
         // the direct path, and they now exist on every tile while selecting.
-        rule.onNodeWithText("Open").assertExists().performClick()
+        rule.onNodeWithContentDescription("Open").assertExists().performClick()
         rule.runOnIdle {
             assertEquals(first, opened)
             assertTrue(selection.active)
@@ -715,7 +720,7 @@ class AllScreenTest {
         }
         rule.waitForIdle()
         assertEquals(2, selection.count)
-        rule.onNodeWithText("Open").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Open").assertDoesNotExist()
     }
 
     @Test

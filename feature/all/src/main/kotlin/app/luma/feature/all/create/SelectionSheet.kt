@@ -41,6 +41,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import app.luma.core.imageloading.ThumbnailPipeline
+import app.luma.core.imageloading.compose.ThumbnailPainter
+import app.luma.core.imageloading.compose.thumbnail
+import androidx.compose.ui.draw.paint
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.clipToBounds
@@ -91,15 +96,12 @@ import kotlinx.coroutines.launch
 /** Which inline tray is open below the action rail. At most one; the sheet never stacks panels. */
 private enum class InlinePanel {
     None,
+    Overview,
     Create,
     Collections,
 }
 
-/**
- * Height reserved under the rail for an inline panel. It is laid out whether or not one is open,
- * and sits below the screen edge at rest; 116 dp covers the tallest tray (two 78 dp Create cards)
- * and scales with the font because a 2.0 scale makes those cards taller.
- */
+/** Separate stops for a direct task and a drag to browse all actions. */
 private val SheetTrayReserve = 128.dp
 
 /**
@@ -135,6 +137,7 @@ fun BoxScope.SelectionActionSheet(
     onRetryCollections: () -> Unit,
     onPeekHeight: (Int) -> Unit = {},
     gridPress: Long = 0L,
+    collectionThumbnails: ThumbnailPipeline? = null,
     resolvePhotos: (suspend (List<Long>) -> List<Long>)? = null,
 ) {
     var panel by rememberSaveable { mutableStateOf(InlinePanel.None) }
@@ -155,7 +158,7 @@ fun BoxScope.SelectionActionSheet(
             count in CollageLayout.MIN_PHOTOS..CollageLayout.MAX_PHOTOS
     // Only query a bounded explicit selection while Create is visible. A changed selection
     // immediately invalidates the previous result, even when the total stays the same.
-    val candidates = if (panel == InlinePanel.Create && collageEnabled) {
+    val candidates = if ((panel == InlinePanel.Create || panel == InlinePanel.Overview) && collageEnabled) {
         selection.explicitIds().toList()
     } else emptyList()
     var photos by remember(candidates) {
@@ -173,6 +176,24 @@ fun BoxScope.SelectionActionSheet(
             }
         }
     }
+    val createTools: @Composable () -> Unit = {
+        CreateTray(
+            count = count,
+            photoCount = photos?.size,
+            collageEnabled = collageEnabled && photos.orEmpty().size >= CollageLayout.MIN_PHOTOS,
+            collageAvailable = collageAvailable,
+            allSelected = selection.allSelected,
+            onNewCollection = { if (canAct) namingCollection = true },
+            onCollage = {
+                if (collageEnabled) {
+                    val ids = photos.orEmpty()
+                    if (ids.size < CollageLayout.MIN_PHOTOS) return@CreateTray
+                    selection.clear()
+                    onCreateCollage(ids)
+                }
+            },
+        )
+    }
     val openId = if (canAct) onOpen?.let { selection.onlySelected() } else null
 
     // A fixed band under the rail holds the panel and stays *below the screen* until one opens.
@@ -180,31 +201,45 @@ fun BoxScope.SelectionActionSheet(
     // to fight a height animation, and the card never re-measures under the finger. That double
     // animation (drag + animateContentSize on different curves) was the jank.
     val windowHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
-    val trayReserve =
-        if (creationsAllowed) {
-            val preferred = SheetTrayReserve * LocalDensity.current.fontScale.coerceIn(1f, 1.6f)
-            preferred.coerceAtMost((windowHeight * .24f).coerceAtLeast(88.dp))
-        } else 0.dp
-    val reservePx = with(LocalDensity.current) { trayReserve.toPx() }
-    val viscousPx = with(LocalDensity.current) { LumaLens.VISCOUS_SHEET_DP.dp.toPx() }
-    var offset by remember(reservePx) {
-        mutableFloatStateOf(if (panel == InlinePanel.None) reservePx else 0f)
+    val density = LocalDensity.current
+    val scale = density.fontScale.coerceIn(1f, 1.6f)
+    val hasDestinations = collections.items.isNotEmpty() || collections.failed || !collections.loaded
+    val overview = SheetTrayReserve + (if (hasDestinations) 112.dp else 0.dp) +
+        (if (onMoveToLocked != null) 56.dp else 0.dp)
+    val trayReserve = if (creationsAllowed) {
+        (overview * scale).coerceAtMost((windowHeight * .36f).coerceAtLeast(88.dp))
+    } else 0.dp
+    val reservePx = with(density) { trayReserve.toPx() }
+    fun stop(target: InlinePanel): Float {
+        val height = when (target) {
+            InlinePanel.None -> 0.dp
+            InlinePanel.Create -> SheetTrayReserve * scale
+            InlinePanel.Collections -> 96.dp * scale
+            InlinePanel.Overview -> trayReserve
+        }
+        return with(density) { (trayReserve - height).coerceAtLeast(0.dp).toPx() }
     }
+    var offset by remember(reservePx) { mutableFloatStateOf(stop(panel)) }
     var settling by remember(reservePx) { mutableStateOf<Job?>(null) }
     androidx.compose.runtime.DisposableEffect(reservePx) {
         onDispose { settling?.cancel() }
     }
 
     fun openAt(velocity: Float) {
-        if (panel == InlinePanel.None) panel = InlinePanel.Create
+        if (panel == InlinePanel.None) panel = InlinePanel.Overview
         settling?.cancel()
-        settling = scope.launch { animate(offset, 0f, velocity, motion.sheetSettle) { v, _ -> offset = v } }
+        val target = stop(panel)
+        settling = scope.launch {
+            animate(offset, target, velocity, motion.sheetSettle) { v, _ ->
+                offset = v.coerceIn(target, reservePx)
+            }
+        }
     }
 
     fun closeAt(velocity: Float) {
         settling?.cancel()
         settling = scope.launch {
-            animate(offset, reservePx, velocity, motion.sheetSettle) { v, _ -> offset = v }
+            animate(offset, reservePx, velocity, motion.sheetSettle) { v, _ -> offset = v.coerceIn(0f, reservePx) }
             // The band is fully off-screen now, so dropping its content cannot be seen.
             panel = InlinePanel.None
         }
@@ -215,21 +250,14 @@ fun BoxScope.SelectionActionSheet(
         haptics.perform(view, LumaHapticEvent.Detent)
         // Project like a real sheet: a short flick and a long slow drag reach the same stop.
         val projected = offset + LumaLens.PROJECTION_SECONDS * velocity
-        if (projected < reservePx * 0.55f) openAt(velocity) else closeAt(velocity)
+        if (projected < stop(panel) + (reservePx - stop(panel)) * 0.55f) openAt(velocity) else closeAt(velocity)
     }
 
     fun dragBy(delta: Float) {
         if (reservePx <= 0f) return
         settling?.cancel()
-        val raw = offset + delta
-        offset =
-            when {
-                raw < 0f -> -LumaLens.viscous(-raw, viscousPx)
-                raw > reservePx -> reservePx + LumaLens.viscous(raw - reservePx, viscousPx)
-                else -> raw
-            }
-        // Pulling up composes the panel as it arrives, so the reveal is content, not a blank band.
-        if (delta < 0f && panel == InlinePanel.None) panel = InlinePanel.Create
+        if (delta < 0f && panel == InlinePanel.None) panel = InlinePanel.Overview
+        offset = (offset + delta).coerceIn(stop(panel), reservePx)
     }
 
     fun togglePanel(next: InlinePanel) {
@@ -244,13 +272,13 @@ fun BoxScope.SelectionActionSheet(
     // A drag that starts anywhere on the card moves the sheet once the inner list has hit its own
     // edge; the handle, the header and the rail all feel like one surface.
     val nestedScroll =
-        remember(reservePx) {
+        remember(reservePx, panel) {
             object : NestedScrollConnection {
                 override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                     if (source != NestedScrollSource.UserInput) return Offset.Zero
-                    if (offset <= 0.5f || available.y >= 0f) return Offset.Zero
+                    if (offset <= stop(panel) + 0.5f || available.y >= 0f) return Offset.Zero
                     settling?.cancel()
-                    val target = (offset + available.y).coerceAtLeast(0f)
+                    val target = (offset + available.y).coerceAtLeast(stop(panel))
                     val spent = target - offset
                     offset = target
                     return Offset(0f, spent)
@@ -272,7 +300,7 @@ fun BoxScope.SelectionActionSheet(
                     consumed: Velocity,
                     available: Velocity,
                 ): Velocity {
-                    if (offset > 0.5f) settleRef(available.y)
+                    if (offset > stop(panel) + 0.5f) settleRef(available.y)
                     return Velocity.Zero
                 }
             }
@@ -289,7 +317,6 @@ fun BoxScope.SelectionActionSheet(
             Modifier.align(Alignment.BottomCenter)
                 .widthIn(max = 640.dp)
                 .fillMaxWidth()
-                .navigationBarsPadding()
                 // Layout offset, not a draw-only translation: the band below the fold must not
                 // occupy the grid's touch area while it is hidden. The lambda is read during
                 // layout, so dragging never recomposes the sheet.
@@ -305,8 +332,14 @@ fun BoxScope.SelectionActionSheet(
         color = LumaTheme.colors.surfaceRaised,
         elevation = LumaElevationLevel.Modal,
     ) {
-        Column(Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
             Column(Modifier.fillMaxWidth().onSizeChanged { onPeekHeight(it.height) }) {
+                if (creationsAllowed) {
+                    Box(
+                        Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp)
+                            .size(34.dp, 4.dp).background(LumaTheme.colors.contentSecondary.copy(alpha = .35f), LumaTheme.shapes.pill)
+                    )
+                }
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -336,7 +369,7 @@ fun BoxScope.SelectionActionSheet(
                             Spacer(Modifier.width(6.dp))
                             LumaIcon(
                                 if (panel == InlinePanel.None) LumaIcons.ChevronUp else LumaIcons.ChevronDown,
-                                contentDescription = if (panel == InlinePanel.None) "Show creation tools" else "Hide tools",
+                                contentDescription = if (panel == InlinePanel.None) "Show all actions" else "Hide tools",
                                 size = 18.dp,
                             )
                         }
@@ -344,7 +377,7 @@ fun BoxScope.SelectionActionSheet(
                     if (openId != null && onOpen != null) {
                         LumaIconButton(LumaIcons.FitScreen, stringResource(R.string.all_open), { onOpen(openId) })
                     }
-                    if (space != PhotoSpace.Locked && onMoveToLocked != null) {
+                    if (space != PhotoSpace.Locked && onMoveToLocked != null && panel != InlinePanel.Overview) {
                         LumaIconButton(
                             LumaIcons.Lock,
                             photoActionLabel(PhotoAction.MoveToLocked, space),
@@ -377,25 +410,44 @@ fun BoxScope.SelectionActionSheet(
             ) {
                 when {
                     !creationsAllowed -> Unit
-                    panel == InlinePanel.Create ->
-                        CreateTray(
-                            count = count,
-                            photoCount = photos?.size,
-                            collageEnabled = collageEnabled && photos.orEmpty().size >= CollageLayout.MIN_PHOTOS,
-                            collageAvailable = collageAvailable,
-                            allSelected = selection.allSelected,
-                            onNewCollection = { if (canAct) namingCollection = true },
-                            onCollage = {
-                                if (collageEnabled) {
-                                    val ids = photos.orEmpty()
-                                    if (ids.size < CollageLayout.MIN_PHOTOS) return@CreateTray
-                                    selection.clear()
-                                    onCreateCollage(ids)
+                    panel == InlinePanel.Overview -> {
+                        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                            if (hasDestinations) {
+                                LumaText(
+                                    stringResource(R.string.create_add_to_collection),
+                                    style = LumaTheme.typography.control,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                                )
+                                CollectionTray(
+                                    collections, collectionBusy, onRetryCollections,
+                                    onNewCollection = { namingCollection = true },
+                                    onPick = { closeAt(0f); onAddToCollection(it) },
+                                    thumbnails = collectionThumbnails,
+                                    showNew = false,
+                                )
+                            }
+                            createTools()
+                            if (onMoveToLocked != null) {
+                                Box(Modifier.padding(horizontal = 8.dp)) {
+                                    CreateRow(
+                                        LumaIcons.Lock, photoActionLabel(PhotoAction.MoveToLocked, space),
+                                        "Hide from your library and search", canAct && !selection.allSelected,
+                                        onMoveToLocked,
+                                    )
                                 }
-                            },
-                        )
-                    panel == InlinePanel.Collections ->
+                            }
+                        }
+                    }
+                    panel == InlinePanel.Create -> Column(
+                        Modifier.heightIn(max = SheetTrayReserve * scale).verticalScroll(rememberScrollState())
+                    ) {
+                        createTools()
+                    }
+                    panel == InlinePanel.Collections -> Column(
+                        Modifier.heightIn(max = 96.dp * scale).verticalScroll(rememberScrollState())
+                    ) {
                         CollectionTray(
+                            thumbnails = collectionThumbnails,
                             collections = collections,
                             busy = collectionBusy,
                             onRetry = onRetryCollections,
@@ -405,6 +457,7 @@ fun BoxScope.SelectionActionSheet(
                                 onAddToCollection(collection)
                             },
                         )
+                    }
                 }
             }
         }
@@ -459,7 +512,7 @@ private fun ActionRail(
         ) {
             RailAction(
                 LumaIcons.Share, photoActionLabel(PhotoAction.Share, space), false,
-                canAct && !selection.allSelected, onShare, accent = true, width = width,
+                canAct && !selection.allSelected, onShare, width = width,
             )
             if (creationsAllowed) {
                 RailAction(
@@ -467,7 +520,7 @@ private fun ActionRail(
                     createOpen, canAct, onCreate, width = width,
                 )
                 RailAction(
-                    LumaIcons.Collection, stringResource(R.string.create_add_to_collection),
+                    LumaIcons.Collection, stringResource(R.string.create_add_short),
                     collectionsOpen, canAct, onCollections, width = width,
                 )
             }
@@ -497,7 +550,6 @@ private fun RailAction(
     enabled: Boolean,
     onClick: () -> Unit,
     destructive: Boolean = false,
-    accent: Boolean = false,
     width: androidx.compose.ui.unit.Dp = 78.dp,
 ) {
     val colors = LumaTheme.colors
@@ -507,17 +559,11 @@ private fun RailAction(
             destructive -> colors.error
             else -> colors.content
         }
-    val iconTint = if (enabled && accent) colors.onAccentContainer else content
+    val iconTint = if (enabled && selected) colors.onAccentContainer else content
     val shape = LumaTheme.shapes.card
     Column(
         Modifier.width(width)
             .heightIn(min = 68.dp)
-            .then(
-                when {
-                    selected -> Modifier.background(colors.accentContainer, shape)
-                    else -> Modifier
-                }
-            )
             .lumaClickable(shape = shape, enabled = enabled, onClick = onClick)
             .padding(vertical = 6.dp, horizontal = 2.dp)
             .semantics {
@@ -530,7 +576,7 @@ private fun RailAction(
     ) {
         Box(
             Modifier.size(width = 48.dp, height = 30.dp)
-                .then(if (accent && enabled) Modifier.background(colors.accentContainer, LumaTheme.shapes.pill) else Modifier),
+                .then(if (selected && enabled) Modifier.background(colors.accentContainer, LumaTheme.shapes.pill) else Modifier),
             contentAlignment = Alignment.Center,
         ) {
             LumaIcon(icon, contentDescription = null, tint = iconTint, size = 23.dp)
@@ -560,7 +606,7 @@ private fun CreateTray(
     // The reference's create menu is a list, not a pair of tiles: a 24 dp icon, one line of title,
     // and only the line that is needed. Two full-width rows read as one calm menu and leave the
     // sheet shallower than two cards ever did.
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
         CreateRow(
             icon = LumaIcons.Collection,
             title = stringResource(R.string.create_collection_title),
@@ -674,8 +720,10 @@ private fun CollectionTray(
     onRetry: () -> Unit,
     onNewCollection: () -> Unit,
     onPick: (MediaCollection) -> Unit,
+    thumbnails: ThumbnailPipeline?,
+    showNew: Boolean = true,
 ) {
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 2.dp, bottom = 8.dp)) {
+    Column(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 8.dp)) {
         when {
             busy ->
                 Row(
@@ -726,7 +774,7 @@ private fun CollectionTray(
                             end = 16.dp,
                         ),
                 ) {
-                    item(key = "new", contentType = "new") {
+                    if (showNew) item(key = "new", contentType = "new") {
                         CollectionCard(
                             title = stringResource(R.string.create_new_collection),
                             supporting = null,
@@ -756,6 +804,8 @@ private fun CollectionTray(
                             contentType = { "collection" },
                         ) { collection ->
                             CollectionCard(
+                                cover = collection.cover,
+                                thumbnails = thumbnails,
                                 title = collection.name,
                                 supporting =
                                     pluralStringResource(
@@ -776,6 +826,8 @@ private fun CollectionTray(
 
 @Composable
 private fun CollectionCard(
+    cover: app.luma.core.model.CoverImage? = null,
+    thumbnails: ThumbnailPipeline? = null,
     title: String,
     supporting: String?,
     icon: ImageVector,
@@ -792,7 +844,16 @@ private fun CollectionCard(
             .semantics { contentDescription = title },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        LumaIconWell(icon = icon, size = 40.dp, tint = colors.accent)
+        if (cover != null && thumbnails != null) {
+            val painter = remember(cover) { ThumbnailPainter() }
+            val px = with(LocalDensity.current) { 48.dp.roundToPx() }
+            Box(Modifier.size(48.dp).clip(LumaTheme.shapes.card)
+                .thumbnail(thumbnails, painter, cover.mediaId.value, cover.revision,
+                    cover.rotationDegrees, cover.uri, px)
+                .paint(painter, contentScale = ContentScale.Crop))
+        } else {
+            LumaIconWell(icon = icon, size = 40.dp, tint = colors.accent)
+        }
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
             LumaText(

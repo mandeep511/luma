@@ -54,7 +54,7 @@ import app.luma.core.model.MediaSort
 import app.luma.core.model.PhotoAction
 import app.luma.core.model.PhotoSpace
 import app.luma.core.model.TimelineItem
-import app.luma.designsystem.component.LumaActionBar
+import app.luma.designsystem.component.LumaSelectionDock
 import app.luma.designsystem.component.LumaBottomSheet
 import app.luma.designsystem.component.LumaButton
 import app.luma.designsystem.component.LumaButtonStyle
@@ -612,7 +612,7 @@ private fun SelectionActionBar(
 ) {
     // Share needs concrete uris; a whole-folder inverted selection is too large for an Intent.
     val canAct = selection.count > 0
-    LumaActionBar(modifier = modifier.navigationBarsPadding().padding(bottom = 12.dp)) {
+    LumaSelectionDock(modifier) {
         LumaToolbarAction(
             icon = LumaIcons.Share,
             label = stringResource(R.string.folders_share),

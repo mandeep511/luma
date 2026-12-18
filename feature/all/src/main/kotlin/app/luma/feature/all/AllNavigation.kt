@@ -648,17 +648,9 @@ fun AllScreen(
     // The gesture node is remembered for the screen's life; only its callbacks change, so a
     // selection update mid-drag can never restart the pointer recognizer.
     val gestureHandler = remember { LumaGridGestureHandler() }
-    // Keep the tile under the finger until a long-press range has settled.
-    var selectingByDrag by remember { mutableStateOf(false) }
-    gestureHandler.onLongPress = { index ->
-        val entering = !selection.active
-        gestures.onLongPress(index).also { selectingByDrag = entering && it }
-    }
+    gestureHandler.onLongPress = gestures::onLongPress
     gestureHandler.onDragSelect = gestures::onDragSelect
-    gestureHandler.onDragSelectEnd = {
-        gestures.onDragSelectEnd()
-        selectingByDrag = false
-    }
+    gestureHandler.onDragSelectEnd = gestures::onDragSelectEnd
     gestureHandler.onPinchStart = gestures::onPinchStart
     gestureHandler.onPinch = gestures::onPinch
     gestureHandler.onPinchEnd = gestures::onPinchEnd
@@ -991,28 +983,14 @@ fun AllScreen(
                                                     onExit = { onExitLocked?.invoke() },
                                                 )
                                             }
-                                        } else if (picker == null && selection.active && !selectingByDrag) {
-                                            Spacer(Modifier.height(rootInsets.statusBar + LumaTheme.layout.childAppBarHeight))
                                         } else if (picker == null) {
-                                            // During a range gesture the shelf is inert but keeps its measured size.
+                                            // Selection overlays the title. Never replace the shelf or change
+                                            // its measurement, even after a range gesture ends.
                                             Box(
-                                                Modifier.graphicsLayer {
-                                                        alpha = if (selection.active) 0f else 1f
-                                                    }
-                                                    // The photographic header is not a paging
-                                                    // surface: a horizontal drag that begins on the
-                                                    // title, the Memories shelf or the gap between
-                                                    // them belongs to that region, not to All ↔
-                                                    // Folders ↔ Explore.
-                                                    .rootSwipeGuard()
-                                                    .then(
-                                                        if (selection.active) {
-                                                            Modifier.pointerInput(Unit) {
-                                                                    detectTapGestures {}
-                                                                }
-                                                                .clearAndSetSemantics {}
-                                                        } else Modifier
-                                                    )
+                                                Modifier.rootSwipeGuard().then(
+                                                    if (selection.active) Modifier.clearAndSetSemantics {}
+                                                    else Modifier
+                                                )
                                             ) {
                                                 TitleBlock(
                                                     vm = vm,
@@ -1026,7 +1004,13 @@ fun AllScreen(
                                                     columns = columns,
                                                     showDiscovery = mode,
                                                     memoriesLine = memoriesLine,
+                                                    selecting = selection.active,
                                                 )
+                                                if (selection.active) {
+                                                    Box(Modifier.matchParentSize().pointerInput(Unit) {
+                                                        detectTapGestures {}
+                                                    })
+                                                }
                                             }
                                         }
                                     },
@@ -1198,6 +1182,7 @@ fun AllScreen(
                 creationsAllowed = surface == GridSurface.Library,
                 collageAvailable = onCreateCollage != null,
                 resolvePhotos = vm::collagePhotos,
+                collectionThumbnails = pipeline,
                 // The always-available way into the selection viewer, independent of cell density.
                 // Same contract as the tile's expand affordance: the viewer keeps selection mode
                 // alive whatever happens inside it, so Back lands on a grid still selecting.
@@ -1396,16 +1381,19 @@ private fun TitleBlock(
     columns: Int,
     showDiscovery: ContentMode,
     memoriesLine: (@Composable () -> Unit)? = null,
+    selecting: Boolean = false,
 ) {
     val status by vm.status.collectAsStateWithLifecycle()
     androidx.compose.foundation.layout.Column {
-        AllTitle(
-            mediaCount = layout.mediaCount,
-            access = status.access,
-            onViewOptions = onViewOptions,
-            onChooseMore = onChooseMore,
-            onOpenSettings = onOpenSettings,
-        )
+        Box(Modifier.graphicsLayer { alpha = if (selecting) 0f else 1f }) {
+            AllTitle(
+                mediaCount = layout.mediaCount,
+                access = status.access,
+                onViewOptions = onViewOptions,
+                onChooseMore = onChooseMore,
+                onOpenSettings = onOpenSettings,
+            )
+        }
         memoriesLine?.invoke()
         when (showDiscovery) {
             ContentMode.Discovering -> DiscoveringPlaceholder(columns)

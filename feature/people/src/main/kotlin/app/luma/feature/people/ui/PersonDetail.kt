@@ -64,7 +64,7 @@ import app.luma.core.model.MediaId
 import app.luma.core.model.PersonPhoto
 import app.luma.core.model.PhotoAction
 import app.luma.core.model.PhotoSpace
-import app.luma.designsystem.component.LumaActionBar
+import app.luma.designsystem.component.LumaSelectionDock
 import app.luma.designsystem.component.LumaBanner
 import app.luma.designsystem.component.LumaButton
 import app.luma.designsystem.component.LumaButtonSize
@@ -1067,10 +1067,7 @@ private fun SelectionBar(
     onTrash: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    LumaActionBar(
-        modifier =
-            modifier.padding(WindowInsets.navigationBars.asPaddingValues()).padding(bottom = 12.dp)
-    ) {
+    LumaSelectionDock(modifier) {
         LumaToolbarAction(
             LumaIcons.Share,
             photoActionLabel(PhotoAction.Share, PhotoSpace.Library),

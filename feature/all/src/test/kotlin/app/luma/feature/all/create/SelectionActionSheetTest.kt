@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -76,6 +77,19 @@ class SelectionActionSheetTest {
         rule.waitForIdle()
         rule.onNodeWithText("Collage").assertDoesNotExist()
         rule.onNodeWithText("Share").assertIsDisplayed()
+        assertEquals(listOf(1L), selection.explicitIds().toList())
+    }
+
+    @Test
+    fun overviewOffersMoreThanCreateAndClosesWithoutClearingSelection() {
+        val selection = SelectionState().apply { start(1L) }
+        show(selection)
+        rule.onNodeWithContentDescription("Show all actions").performClick()
+        rule.onNodeWithText("Collage").assertIsDisplayed()
+        rule.onNodeWithText("Hide from your library and search").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Hide tools").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Collage").assertDoesNotExist()
         assertEquals(listOf(1L), selection.explicitIds().toList())
     }
 
@@ -184,7 +198,7 @@ class SelectionActionSheetTest {
         val selection = SelectionState().apply { start(1L) }
         show(selection, creationsAllowed = false, space = PhotoSpace.Locked)
         rule.onNodeWithText("Create").assertDoesNotExist()
-        rule.onNodeWithText("Add to collection").assertDoesNotExist()
+        rule.onNodeWithText("Add to").assertDoesNotExist()
         rule.onNodeWithText("Move out of Locked").assertIsDisplayed()
     }
 
@@ -192,7 +206,7 @@ class SelectionActionSheetTest {
     fun collectionAndTrashAreBothReachableInTheRail() {
         val selection = SelectionState().apply { start(1L) }
         show(selection)
-        rule.onNodeWithText("Add to collection").assertIsDisplayed()
+        rule.onNodeWithText("Add to").assertIsDisplayed()
         rule.onNodeWithText("Trash").assertIsDisplayed()
     }
 }

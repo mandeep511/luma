@@ -136,6 +136,7 @@
     <string name="create_collection_failed">Couldn’t create that collection.</string>
     <string name="create_collection_empty">No collections yet</string>
     <string name="create_collection_empty_body">Create one from this selection; it will appear in Folders.</string>
+    <string name="create_add_short">Add to</string>
     <string name="create_add_to_collection">Add to collection</string>
     <string name="create_added_to_collection">Added %1$s to “%2$s”</string>
     <string name="create_collage_save_failed">Couldn’t save this collage.</string>

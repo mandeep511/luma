@@ -11,7 +11,6 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -34,7 +33,7 @@ import app.luma.core.data.api.ShareFacts
 import app.luma.core.model.MediaId
 import app.luma.core.model.PhotoAction
 import app.luma.core.model.PhotoSpace
-import app.luma.designsystem.component.LumaActionBar
+import app.luma.designsystem.component.LumaSelectionDock
 import app.luma.designsystem.component.LumaDialog
 import app.luma.designsystem.component.LumaLinkButton
 import app.luma.designsystem.component.LumaSelectionTopBar
@@ -123,12 +122,7 @@ internal fun androidx.compose.foundation.layout.BoxScope.SearchSelectionLayer(
     )
 
     val only = if (count == 1) selection.first() else null
-    LumaActionBar(
-        modifier =
-            Modifier.align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(bottom = 12.dp)
-    ) {
+    LumaSelectionDock(Modifier.align(Alignment.BottomCenter)) {
         if (media != null) {
             LumaToolbarAction(
                 icon = LumaIcons.Share,
