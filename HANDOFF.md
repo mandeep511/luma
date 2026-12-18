@@ -1,4 +1,8 @@
-# Gallery handoff — editor status checked 13 December 2026
+# Gallery handoff — 16 December 2026
+
+Start with [the editor and selection continuation](docs/development/creation-review.md).
+The owner still finds the editing menu restrictive and visually unfinished. Reopen the
+real screens before proposing further changes. Older milestones below are historical.
 
 ## AI indexing follow-up — 14 December 2026
 
