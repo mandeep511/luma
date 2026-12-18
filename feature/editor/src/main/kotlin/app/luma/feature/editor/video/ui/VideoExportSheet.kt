@@ -1,6 +1,7 @@
 package app.luma.feature.editor.video.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -58,24 +59,26 @@ internal fun VideoExportSheet(
     ) {
         when {
             exportState is VideoExportUi.Done -> {
-                LumaText(exportState.displayName, style = LumaTheme.typography.body)
-                LumaText(
-                    "Your original is unchanged.",
-                    color = LumaTheme.colors.contentSecondary,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-                Spacer(Modifier.height(20.dp))
-                if (exportState.uri.isNotEmpty()) {
-                    LumaSavedActions(android.net.Uri.parse(exportState.uri), "video/mp4", "View copy") {
-                        onViewCopy(exportState.uri)
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                    LumaText(exportState.displayName, style = LumaTheme.typography.body)
+                    LumaText(
+                        "Your original is unchanged.",
+                        color = LumaTheme.colors.contentSecondary,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                    Spacer(Modifier.height(20.dp))
+                    if (exportState.uri.isNotEmpty()) {
+                        LumaSavedActions(android.net.Uri.parse(exportState.uri), "video/mp4", "View copy") {
+                            onViewCopy(exportState.uri)
+                        }
                     }
+                    LumaButton(
+                        "Keep editing",
+                        onClick = onDismiss,
+                        style = LumaButtonStyle.Text,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
-                LumaButton(
-                    "Keep editing",
-                    onClick = onDismiss,
-                    style = LumaButtonStyle.Text,
-                    modifier = Modifier.fillMaxWidth(),
-                )
             }
             exportState is VideoExportUi.Running -> {
                 LumaText(exportState.stage, color = LumaTheme.colors.contentSecondary)

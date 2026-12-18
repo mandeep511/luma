@@ -321,31 +321,36 @@ internal fun ExportSheet(
             removeLocation = removeLocation,
             keepHdr = hasHdr && keepHdr,
         )
-    LumaBottomSheet(visible = visible, onDismissRequest = onDismiss, title = "Export copy") {
+    LumaBottomSheet(
+        visible = visible,
+        onDismissRequest = onDismiss,
+        title = if (state is ExportUi.Done) "Copy saved" else "Export copy",
+    ) {
         if (state is ExportUi.Done) {
-            LumaText("Copy saved", style = LumaTheme.typography.headline)
-            LumaText(
-                state.displayName,
-                color = LumaTheme.colors.contentSecondary,
-                modifier = Modifier.padding(top = 8.dp, bottom = 16.dp),
-            )
-            if (openError != null) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
                 LumaText(
-                    openError,
-                    color = LumaTheme.colors.error,
-                    modifier = Modifier.padding(bottom = 12.dp),
+                    state.displayName,
+                    color = LumaTheme.colors.contentSecondary,
+                    modifier = Modifier.padding(top = 8.dp, bottom = 16.dp),
+                )
+                if (openError != null) {
+                    LumaText(
+                        openError,
+                        color = LumaTheme.colors.error,
+                        modifier = Modifier.padding(bottom = 12.dp),
+                    )
+                }
+                if (state.uri.isNotEmpty()) {
+                    LumaSavedActions(android.net.Uri.parse(state.uri), "image/*", "Open copy", onOpenCopy)
+                    Spacer(Modifier.height(8.dp))
+                }
+                LumaButton(
+                    "Keep editing",
+                    onClick = onDismiss,
+                    style = LumaButtonStyle.Text,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
-            if (state.uri.isNotEmpty()) {
-                LumaSavedActions(android.net.Uri.parse(state.uri), "image/*", "Open copy", onOpenCopy)
-                Spacer(Modifier.height(8.dp))
-            }
-            LumaButton(
-                "Keep editing",
-                onClick = onDismiss,
-                style = LumaButtonStyle.Secondary,
-                modifier = Modifier.fillMaxWidth(),
-            )
             return@LumaBottomSheet
         }
         if (state is ExportUi.Running) {

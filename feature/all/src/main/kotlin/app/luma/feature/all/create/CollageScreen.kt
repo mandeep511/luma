@@ -211,20 +211,22 @@ fun CollageScreen(
             title = "Collage saved",
         ) {
             if (saved != null) {
-                LumaText(saved.displayName, style = LumaTheme.typography.body)
-                LumaText(
-                    "Pictures/Gallery · ${saved.widthPx} × ${saved.heightPx}",
-                    color = LumaTheme.colors.contentSecondary,
-                    modifier = Modifier.padding(top = 4.dp, bottom = 16.dp),
-                )
-                LumaSavedActions(saved.uri, "image/jpeg", "View collage", onOpenSaved?.let { open ->
-                    {
-                        val id = viewModel.savedMediaId
-                        viewModel.clearResult()
-                        open(saved, id)
-                    }
-                })
-                LumaButton("Keep editing", viewModel::clearResult, Modifier.fillMaxWidth(), LumaButtonStyle.Text)
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                    LumaText(saved.displayName, style = LumaTheme.typography.body)
+                    LumaText(
+                        "Pictures/Gallery · ${saved.widthPx} × ${saved.heightPx}",
+                        color = LumaTheme.colors.contentSecondary,
+                        modifier = Modifier.padding(top = 4.dp, bottom = 16.dp),
+                    )
+                    LumaSavedActions(saved.uri, "image/jpeg", "View collage", onOpenSaved?.let { open ->
+                        {
+                            val id = viewModel.savedMediaId
+                            viewModel.clearResult()
+                            open(saved, id)
+                        }
+                    })
+                    LumaButton("Keep editing", viewModel::clearResult, Modifier.fillMaxWidth(), LumaButtonStyle.Text)
+                }
             }
         }
         LumaSnackbarHost(
