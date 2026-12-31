@@ -357,6 +357,37 @@ class CollageLayoutTest {
     }
 
     @Test
+    fun slowFingersCanLeaveCentreAndAngleDetents() {
+        val frame = CollageFrame(MediaId(1))
+        val motion = CollageMotion(frame)
+        repeat(2) {
+            motion.move(frame, 0.006f, -0.006f, PanLimit(.5f, .5f))
+            frame.rotation = motion.turn(1f)
+        }
+        assertEquals(FrameTransform(), frame.transform)
+        repeat(2) {
+            motion.move(frame, 0.006f, -0.006f, PanLimit(.5f, .5f))
+            frame.rotation = motion.turn(1f)
+        }
+        assertEquals(.024f, frame.offsetX, .0001f)
+        assertEquals(-.024f, frame.offsetY, .0001f)
+        assertEquals(4f, frame.rotation, .0001f)
+    }
+
+    @Test
+    fun untouchedGesturePreservesRedo() {
+        val frame = CollageFrame(MediaId(1))
+        val session = CollageSession(listOf(frame))
+        session.editFrame(0) { it.rotateQuarterTurn() }
+        session.undo()
+        session.beginFrameEdit()
+        session.endFrameEdit()
+        assertTrue(session.canRedo)
+        session.redo()
+        assertEquals(90f, frame.rotation, .0001f)
+    }
+
+    @Test
     fun framingGestureIsOneUndoStepAndUndoRestoresIt() {
         val frame = CollageFrame(MediaId(1))
         val session = CollageSession(listOf(frame))

@@ -12,8 +12,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import app.luma.designsystem.component.lumaVerticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +51,11 @@ import kotlinx.coroutines.withContext
 internal fun VideoCaptionsPanel(session: VideoEditSession, positionMs: () -> Long) {
     val edit = session.history.present
     val cues = edit.treatment.captions
+    val playhead by rememberUpdatedState(positionMs)
+    // A source-clock lookup is logarithmic. A new frame within a cue never invalidates the rail.
+    val active by remember(cues, edit.startMs, edit.endMs) {
+        derivedStateOf { cues.captionAt(playhead().coerceIn(edit.startMs, edit.endMs - 1)) }
+    }
     val resolver = LocalContext.current.contentResolver
     val scope = rememberCoroutineScope()
     var editing by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -90,7 +99,7 @@ internal fun VideoCaptionsPanel(session: VideoEditSession, positionMs: () -> Lon
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             LumaButton(
-                "Caption here",
+                if (active == null) "Caption here" else "Edit current caption",
                 onClick = {
                     editing = positionMs().coerceIn(edit.startMs, edit.endMs - 1)
                 },
@@ -117,11 +126,23 @@ internal fun VideoCaptionsPanel(session: VideoEditSession, positionMs: () -> Lon
             color = LumaTheme.colors.contentSecondary,
         )
         if (cues.isNotEmpty()) {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val list = rememberLazyListState()
+            LaunchedEffect(active?.startMs, editing) {
+                val cue = active ?: return@LaunchedEffect
+                if (editing != null || list.isScrollInProgress) return@LaunchedEffect
+                val index = cues.binarySearchBy(cue.startMs) { it.startMs }
+                if (index < 0) return@LaunchedEffect
+                val layout = list.layoutInfo
+                val item = layout.visibleItemsInfo.firstOrNull { it.index == index }
+                if (item == null || item.offset < 0 || item.offset + item.size > layout.viewportEndOffset) {
+                    list.animateScrollToItem(index)
+                }
+            }
+            LazyRow(state = list, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(cues, key = { it.startMs }, contentType = { "caption" }) { cue ->
                     LumaFilterChip(
                         "${VideoTimelineMath.precise(cue.startMs)}  ${cue.text.replace('\n', ' ').take(26)}",
-                        selected = editing == cue.startMs,
+                        selected = (editing ?: active?.startMs) == cue.startMs,
                         onSelectedChange = { editing = cue.startMs },
                         enabled = !importing,
                     )
@@ -140,6 +161,7 @@ internal fun VideoCaptionsPanel(session: VideoEditSession, positionMs: () -> Lon
         )
     }
     editing?.let { time ->
+        val entryPosition = rememberSaveable(time) { positionMs().coerceIn(edit.startMs, edit.endMs) }
         val original = cues.captionAt(time)
         val end =
             original?.endMs
@@ -150,6 +172,7 @@ internal fun VideoCaptionsPanel(session: VideoEditSession, positionMs: () -> Lon
                 )
         CaptionDialog(
             original,
+            entryPosition,
             time,
             end,
             edit.durationMs,
@@ -168,6 +191,7 @@ internal fun VideoCaptionsPanel(session: VideoEditSession, positionMs: () -> Lon
 @Composable
 private fun CaptionDialog(
     original: VideoCaption?,
+    anchor: Long,
     time: Long,
     end: Long,
     duration: Long,
@@ -213,7 +237,7 @@ private fun CaptionDialog(
                 Column(
                     Modifier.fillMaxWidth()
                         .heightIn(max = available)
-                        .verticalScroll(rememberScrollState()),
+                        .lumaVerticalScroll(),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     LumaTextField(
@@ -237,6 +261,36 @@ private fun CaptionDialog(
                             "End",
                             Modifier.weight(1f),
                         )
+                    }
+                    if (original != null) {
+                        Row(
+                            Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            LumaButton(
+                                "Start here",
+                                {
+                                    startText = VideoTimelineMath.timecode(anchor)
+                                    error = null
+                                },
+                                enabled = anchor < (VideoTimelineMath.parseTimecode(endText) ?: 0L),
+                                style = LumaButtonStyle.Text,
+                            )
+                            LumaButton(
+                                "End here",
+                                {
+                                    endText = VideoTimelineMath.timecode(anchor)
+                                    error = null
+                                },
+                                enabled = anchor > (VideoTimelineMath.parseTimecode(startText) ?: duration),
+                                style = LumaButtonStyle.Text,
+                            )
+                            LumaText(
+                                VideoTimelineMath.timecode(anchor),
+                                style = LumaTheme.typography.caption,
+                                modifier = Modifier.align(androidx.compose.ui.Alignment.CenterVertically),
+                            )
+                        }
                     }
                     Row(
                         Modifier.horizontalScroll(rememberScrollState()),

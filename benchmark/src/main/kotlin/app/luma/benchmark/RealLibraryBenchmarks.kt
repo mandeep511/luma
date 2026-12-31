@@ -1,6 +1,8 @@
 package app.luma.benchmark
 
 import androidx.benchmark.macro.CompilationMode
+import androidx.benchmark.macro.ExperimentalMetricApi
+import androidx.benchmark.macro.TraceSectionMetric
 import androidx.benchmark.macro.FrameTimingMetric
 import androidx.benchmark.macro.MacrobenchmarkScope
 import androidx.benchmark.macro.StartupMode
@@ -21,6 +23,43 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class RealLibraryBenchmarks {
     @get:Rule val rule = MacrobenchmarkRule()
+
+    @Test fun allSlow() = thumbnailTravel(120, false)
+    @Test fun allMedium() = thumbnailTravel(55, false)
+    @Test fun allFast() = thumbnailTravel(16, false)
+    @Test fun folderSlow() = thumbnailTravel(120, true)
+    @Test fun folderMedium() = thumbnailTravel(55, true)
+    @Test fun folderFast() = thumbnailTravel(16, true)
+
+    /** Equal travel per gesture. Count bind outcomes including recycling before first pixels. */
+    @OptIn(ExperimentalMetricApi::class)
+    private fun thumbnailTravel(steps: Int, folder: Boolean) =
+        rule.measureRepeated(
+            packageName = REAL_LIBRARY_PACKAGE,
+            metrics = listOf(
+                FrameTimingMetric(),
+                TraceSectionMetric("Thumb.immediate", TraceSectionMetric.Mode.Count),
+                TraceSectionMetric("Thumb.waiting", TraceSectionMetric.Mode.Count),
+                TraceSectionMetric("Thumb.arrived", TraceSectionMetric.Mode.Count),
+                TraceSectionMetric("Thumb.over100ms", TraceSectionMetric.Mode.Count),
+                TraceSectionMetric("Thumb.leftBlank", TraceSectionMetric.Mode.Count),
+                TraceSectionMetric("Thumb.failed", TraceSectionMetric.Mode.Count),
+            ),
+            compilationMode = CompilationMode.Ignore(),
+            startupMode = StartupMode.WARM,
+            iterations = 3,
+            setupBlock = {
+                openPreparedLibrary()
+                if (folder) openFirstFolder()
+            },
+        ) {
+            val x = device.displayWidth / 2
+            val top = device.displayHeight / 4
+            val bottom = device.displayHeight * 3 / 4
+            repeat(8) { check(device.swipe(x, bottom, x, top, steps)) }
+            device.waitForIdle(2000)
+            requireTargetApp("measuring thumbnail travel")
+        }
 
     @Test
     fun warmRootRoundTrips() =
@@ -43,6 +82,27 @@ class RealLibraryBenchmarks {
                 visitRoot("Explore")
                 visitRoot("All")
             }
+        }
+
+    /** Use a first folder with several screens of photos. Exercise both prefetch directions. */
+    @Test
+    fun folderGridRoundTrip() =
+        rule.measureRepeated(
+            packageName = REAL_LIBRARY_PACKAGE,
+            metrics = listOf(FrameTimingMetric()),
+            compilationMode = CompilationMode.Partial(),
+            startupMode = StartupMode.WARM,
+            iterations = 5,
+            setupBlock = { openPreparedLibrary(); openFirstFolder() },
+        ) {
+            val x = device.displayWidth / 2
+            val top = device.displayHeight / 4
+            val bottom = device.displayHeight * 3 / 4
+            repeat(3) { device.swipe(x, bottom, x, top, 32) }
+            device.waitForIdle()
+            repeat(3) { device.swipe(x, top, x, bottom, 32) }
+            device.waitForIdle()
+            requireTargetApp("scrolling a folder")
         }
 
     @Test

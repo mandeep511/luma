@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -186,6 +187,22 @@ class EditorScreenTest {
         rule.onNodeWithText("Show edits").assertIsDisplayed()
         rule.onNodeWithText("Frame").performClick()
         rule.runOnIdle { assertFalse(session.comparing) }
+    }
+
+    @Test
+    fun mixerReturnsToTheSameBandAcrossGroupAndModeChanges() {
+        val vm = viewModel()
+        render(false, vm) { vm.selectMode(EditorMode.Adjust) }
+        rule.onNodeWithText("Mixer").performClick()
+        rule.onNodeWithContentDescription("Green").performClick()
+        rule.onNodeWithText("Light").performClick()
+        rule.onNodeWithText("Mixer").performClick()
+        rule.onNodeWithContentDescription("Green").assertIsSelected()
+        rule.onNodeWithText("Frame").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Adjust").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("Green").assertIsSelected()
     }
 
     @Test

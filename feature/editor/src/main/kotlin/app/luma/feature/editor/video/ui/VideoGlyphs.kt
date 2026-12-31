@@ -11,6 +11,103 @@ import androidx.compose.ui.unit.dp
 
 /** Small in-house glyph set for video controls, drawn with the same 24dp/1.6 stroke pen. */
 internal object VideoGlyphs {
+    /** A single still inside the capture marks. */
+    val Frame by lazy {
+        icon("VideoFrame") {
+            stroke {
+                moveTo(4f, 9f)
+                verticalLineTo(6.5f)
+                arcTo(1.5f, 1.5f, 0f, false, true, 5.5f, 5f)
+                horizontalLineTo(9f)
+                moveTo(15f, 5f)
+                horizontalLineTo(18.5f)
+                arcTo(1.5f, 1.5f, 0f, false, true, 20f, 6.5f)
+                verticalLineTo(9f)
+                moveTo(20f, 15f)
+                verticalLineTo(17.5f)
+                arcTo(1.5f, 1.5f, 0f, false, true, 18.5f, 19f)
+                horizontalLineTo(15f)
+                moveTo(9f, 19f)
+                horizontalLineTo(5.5f)
+                arcTo(1.5f, 1.5f, 0f, false, true, 4f, 17.5f)
+                verticalLineTo(15f)
+                moveTo(7.5f, 14.5f)
+                lineTo(11f, 10.5f)
+                lineTo(15.5f, 14.5f)
+            }
+            fill { disc(15.5f, 9.5f, 1.25f) }
+        }
+    }
+
+    val Speed by lazy {
+        icon("VideoSpeed") {
+            stroke {
+                moveTo(5f, 18f)
+                arcTo(8.5f, 8.5f, 0f, true, true, 19f, 18f)
+                moveTo(6.5f, 13.5f)
+                horizontalLineTo(7.5f)
+                moveTo(8f, 9.5f)
+                lineTo(8.8f, 10.3f)
+                moveTo(12f, 8f)
+                verticalLineTo(9f)
+                moveTo(12f, 14.5f)
+                lineTo(16.5f, 10f)
+            }
+            fill { disc(12f, 14.5f, 1.65f) }
+        }
+    }
+
+    val Text by lazy {
+        icon("VideoText") {
+            stroke {
+                moveTo(5.5f, 8.5f)
+                verticalLineTo(5.5f)
+                horizontalLineTo(18.5f)
+                verticalLineTo(8.5f)
+                moveTo(12f, 5.5f)
+                verticalLineTo(18.5f)
+                moveTo(9f, 18.5f)
+                horizontalLineTo(15f)
+            }
+        }
+    }
+
+    val Reel by lazy {
+        icon("VideoReel") {
+            stroke {
+                screen()
+                moveTo(4f, 9f)
+                horizontalLineTo(20f)
+                moveTo(8f, 5f)
+                lineTo(10.5f, 9f)
+                moveTo(13.5f, 5f)
+                lineTo(16f, 9f)
+            }
+            fill {
+                moveTo(10.5f, 11.3f)
+                lineTo(15f, 14f)
+                lineTo(10.5f, 16.7f)
+                close()
+            }
+        }
+    }
+
+    val Captions by lazy {
+        icon("VideoCaptions") {
+            stroke {
+                screen()
+                moveTo(7.5f, 11.5f)
+                horizontalLineTo(9.5f)
+                moveTo(13f, 11.5f)
+                horizontalLineTo(16.5f)
+                moveTo(7.5f, 15f)
+                horizontalLineTo(12f)
+                moveTo(15.5f, 15f)
+                horizontalLineTo(16.5f)
+            }
+        }
+    }
+
     val Sound by lazy {
         icon("VideoSound") {
             stroke {
@@ -136,6 +233,26 @@ private inline fun icon(name: String, block: ImageVector.Builder.() -> Unit): Im
         .build()
 
 private val Ink = SolidColor(Color.Black)
+
+private fun PathBuilder.disc(x: Float, y: Float, radius: Float) {
+    moveTo(x - radius, y)
+    arcTo(radius, radius, 0f, false, true, x + radius, y)
+    arcTo(radius, radius, 0f, false, true, x - radius, y)
+    close()
+}
+
+private fun PathBuilder.screen() {
+    moveTo(6.5f, 5f)
+    horizontalLineTo(17.5f)
+    arcTo(2.5f, 2.5f, 0f, false, true, 20f, 7.5f)
+    verticalLineTo(16.5f)
+    arcTo(2.5f, 2.5f, 0f, false, true, 17.5f, 19f)
+    horizontalLineTo(6.5f)
+    arcTo(2.5f, 2.5f, 0f, false, true, 4f, 16.5f)
+    verticalLineTo(7.5f)
+    arcTo(2.5f, 2.5f, 0f, false, true, 6.5f, 5f)
+    close()
+}
 
 private inline fun ImageVector.Builder.stroke(
     width: Float = 1.6f,

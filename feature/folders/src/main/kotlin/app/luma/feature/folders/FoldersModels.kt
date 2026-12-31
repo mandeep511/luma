@@ -49,6 +49,25 @@ public data class FoldersUiState(
             ?: excluded.firstOrNull { it.idValue == id }
 }
 
+/** Resolve a lazy index without copying the catalog. Only the grid has section titles. */
+internal fun FoldersUiState.folderAt(
+    index: Int,
+    sectionTitles: Boolean,
+    unavailableSources: Int = 0,
+): FolderSummary? {
+    if (!loaded) return null
+    var row = index
+    if (foldersFailed) row--
+    if (unavailableCount > 0 || unavailableSources > 0) row--
+    if (pinned.isNotEmpty()) {
+        if (sectionTitles) row--
+        if (row < pinned.size) return pinned.getOrNull(row)
+        row -= pinned.size
+        if (sectionTitles) row--
+    }
+    return folders.getOrNull(row)
+}
+
 /** Pure partition of the repository output. Runs on a background dispatcher; allocation is fine. */
 internal fun buildFoldersState(
     all: List<FolderSummary>,

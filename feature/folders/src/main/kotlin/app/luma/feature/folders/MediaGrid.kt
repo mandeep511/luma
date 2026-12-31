@@ -27,7 +27,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.luma.core.imageloading.LoadPriority
-import app.luma.core.imageloading.ViewportPrefetch
+import app.luma.core.imageloading.prefetchThumbnails
 import app.luma.core.imageloading.ThumbnailKey
 import app.luma.core.imageloading.ThumbnailPipeline
 import app.luma.core.imageloading.ThumbnailRequest
@@ -263,7 +263,7 @@ private fun PrefetchEffect(
 ) {
     LaunchedEffect(state, items, columns, cellPx, pipeline) {
         if (cellPx <= 0) return@LaunchedEffect
-        val prefetch = ViewportPrefetch(pipeline, columns) { index ->
+        state.prefetchThumbnails(pipeline, columns) { index ->
             items.items.getOrNull(index)?.let { item ->
                 ThumbnailRequest(
                     ThumbnailKey(item.id, item.revision, 0),
@@ -273,15 +273,6 @@ private fun PrefetchEffect(
                     LoadPriority.Prefetch,
                 )
             }
-        }
-        try {
-            snapshotFlow { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
-                .distinctUntilChanged()
-                .collect { last ->
-                    prefetch.update(state.firstVisibleItemIndex, last, items.items.size)
-                }
-        } finally {
-            prefetch.cancel()
         }
     }
 }

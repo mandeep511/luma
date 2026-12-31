@@ -11,7 +11,6 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,7 +19,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -62,6 +64,26 @@ object VideoTimelineMath {
         Out,
         Scrub,
     }
+
+    /** Integrate movement rather than scaling absolute x. Lifting a finger to change
+     * precision must never move the playhead. Keep fractional milliseconds between events. */
+    internal fun advance(
+        currentMs: Double,
+        deltaPx: Float,
+        widthPx: Float,
+        durationMs: Long,
+        liftDp: Float,
+        density: Float,
+    ): Double {
+        if (durationMs <= 0 || widthPx <= 0f || density <= 0f) return 0.0
+        val normal = durationMs.toDouble() / widthPx
+        val fine = minOf(normal / 8.0, 2.0 / density)
+        val t = ((liftDp - FineThresholdDp) / 72f).coerceIn(0f, 1f)
+        val gain = fine + (normal - fine) * (1 - t) * (1 - t)
+        return (currentMs + deltaPx * gain).coerceIn(0.0, durationMs.toDouble())
+    }
+
+    internal const val FineThresholdDp = 24f
 
     fun xFor(ms: Long, widthPx: Float, durationMs: Long): Float {
         if (widthPx <= 0f || durationMs <= 0L) return 0f
@@ -168,6 +190,7 @@ internal fun VideoTimeline(
 ) {
     val colors = LumaTheme.colors
     val density = LocalDensity.current
+    val pixelsPerDp = density.density
     val haptics = LumaTheme.haptics
     val view = LocalView.current
     val slop = with(density) { HandleTouchDp.toPx() / 2f }
@@ -178,7 +201,8 @@ internal fun VideoTimeline(
     // The touch-down x, captured before Compose's drag slop moves the reported start. A handle
     // must be claimed from where the finger landed, not where the drag was recognised; otherwise
     // a quick drag from the handle becomes a scrub. Plain array: no Compose state per touch.
-    val downX = remember { floatArrayOf(Float.NaN) }
+    val touchOrigin = remember { floatArrayOf(Float.NaN, Float.NaN) }
+    val feedback = remember(session) { DragFeedback() }
     // Reused by the draw lambda: a Path allocated per frame is an allocation in the hot path.
     val playheadHead = remember { Path() }
     val shape = RoundedCornerShape(TimelineRadius)
@@ -199,8 +223,7 @@ internal fun VideoTimeline(
         ) {
             // The playhead/duration pair lives on the picture; this line states only the result,
             // and carries the primary save action within thumb reach above the strip.
-            VideoSelectionReadout(session)
-            Spacer(Modifier.weight(1f))
+            Box(Modifier.weight(1f)) { VideoSelectionReadout(session, feedback) }
             headerAction?.invoke()
         }
         Box(
@@ -212,7 +235,7 @@ internal fun VideoTimeline(
                 .onSizeChanged { widthPx[0] = it.width.toFloat().coerceAtLeast(1f) }
                 .semantics {
                     contentDescription =
-                        "Trim range. Drag the handles, or use In and Out for exact times."
+                        "Trim range. Drag the handles. Slide up for finer control, or use In and Out for exact times."
                     if (suggestion != null) {
                         stateDescription =
                             "A suggested moment starts at ${VideoTimelineMath.precise(suggestion.startMs)}."
@@ -223,7 +246,8 @@ internal fun VideoTimeline(
                     // decision below reads this instead of the post-slop drag-start position.
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
-                        downX[0] = down.position.x
+                        touchOrigin[0] = down.position.x
+                        touchOrigin[1] = down.position.y
                         do {
                             val event = awaitPointerEvent()
                         } while (event.changes.any { it.pressed })
@@ -246,12 +270,16 @@ internal fun VideoTimeline(
                         }
                     }
                 }
-                .pointerInput(info.id, info.durationMs) {
+                .pointerInput(info.id, info.durationMs, session) {
                     var active = VideoTimelineMath.Target.Scrub
                     var previous: Long? = null
+                    var cursor = 0.0
+                    var lastX = 0f
+                    var originY = 0f
                     fun rollback() {
                         val restore = previous ?: return
                         previous = null
+                        feedback.target = null
                         session.cancelTrim()
                         onTrimFinished(restore)
                     }
@@ -263,35 +291,35 @@ internal fun VideoTimeline(
                                     VideoTimelineMath.xFor(e.startMs, widthPx[0], info.durationMs)
                                 val outX =
                                     VideoTimelineMath.xFor(e.endMs, widthPx[0], info.durationMs)
-                                val startX = downX[0].takeIf { it.isFinite() } ?: offset.x
+                                val startX = touchOrigin[0].takeIf { it.isFinite() } ?: offset.x
                                 active = VideoTimelineMath.targetAt(startX, inX, outX, slop)
+                                lastX = startX
+                                originY = touchOrigin[1].takeIf { it.isFinite() } ?: offset.y
+                                cursor = when (active) {
+                                    VideoTimelineMath.Target.In -> e.startMs
+                                    VideoTimelineMath.Target.Out -> e.endMs
+                                    VideoTimelineMath.Target.Scrub ->
+                                        VideoTimelineMath.msFor(startX, widthPx[0], info.durationMs)
+                                }.toDouble()
+                                feedback.target = active
+                                feedback.fine = false
                                 previous = playheadMs()
                                 onTrimStarted()
                                 session.beginTrim()
-                                // One soft latch when a handle is actually engaged; a scrub is not
-                                // a
-                                // trim and should not tick on every touch.
                                 if (active != VideoTimelineMath.Target.Scrub) {
                                     haptics.perform(view, LumaHapticEvent.Detent)
-                                }
-                                if (active == VideoTimelineMath.Target.Scrub) {
-                                    onSeek(
-                                        VideoTimelineMath.msFor(
-                                            startX,
-                                            widthPx[0],
-                                            info.durationMs,
-                                        )
-                                    )
                                 }
                             },
                             onDrag = { change, _ ->
                                 change.consume()
-                                val ms =
-                                    VideoTimelineMath.msFor(
-                                        change.position.x,
-                                        widthPx[0],
-                                        info.durationMs,
-                                    )
+                                val lift = (originY - change.position.y) / pixelsPerDp
+                                cursor = VideoTimelineMath.advance(
+                                    cursor, change.position.x - lastX, widthPx[0],
+                                    info.durationMs, lift, pixelsPerDp,
+                                )
+                                lastX = change.position.x
+                                feedback.fine = lift > VideoTimelineMath.FineThresholdDp
+                                val ms = cursor.roundToLong()
                                 when (active) {
                                     VideoTimelineMath.Target.In -> {
                                         session.previewStart(ms)
@@ -306,8 +334,17 @@ internal fun VideoTimeline(
                                     }
                                     VideoTimelineMath.Target.Scrub -> onSeek(ms)
                                 }
+                                val actual = when (active) {
+                                    VideoTimelineMath.Target.In -> session.edit.startMs
+                                    VideoTimelineMath.Target.Out -> session.edit.endMs
+                                    VideoTimelineMath.Target.Scrub -> ms
+                                }
+                                // Reverse immediately after reaching the other handle's limit.
+                                if (ms != actual) cursor = actual.toDouble()
+                                feedback.ms = actual
                             },
                             onDragEnd = {
+                                feedback.target = null
                                 session.endTrim()
                                 val e = session.edit
                                 previous = null
@@ -388,7 +425,7 @@ internal fun VideoTimeline(
                     style = selectionStroke,
                 )
                 // Handles: a soft ivory bar with a bronze grip, readable on any thumbnail.
-                fun handle(x: Float) {
+                fun handle(x: Float, engaged: Boolean) {
                     val left =
                         (x - handleWidth / 2f).coerceIn(
                             0f,
@@ -401,7 +438,7 @@ internal fun VideoTimeline(
                         cornerRadius = CornerRadius(4.dp.toPx()),
                     )
                     drawRoundRect(
-                        color = onMedia,
+                        color = if (engaged) accent else onMedia,
                         topLeft = Offset(left, 0f),
                         size = Size(handleWidth, size.height),
                         cornerRadius = CornerRadius(4.dp.toPx()),
@@ -410,23 +447,25 @@ internal fun VideoTimeline(
                     val top = size.height * 0.33f
                     val bottom = size.height * 0.67f
                     drawLine(
-                        accent,
+                        if (engaged) colors.onAccent else accent,
                         Offset(cx - 2.dp.toPx(), top),
                         Offset(cx - 2.dp.toPx(), bottom),
                         strokeWidth = 1.5.dp.toPx(),
                         cap = StrokeCap.Round,
                     )
                     drawLine(
-                        accent,
+                        if (engaged) colors.onAccent else accent,
                         Offset(cx + 2.dp.toPx(), top),
                         Offset(cx + 2.dp.toPx(), bottom),
                         strokeWidth = 1.5.dp.toPx(),
                         cap = StrokeCap.Round,
                     )
                 }
-                handle(inX)
-                handle(outX)
+                val target = feedback.target
+                handle(inX, target == VideoTimelineMath.Target.In)
+                handle(outX, target == VideoTimelineMath.Target.Out)
                 val px = VideoTimelineMath.xFor(playheadMs(), size.width, info.durationMs)
+                drawLine(scrim, Offset(px, 0f), Offset(px, size.height), playheadWidth + 2.dp.toPx())
                 drawLine(
                     color = onMedia,
                     start = Offset(px, 0f),
@@ -455,9 +494,25 @@ internal fun VideoTimeline(
 
 /** How much the copy keeps. The rail shows the edges; this states the result. */
 @Composable
-private fun VideoSelectionReadout(session: VideoEditSession) {
+private fun VideoSelectionReadout(session: VideoEditSession, feedback: DragFeedback) {
+    val target = feedback.target
+    if (target != null) {
+        val label = when (target) {
+            VideoTimelineMath.Target.In -> "In"
+            VideoTimelineMath.Target.Out -> "Out"
+            VideoTimelineMath.Target.Scrub -> "Seek"
+        }
+        val hint = if (feedback.fine) "Fine" else "↑ Fine"
+        LumaText(
+            "$label  ${VideoTimelineMath.timecode(feedback.ms)}  $hint",
+            style = LumaTheme.typography.bodyNumeric,
+            color = if (feedback.fine) LumaTheme.colors.accent else LumaTheme.colors.content,
+            maxLines = 1,
+        )
+        return
+    }
     val text by
-        produceState(initialValue = FullClipLabel) {
+        produceState(initialValue = remember(session) { selectionLabel(session.edit) }, key1 = session) {
             snapshotFlow { session.edit }
                 .conflate()
                 .collect {
@@ -483,7 +538,13 @@ private fun selectionLabel(edit: VideoEdit): String =
 private const val FullClipLabel = "Full clip"
 
 private val TimelineHeight = 68.dp
-private val TimelineRadius = 20.dp
+private val TimelineRadius = 8.dp
+
+private class DragFeedback {
+    var target by mutableStateOf<VideoTimelineMath.Target?>(null)
+    var ms by mutableLongStateOf(0L)
+    var fine by mutableStateOf(false)
+}
 
 /**
  * Touch target around each handle. The visual bar stays 16 dp; the reachable area is 48 dp, the

@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.luma.core.data.LibraryStatus
 import app.luma.core.imageloading.ThumbnailPipeline
+import app.luma.core.imageloading.prefetchThumbnails
 import app.luma.core.model.CollectionId
 import app.luma.core.model.CoverImage
 import app.luma.core.model.FolderId
@@ -217,9 +218,22 @@ private fun ListPane(
 ) {
     val padding = remember(bottomInset) { PaddingValues(top = 8.dp, bottom = bottomInset) }
     val listState = rememberLazyListState()
+    val collectionHeaders = if (state.collectionsFailed) 1 else 0
+    LaunchedEffect(listState, tab, state, ctx.pipeline, ctx.coverPx) {
+        if (ctx.coverPx <= 0) return@LaunchedEffect
+        listState.prefetchThumbnails(ctx.pipeline) { index ->
+            val cover = if (tab == 0) state.folderAt(index, sectionTitles = false)?.folder?.cover
+                else state.collections.getOrNull(index - collectionHeaders)?.cover
+            cover?.prefetchRequest(ctx.coverPx)
+        }
+    }
     LazyColumn(
         modifier.lumaScrollIndicator(
             state = listState,
+            labelAt = { index ->
+                if (tab == 0) state.folderAt(index, sectionTitles = false)?.label
+                else state.collections.getOrNull(index - collectionHeaders)?.name
+            },
             insetEnd = padding.calculateBottomPadding().coerceAtLeast(12.dp),
         ),
         state = listState,

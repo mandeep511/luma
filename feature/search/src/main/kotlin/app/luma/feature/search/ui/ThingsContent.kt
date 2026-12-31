@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -21,9 +22,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import app.luma.core.imageloading.LoadPriority
+import app.luma.core.imageloading.ThumbnailKey
 import app.luma.core.imageloading.ThumbnailPipeline
+import app.luma.core.imageloading.ThumbnailRequest
 import app.luma.core.imageloading.compose.ThumbnailPainter
 import app.luma.core.imageloading.compose.thumbnail
+import app.luma.core.imageloading.prefetchThumbnails
 import app.luma.designsystem.component.LumaImage
 import app.luma.designsystem.component.LumaSkeletonGrid
 import app.luma.designsystem.component.LumaStateKind
@@ -79,12 +84,27 @@ internal fun ThingsContent(
         } else {
             val things = controller.things
             val grid = rememberLazyGridState()
+            val sizePx = with(LocalDensity.current) { 200.dp.roundToPx() }
+            LaunchedEffect(grid, things, thumbnails, sizePx) {
+                grid.prefetchThumbnails(thumbnails, 2) { index ->
+                    things.getOrNull(index)?.previews?.firstOrNull()?.let { preview ->
+                        ThumbnailRequest(
+                            ThumbnailKey(preview.id, preview.revision, 0),
+                            preview.uri, sizePx, sizePx, LoadPriority.Prefetch,
+                        )
+                    }
+                }
+            }
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
                 state = grid,
                 modifier =
                     Modifier.fillMaxSize()
-                        .lumaScrollIndicator(state = grid, insetEnd = 24.dp)
+                        .lumaScrollIndicator(
+                            state = grid,
+                            insetEnd = 24.dp,
+                            labelAt = { things.getOrNull(it)?.label },
+                        )
                         .testTag(THINGS_GRID_TAG),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -93,6 +113,7 @@ internal fun ThingsContent(
                 items(things, key = { it.label }, contentType = { "thing" }) { thing ->
                     ThingCard(
                         thing = thing,
+                        sizePx = sizePx,
                         thumbnails = thumbnails,
                         onClick = { onOpenLabel(thing.label) },
                     )
@@ -103,7 +124,7 @@ internal fun ThingsContent(
 }
 
 @Composable
-private fun ThingCard(thing: Thing, thumbnails: ThumbnailPipeline, onClick: () -> Unit) {
+private fun ThingCard(thing: Thing, sizePx: Int, thumbnails: ThumbnailPipeline, onClick: () -> Unit) {
     val numbers = remember { NumberFormat.getIntegerInstance() }
     val count =
         pluralStringResource(
@@ -113,7 +134,6 @@ private fun ThingCard(thing: Thing, thumbnails: ThumbnailPipeline, onClick: () -
         )
     val openLabel = stringResource(R.string.things_open, thing.label)
     val painter = remember(thing.label) { ThumbnailPainter() }
-    val sizePx = with(LocalDensity.current) { 200.dp.roundToPx() }
     val preview: PreviewRef? = thing.previews.firstOrNull()
     LumaSurface(
         onClick = onClick,

@@ -38,7 +38,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 private val waveformIo = Dispatchers.IO.limitedParallelism(1)
 
 @Composable
-internal fun ReelWaveform(track: ReelMusic) {
+internal fun ReelWaveform(track: ReelMusic, level: () -> Int = { track.level }) {
     val context = LocalContext.current.applicationContext
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val spanMs = track.durationMs.coerceAtMost(30_000)
@@ -66,7 +66,7 @@ internal fun ReelWaveform(track: ReelMusic) {
         when {
             data == null -> "Reading audio…"
             data.isEmpty() -> "Waveform unavailable. Play the reel to check the sound."
-            else -> "Audio peaks · 0:00 – ${VideoTimelineMath.precise(spanMs)}"
+            else -> "Mix over source · 0:00 – ${VideoTimelineMath.precise(spanMs)}"
         },
         style = LumaTheme.typography.caption,
         color = LumaTheme.colors.contentSecondary,
@@ -75,11 +75,15 @@ internal fun ReelWaveform(track: ReelMusic) {
     if (data == null || data.isEmpty()) return
     val accent = LumaTheme.colors.accent
     Canvas(Modifier.fillMaxWidth().height(42.dp).padding(horizontal = 16.dp)) {
+        val gain = level() / 100f
+        val source = accent.copy(alpha = 0.24f)
         val step = size.width / data.size
         data.forEachIndexed { index, peak ->
             val x = (index + 0.5f) * step
             val h = (peak / 32768f * center.y).coerceAtLeast(1f)
-            drawLine(accent, Offset(x, center.y - h), Offset(x, center.y + h), step * 0.7f)
+            drawLine(source, Offset(x, center.y - h), Offset(x, center.y + h), step * 0.7f)
+            val mixed = (h * gain).coerceAtLeast(1f)
+            drawLine(accent, Offset(x, center.y - mixed), Offset(x, center.y + mixed), step * 0.7f)
         }
     }
 }

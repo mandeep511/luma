@@ -29,6 +29,8 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.launch
 
 @Immutable
@@ -137,6 +139,10 @@ class VideoEditorViewModel(
                 it.hasChanges && it.edit != savedEdit
             } ?: false
 
+    // Native retrievers can outlive cancel(). One gate per editor also protects a rapid
+    // cancel → retry → export sequence where joining only the latest job misses cleanup.
+    private val codec = Mutex()
+    private var frameJob: Job? = null
     private var openJob: Job? = null
     private var planJob: Job? = null
     private var suggestionJob: Job? = null
@@ -150,6 +156,7 @@ class VideoEditorViewModel(
         val draftToken = draftWriter.begin(id)
         draftSession = draftToken
         savedEdit = null
+        frameJob?.cancel()
         openJob?.cancel()
         planJob?.cancel()
         suggestionJob?.cancel()
@@ -186,6 +193,7 @@ class VideoEditorViewModel(
                 } catch (_: Exception) {
                     null
                 }
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
             if (mediaId != id) return@launch
             if (info == null) {
                 ui = VideoEditorUi.Failed("This video can't be opened for editing.")
@@ -199,6 +207,7 @@ class VideoEditorViewModel(
                 } catch (_: Exception) {
                     null
                 }
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
             if (mediaId != id) return@launch
             val initial =
                 if (draft != null)
@@ -244,12 +253,15 @@ class VideoEditorViewModel(
             filmstripLoading = true
             val frames =
                 try {
-                    source.filmstrip(info, FILMSTRIP_COUNT, FILMSTRIP_WIDTH, FILMSTRIP_HEIGHT)
+                    codec.withLock {
+                        source.filmstrip(info, FILMSTRIP_COUNT, FILMSTRIP_WIDTH, FILMSTRIP_HEIGHT)
+                    }
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (_: Exception) {
                     emptyList()
                 }
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
             if (mediaId != id) return@launch
             filmstrip = frames
             filmstripLoading = false
@@ -315,7 +327,7 @@ class VideoEditorViewModel(
             strip?.join()
             val result =
                 try {
-                    analyzer.analyze(ready.info)
+                    codec.withLock { analyzer.analyze(ready.info) }
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -331,16 +343,20 @@ class VideoEditorViewModel(
     /** Saves the frame under the playhead as a library photo. Never changes the clip. */
     fun saveFrame(positionMs: Long) {
         val id = mediaId ?: return
-        if (frameSaving) return
+        val ready = ui as? VideoEditorUi.Ready ?: return
+        if (frameSaving || exiting || export is VideoExportUi.Running) return
         cancelSuggestion()
         // Capture the edit's orientation at the tap; the copy should match what the preview shows.
-        val rotationDelta = (ui as? VideoEditorUi.Ready)?.session?.edit?.rotationDelta ?: 0
+        val rotationDelta = ready.session.edit.rotationDelta
         frameSaving = true
         frameSaved = null
         frameError = null
-        viewModelScope.launch {
+        frameJob = viewModelScope.launch {
             try {
-                when (val result = frameExport.save(id, positionMs, rotationDelta)) {
+                val result = codec.withLock { frameExport.save(id, positionMs, rotationDelta) }
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                if (ui !== ready) return@launch
+                when (result) {
                     // The Frame tool owns this feedback: a receipt on success, a checked error and
                     // retry on failure. A second snackbar would duplicate the same fact.
                     is Outcome.Success -> frameSaved = result.value
@@ -350,9 +366,9 @@ class VideoEditorViewModel(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (_: Exception) {
-                frameError = "Couldn't save this frame. Try again."
+                if (ui === ready) frameError = "Couldn't save this frame. Try again."
             } finally {
-                frameSaving = false
+                if (ui === ready) frameSaving = false
             }
         }
     }
@@ -379,46 +395,48 @@ class VideoEditorViewModel(
             analysis?.join()
             var terminal = false
             try {
-                exporter.export(id, request).collect { e ->
-                    if (terminal) return@collect
-                    when (e) {
-                        is ExportEvent.Running -> {
-                            val f = e.progress.fraction ?: 0f
-                            export =
-                                VideoExportUi.Running(
-                                    stageFor(f, request.treatment.requiresRender),
-                                    f,
-                                )
-                        }
-                        is ExportEvent.Done -> {
-                            terminal = true
-                            savedEdit = editToSave
-                            val receipt = VideoExportUi.Done(e.copy.displayName, e.copy.uri)
-                            export = receipt
-                            if (ready.session.edit == editToSave) {
-                                try {
-                                    draftSession?.let { draftWriter.clearSaved(it) }
-                                } catch (e: kotlinx.coroutines.CancellationException) {
-                                    throw e
-                                } catch (_: Exception) {
-                                    message =
-                                        "The copy is saved, but the recovery draft couldn't be cleared."
+                codec.withLock {
+                    exporter.export(id, request).collect { e ->
+                        if (terminal || ui !== ready) return@collect
+                        when (e) {
+                            is ExportEvent.Running -> {
+                                val f = e.progress.fraction ?: 0f
+                                export =
+                                    VideoExportUi.Running(
+                                        stageFor(f, request.treatment.requiresRender),
+                                        f,
+                                    )
+                            }
+                            is ExportEvent.Done -> {
+                                terminal = true
+                                savedEdit = editToSave
+                                val receipt = VideoExportUi.Done(e.copy.displayName, e.copy.uri)
+                                export = receipt
+                                if (ready.session.edit == editToSave) {
+                                    try {
+                                        draftSession?.let { draftWriter.clearSaved(it) }
+                                    } catch (e: kotlinx.coroutines.CancellationException) {
+                                        throw e
+                                    } catch (_: Exception) {
+                                        message =
+                                            "The copy is saved, but the recovery draft couldn't be cleared."
+                                    }
                                 }
                             }
-                        }
-                        is ExportEvent.Failed -> {
-                            terminal = true
-                            export = VideoExportUi.Failed(describe(e.error))
+                            is ExportEvent.Failed -> {
+                                terminal = true
+                                export = VideoExportUi.Failed(describe(e.error))
+                            }
                         }
                     }
                 }
-                if (!terminal) {
+                if (!terminal && ui === ready) {
                     export = VideoExportUi.Failed("The copy wasn't saved. Try again.")
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (!terminal)
+                if (!terminal && ui === ready)
                     export = VideoExportUi.Failed(e.message ?: "The export stopped unexpectedly.")
             }
         }

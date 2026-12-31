@@ -156,6 +156,26 @@ class SelectionActionSheetTest {
     }
 
     @Test
+    fun switchingPanelsKeepsTheSelectionAndRefreshesTheCollagePreview() {
+        val selection = SelectionState().apply { selectOnly(longArrayOf(8L, 4L)) }
+        var opened: List<Long>? = null
+        show(selection, resolvePhotos = { ids -> ids.filter { it != 5L } }) { opened = it }
+        rule.onNodeWithContentDescription("Show all actions").performClick()
+        rule.onNodeWithText("Arrange 2 photos in one image").assertIsDisplayed()
+        rule.onNodeWithText("Add to").performClick()
+        rule.onNodeWithText("New collection").assertIsDisplayed()
+        rule.onNodeWithText("Collage").assertDoesNotExist()
+        rule.onNodeWithText("Create").performClick()
+        rule.runOnIdle { selection.selectOnly(longArrayOf(8L, 5L)) }
+        rule.waitForIdle()
+        rule.onNodeWithText("Collage").assertHasNoClickAction()
+        rule.runOnIdle { selection.selectOnly(longArrayOf(4L, 9L)) }
+        rule.waitForIdle()
+        rule.onNodeWithText("Collage").performClick()
+        assertEquals(listOf(4L, 9L), opened)
+    }
+
+    @Test
     fun collageSaysWhyTenPhotosIsTooManyAndDoesNotOpen() {
         var opened = false
         val selection =

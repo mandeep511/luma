@@ -1,4 +1,17 @@
-# Gallery handoff — 16 December 2026
+# Gallery handoff — 18 December 2026
+
+Work paused for asset review before integration testing. The new work is local.
+Read [photo](docs/development/creation/photo.md), [video](docs/development/creation/video.md),
+[timeline](docs/development/creation/timeline.md), [reel](docs/development/creation/reel.md),
+[collage](docs/development/creation/collage.md), [selection](docs/development/creation/selection.md),
+[sharing](docs/development/creation/sharing.md), [workloads](docs/development/creation/workloads.md)
+and [icons](docs/development/creation/assets.md). Verify the combined build first,
+especially AllNavigation's new sharing callbacks, and rerun the affected suites.
+Earlier test results predate these changes.
+
+[Ember left](design/assets/film/ember-left.png) is a generated film overlay for design review.
+Try Screen blending at 20–40% over a portrait, preserving the dark center as neutral.
+It is outside Android resources. Check framing, HDR and export parity before bundling.
 
 Start with [the editor and selection continuation](docs/development/creation-review.md).
 The owner still finds the editing menu restrictive and visually unfinished. Reopen the

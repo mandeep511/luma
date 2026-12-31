@@ -39,6 +39,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -79,6 +80,7 @@ import app.luma.designsystem.component.LumaStatePanel
 import app.luma.designsystem.component.LumaTool
 import app.luma.designsystem.component.LumaToolRail
 import app.luma.designsystem.component.lumaScrollIndicator
+import app.luma.designsystem.foundation.LumaIcon
 import app.luma.designsystem.foundation.LumaSurface
 import app.luma.designsystem.foundation.LumaText
 import app.luma.designsystem.icons.LumaIcons
@@ -178,6 +180,7 @@ internal fun EditorContent(ui: EditorUi.Ready, viewModel: EditorViewModel, onExi
     fun cancel() {
         when {
             viewModel.export is ExportUi.Running -> confirmCancelExport = true
+            session.comparing -> session.comparing = false
             session.hasChanges -> confirmDiscard = true
             else -> viewModel.discard(onExit)
         }
@@ -295,36 +298,39 @@ internal fun EditorContent(ui: EditorUi.Ready, viewModel: EditorViewModel, onExi
             )
         }
     }
+    val panelState = rememberSaveableStateHolder()
     val toolsContent: @Composable (Boolean) -> Unit = { wide ->
         Crossfade(mode, animationSpec = tween(if (reduced) 120 else 180), label = "mode") { m ->
-            when (m) {
-                EditorMode.Frame ->
-                    FramePanel(
-                        session = session,
-                        onMoreRatios = { sheet = EditorSheet.MoreRatios },
-                        onNumericStraighten = { sheet = EditorSheet.Straighten },
-                        onSuggestFrame = {
-                            viewModel.requestSuggestions()
-                            sheet = EditorSheet.Suggest
-                        },
-                        grid = wide,
-                    )
-                EditorMode.Look ->
-                    LookPanel(
-                        session = session,
-                        auto = viewModel.autoLook,
-                        previews = viewModel.lookPreviews,
-                        loading = viewModel.looksLoading,
-                        onApply = { look -> showEdits { viewModel.applyLook(look) } },
-                    )
-                EditorMode.Adjust -> EditorAdjustPanel(session)
-                EditorMode.Markup ->
-                    MarkupPanel(
-                        session,
-                        tools,
-                        coverFaces = { viewModel.coverDetected(session, text = false) },
-                        coverText = { viewModel.coverDetected(session, text = true) },
-                    )
+            panelState.SaveableStateProvider(m.name) {
+                when (m) {
+                    EditorMode.Frame ->
+                        FramePanel(
+                            session = session,
+                            onMoreRatios = { sheet = EditorSheet.MoreRatios },
+                            onNumericStraighten = { sheet = EditorSheet.Straighten },
+                            onSuggestFrame = {
+                                viewModel.requestSuggestions()
+                                sheet = EditorSheet.Suggest
+                            },
+                            grid = wide,
+                        )
+                    EditorMode.Look ->
+                        LookPanel(
+                            session = session,
+                            auto = viewModel.autoLook,
+                            previews = viewModel.lookPreviews,
+                            loading = viewModel.looksLoading,
+                            onApply = { look -> showEdits { viewModel.applyLook(look) } },
+                        )
+                    EditorMode.Adjust -> EditorAdjustPanel(session)
+                    EditorMode.Markup ->
+                        MarkupPanel(
+                            session,
+                            tools,
+                            coverFaces = { viewModel.coverDetected(session, text = false) },
+                            coverText = { viewModel.coverDetected(session, text = true) },
+                        )
+                }
             }
         }
     }
@@ -365,7 +371,7 @@ internal fun EditorContent(ui: EditorUi.Ready, viewModel: EditorViewModel, onExi
     BoxWithConstraints(Modifier.fillMaxSize().then(keys)) {
         val wide = maxWidth > maxHeight && maxWidth >= 600.dp
         val stageHeight = maxHeight
-        val narrow = maxWidth < 360.dp
+        val narrow = maxWidth < 360.dp * density.fontScale.coerceAtLeast(1f)
         if (wide) {
             val panel: Dp = if (maxWidth >= 840.dp) 380.dp else 320.dp
             Row(Modifier.fillMaxSize()) {
@@ -432,8 +438,8 @@ internal fun EditorContent(ui: EditorUi.Ready, viewModel: EditorViewModel, onExi
                     color = LumaTheme.colors.surface,
                 ) {
                     Column(
-                        Modifier.fillMaxWidth()
-                            .widthIn(max = 640.dp)
+                        Modifier.widthIn(max = 640.dp)
+                            .fillMaxWidth()
                             .align(Alignment.TopCenter)
                             .windowInsetsPadding(WindowInsets.navigationBars)
                             .padding(vertical = 8.dp)
@@ -443,7 +449,7 @@ internal fun EditorContent(ui: EditorUi.Ready, viewModel: EditorViewModel, onExi
                             val toolsScroll = rememberScrollState()
                             Column(
                                 Modifier.fillMaxWidth()
-                                    .heightIn(max = toolsHeight)
+                                    .height(toolsHeight)
                                     .verticalScroll(toolsScroll)
                                     .lumaScrollIndicator(toolsScroll)
                             ) {
@@ -513,115 +519,65 @@ internal fun EditorContent(ui: EditorUi.Ready, viewModel: EditorViewModel, onExi
             onDismissRequest = { sheet = EditorSheet.None },
             title = "Editing options",
         ) {
+            val edited = !session.adjustmentsSnapshot().isNeutral
+            val clipboard = viewModel.clipboard
+            fun finish(action: () -> Unit) {
+                session.comparing = false
+                action()
+                sheet = EditorSheet.None
+            }
             LumaListRow(
                 title = "Export a copy",
-                supporting = "Write a new image; the original and this edit stay untouched",
-                leading = {
-                    app.luma.designsystem.component.LumaIconWell(
-                        icon = EditorGlyphs.Export,
-                        size = 40.dp,
-                    )
-                },
-                onClick = {
-                    sheet = EditorSheet.Export
-                },
+                supporting = "Save a separate image with these edits",
+                leading = { LumaIcon(EditorGlyphs.Export, null, tint = LumaTheme.colors.accent) },
+                showChevron = true,
+                onClick = { sheet = EditorSheet.Export },
             )
-            LumaListRow(
-                title = if (session.comparing) "Showing original" else "Compare with original",
-                supporting = "Compare light, colour and detail in Look or Adjust",
-                leading = {
-                    app.luma.designsystem.component.LumaIconWell(
-                        icon = LumaIcons.Compare,
-                        size = 40.dp,
-                    )
-                },
-                onClick = {
-                    session.comparing = !session.comparing
-                    if (mode != EditorMode.Look && mode != EditorMode.Adjust) {
+            Spacer(Modifier.fillMaxWidth().height(1.dp).background(LumaTheme.colors.divider))
+            if (mode != EditorMode.Look && mode != EditorMode.Adjust) {
+                LumaListRow(
+                    title = "Compare adjustments",
+                    leading = { LumaIcon(LumaIcons.Compare, null) },
+                    onClick = {
                         viewModel.selectMode(EditorMode.Adjust)
-                    }
-                    sheet = EditorSheet.None
-                },
-            )
+                        session.comparing = true
+                        sheet = EditorSheet.None
+                    },
+                )
+            }
             LumaListRow(
                 title = if (histogram) "Hide histogram" else "Show histogram",
-                supporting = "Whole photo brightness after each adjustment",
-                leading = {
-                    app.luma.designsystem.component.LumaIconWell(
-                        icon = LumaIcons.Adjust,
-                        size = 40.dp,
-                    )
-                },
+                leading = { LumaIcon(LumaIcons.Adjust, null) },
                 onClick = {
                     histogram = !histogram
-                    if (histogram && mode != EditorMode.Look)
-                        viewModel.selectMode(EditorMode.Adjust)
+                    if (histogram && mode != EditorMode.Look) viewModel.selectMode(EditorMode.Adjust)
                     sheet = EditorSheet.None
                 },
             )
-            // Copy/Paste: the batch workflow a photographer expects from a Look, carried across
-            // photos without carrying a crop that belongs to the photo it was drawn on. The copy
-            // is read here, when the sheet opens, not per frame.
-            val currentEdits = session.adjustmentsSnapshot()
             LumaListRow(
                 title = "Copy edits",
-                supporting =
-                    if (currentEdits.isNeutral) "Adjust this photo or add a look first"
-                    else "Light, colour and detail from this photo",
-                leading = {
-                    app.luma.designsystem.component.LumaIconWell(
-                        icon = LumaIcons.Copy,
-                        size = 40.dp,
-                    )
-                },
-                enabled = !currentEdits.isNeutral,
-                onClick =
-                    if (currentEdits.isNeutral) null
-                    else {
-                        {
-                            viewModel.copyEdits()
-                            sheet = EditorSheet.None
-                        }
-                    },
+                supporting = if (edited) "Light, colour and detail" else "Apply a look or adjustment first",
+                leading = { LumaIcon(LumaIcons.Copy, null) },
+                enabled = edited,
+                onClick = if (edited) ({ finish { viewModel.copyEdits() } }) else null,
             )
-            val clipboard = viewModel.clipboard
-            LumaListRow(
-                title = "Paste edits",
-                supporting =
-                    if (!clipboard.hasEdits) "Copy edits from another photo first"
-                    else
-                        clipboard.sourceName?.let { "Light, colour and detail from $it" }
-                            ?: "Light, colour and detail",
-                leading = {
-                    app.luma.designsystem.component.LumaIconWell(
-                        icon = EditorGlyphs.Paste,
-                        size = 40.dp,
-                    )
-                },
-                enabled = clipboard.hasEdits,
-                onClick =
-                    if (!clipboard.hasEdits) null
-                    else {
-                        {
-                            viewModel.pasteEdits()
-                            sheet = EditorSheet.None
-                        }
-                    },
-            )
-            LumaListRow(
-                title = "Reset all adjustments",
-                supporting = "Frame, crop and markup are not changed",
-                leading = {
-                    app.luma.designsystem.component.LumaIconWell(
-                        icon = LumaIcons.Reset,
-                        size = 40.dp,
-                    )
-                },
-                onClick = {
-                    session.resetAllAdjust()
-                    sheet = EditorSheet.None
-                },
-            )
+            if (clipboard.hasEdits) {
+                LumaListRow(
+                    title = "Paste edits",
+                    supporting = clipboard.sourceName?.let { "From $it" },
+                    leading = { LumaIcon(EditorGlyphs.Paste, null) },
+                    onClick = { finish { viewModel.pasteEdits() } },
+                )
+            }
+            if (edited) {
+                Spacer(Modifier.fillMaxWidth().height(1.dp).background(LumaTheme.colors.divider))
+                LumaListRow(
+                    title = "Reset adjustments",
+                    supporting = "Keep crop and markup",
+                    leading = { LumaIcon(LumaIcons.Reset, null) },
+                    onClick = { finish { session.resetAllAdjust() } },
+                )
+            }
         }
     }
     if (sheet == EditorSheet.Export) {

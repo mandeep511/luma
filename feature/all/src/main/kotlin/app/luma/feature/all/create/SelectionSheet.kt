@@ -1,6 +1,7 @@
 package app.luma.feature.all.create
 
 import androidx.compose.animation.core.animate
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -25,8 +26,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import app.luma.designsystem.component.lumaVerticalScroll
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalWindowInfo
 import app.luma.designsystem.component.LumaIconButton
@@ -49,7 +49,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -158,9 +160,10 @@ fun BoxScope.SelectionActionSheet(
             count in CollageLayout.MIN_PHOTOS..CollageLayout.MAX_PHOTOS
     // Only query a bounded explicit selection while Create is visible. A changed selection
     // immediately invalidates the previous result, even when the total stays the same.
-    val candidates = if ((panel == InlinePanel.Create || panel == InlinePanel.Overview) && collageEnabled) {
-        selection.explicitIds().toList()
-    } else emptyList()
+    val checkingPhotos = (panel == InlinePanel.Create || panel == InlinePanel.Overview) && collageEnabled
+    val candidates = remember(selection, selection.changeToken, checkingPhotos) {
+        if (checkingPhotos) selection.explicitIds().toList() else emptyList()
+    }
     var photos by remember(candidates) {
         mutableStateOf<List<Long>?>(if (resolvePhotos == null) candidates else null)
     }
@@ -179,6 +182,7 @@ fun BoxScope.SelectionActionSheet(
     val createTools: @Composable () -> Unit = {
         CreateTray(
             count = count,
+            canCreate = canAct,
             photoCount = photos?.size,
             collageEnabled = collageEnabled && photos.orEmpty().size >= CollageLayout.MIN_PHOTOS,
             collageAvailable = collageAvailable,
@@ -204,7 +208,7 @@ fun BoxScope.SelectionActionSheet(
     val density = LocalDensity.current
     val scale = density.fontScale.coerceIn(1f, 1.6f)
     val hasDestinations = collections.items.isNotEmpty() || collections.failed || !collections.loaded
-    val overview = SheetTrayReserve + (if (hasDestinations) 112.dp else 0.dp) +
+    val overview = SheetTrayReserve + (if (hasDestinations) 120.dp else 0.dp) +
         (if (onMoveToLocked != null) 56.dp else 0.dp)
     val trayReserve = if (creationsAllowed) {
         (overview * scale).coerceAtMost((windowHeight * .36f).coerceAtLeast(88.dp))
@@ -229,9 +233,12 @@ fun BoxScope.SelectionActionSheet(
         if (panel == InlinePanel.None) panel = InlinePanel.Overview
         settling?.cancel()
         val target = stop(panel)
+        // A direct tool can be shorter than Overview. Keep the current position when
+        // switching, then settle to the new height without snapping on the first frame.
+        val lowerBound = minOf(offset, target)
         settling = scope.launch {
             animate(offset, target, velocity, motion.sheetSettle) { v, _ ->
-                offset = v.coerceIn(target, reservePx)
+                offset = v.coerceIn(lowerBound, reservePx)
             }
         }
     }
@@ -256,7 +263,9 @@ fun BoxScope.SelectionActionSheet(
     fun dragBy(delta: Float) {
         if (reservePx <= 0f) return
         settling?.cancel()
-        if (delta < 0f && panel == InlinePanel.None) panel = InlinePanel.Overview
+        if (delta < 0f && (panel == InlinePanel.None || offset + delta < stop(panel))) {
+            panel = InlinePanel.Overview
+        }
         offset = (offset + delta).coerceIn(stop(panel), reservePx)
     }
 
@@ -411,7 +420,7 @@ fun BoxScope.SelectionActionSheet(
                 when {
                     !creationsAllowed -> Unit
                     panel == InlinePanel.Overview -> {
-                        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                        Column(Modifier.fillMaxWidth().lumaVerticalScroll()) {
                             if (hasDestinations) {
                                 LumaText(
                                     stringResource(R.string.create_add_to_collection),
@@ -439,12 +448,12 @@ fun BoxScope.SelectionActionSheet(
                         }
                     }
                     panel == InlinePanel.Create -> Column(
-                        Modifier.heightIn(max = SheetTrayReserve * scale).verticalScroll(rememberScrollState())
+                        Modifier.heightIn(max = SheetTrayReserve * scale).lumaVerticalScroll()
                     ) {
                         createTools()
                     }
                     panel == InlinePanel.Collections -> Column(
-                        Modifier.heightIn(max = 96.dp * scale).verticalScroll(rememberScrollState())
+                        Modifier.heightIn(max = 96.dp * scale).lumaVerticalScroll()
                     ) {
                         CollectionTray(
                             thumbnails = collectionThumbnails,
@@ -468,7 +477,7 @@ fun BoxScope.SelectionActionSheet(
             count = count,
             onCreate = {
                 namingCollection = false
-                panel = InlinePanel.None
+                closeAt(0f)
                 onCreateCollection(it)
             },
             onDismiss = { namingCollection = false },
@@ -597,6 +606,7 @@ private fun RailAction(
 private fun CreateTray(
     photoCount: Int?,
     count: Int,
+    canCreate: Boolean,
     collageEnabled: Boolean,
     collageAvailable: Boolean,
     allSelected: Boolean,
@@ -611,7 +621,7 @@ private fun CreateTray(
             icon = LumaIcons.Collection,
             title = stringResource(R.string.create_collection_title),
             supporting = stringResource(R.string.create_collection_supporting),
-            enabled = count > 0,
+            enabled = canCreate,
             onClick = onNewCollection,
         )
         CreateRow(
@@ -628,9 +638,10 @@ private fun CreateTray(
                     photoCount == null -> stringResource(R.string.create_collage_checking)
                     photoCount < CollageLayout.MIN_PHOTOS -> stringResource(R.string.create_collage_need_images)
                     photoCount < count -> stringResource(R.string.create_collage_images_only, photoCount)
-                    else -> stringResource(R.string.create_collage_supporting)
+                    else -> stringResource(R.string.create_collage_ready, photoCount)
                 },
             enabled = collageEnabled,
+            previewSlots = photoCount?.takeIf { collageEnabled },
             onClick = onCollage,
         )
     }
@@ -643,6 +654,7 @@ private fun CreateRow(
     supporting: String,
     enabled: Boolean,
     onClick: () -> Unit,
+    previewSlots: Int? = null,
 ) {
     val colors = LumaTheme.colors
     Row(
@@ -660,13 +672,35 @@ private fun CreateRow(
             },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        LumaIcon(
-            icon,
-            contentDescription = null,
-            size = 22.dp,
-            tint = if (enabled) colors.accent else colors.contentDisabled,
-        )
-        Spacer(Modifier.width(16.dp))
+        Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+            if (previewSlots != null) {
+                // Match the default template without decoding any photos on a drag.
+                val cells = remember(previewSlots) {
+                    CollageLayout.slots(CollageTemplate.Grid, previewSlots)
+                }
+                Canvas(Modifier.size(26.dp)) {
+                    val inset = 0.8.dp.toPx()
+                    val radius = CornerRadius(1.5.dp.toPx())
+                    cells.forEachIndexed { i, cell ->
+                        drawRoundRect(
+                            color = colors.accent,
+                            topLeft = Offset(cell.left * size.width + inset, cell.top * size.height + inset),
+                            size = Size(cell.width * size.width - 2 * inset, cell.height * size.height - 2 * inset),
+                            cornerRadius = radius,
+                            alpha = if (i % 3 == 1) .60f else 1f,
+                        )
+                    }
+                }
+            } else {
+                LumaIcon(
+                    icon,
+                    contentDescription = null,
+                    size = 24.dp,
+                    tint = if (enabled) colors.accent else colors.contentDisabled,
+                )
+            }
+        }
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             LumaText(
                 title,
@@ -677,10 +711,14 @@ private fun CreateRow(
             LumaText(
                 supporting,
                 style = LumaTheme.typography.caption,
-                color = if (enabled) colors.contentSecondary else colors.contentDisabled,
-                maxLines = 1,
+                color = colors.contentSecondary,
+                maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
+        if (enabled) {
+            Spacer(Modifier.width(8.dp))
+            LumaIcon(LumaIcons.ChevronRight, contentDescription = null, size = 18.dp, tint = colors.contentSecondary)
         }
     }
 }
@@ -689,13 +727,13 @@ private fun CreateRow(
 @Composable
 private fun selectionSummary(selection: SelectionState): String {
     val days = selection.heldDayCount()
-    val numbers = java.text.NumberFormat.getIntegerInstance()
+    val numbers = remember { java.text.NumberFormat.getIntegerInstance() }
     val photos = pluralStringResource(R.plurals.all_count, selection.count, numbers.format(selection.count))
     return when {
         selection.allSelected ->
             stringResource(
                 R.string.all_selected_all,
-                java.text.NumberFormat.getIntegerInstance().format(selection.count),
+                numbers.format(selection.count),
             )
         days == 1 ->
             stringResource(

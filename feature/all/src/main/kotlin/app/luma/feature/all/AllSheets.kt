@@ -223,6 +223,8 @@ internal fun ShareReceiptSheet(
     facts: ShareFacts,
     thumbnails: app.luma.core.imageloading.ThumbnailPipeline,
     locked: Boolean,
+    onRemovePreview: (suspend (Int) -> Unit)? = null,
+    onRestoreSelection: (suspend () -> Unit)? = null,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -238,6 +240,8 @@ internal fun ShareReceiptSheet(
                 )
             },
         locked = locked,
+        onRemovePreview = onRemovePreview,
+        onRestoreSelection = onRestoreSelection,
         previewCount = facts.previews.size,
         preview = { index, px -> thumbnails.originalPreview(facts.previews[index], px) },
         onConfirm = onConfirm,

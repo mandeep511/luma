@@ -4,9 +4,19 @@ import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.border
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import app.luma.designsystem.foundation.lumaClickable
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
@@ -52,12 +62,38 @@ fun LumaShareReceiptSheet(
     locked: Boolean,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
+    onRemovePreview: (suspend (Int) -> Unit)? = null,
+    onRestoreSelection: (suspend () -> Unit)? = null,
     previewCount: Int = 0,
     preview: (Int, Int) -> Modifier = { _, _ -> Modifier },
 ) {
     if (!visible) return
     val numbers = remember { NumberFormat.getIntegerInstance() }
     val count = facts.count
+    val scope = rememberCoroutineScope()
+    var refreshing by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    var focused by remember(facts, locked) { mutableStateOf<Int?>(null) }
+
+    // Never launch the chooser while the payload and location totals disagree.
+    fun revise(action: suspend () -> Unit) {
+        if (locked || refreshing) return
+        refreshing = true
+        failed = false
+        scope.launch {
+            try {
+                action()
+                focused = null
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                failed = true
+            } finally {
+                refreshing = false
+            }
+        }
+    }
+
     LumaBottomSheet(
         visible = visible,
         onDismissRequest = onDismiss,
@@ -72,43 +108,81 @@ fun LumaShareReceiptSheet(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (!locked && previewCount > 0) {
-                BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    val slots = if (maxWidth < 340.dp) 4 else 5
-                    val shown = minOf(slots, previewCount, count)
-                    val edge = ((maxWidth - 6.dp * (slots - 1)) / slots).coerceIn(1.dp, 100.dp)
-                    val px = with(LocalDensity.current) { edge.roundToPx() }
-                    val inline = maxWidth - (edge + 6.dp) * shown >= 160.dp * LocalDensity.current.fontScale
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        repeat(shown) { index ->
-                            Box(
-                                Modifier.size(edge).clip(LumaTheme.shapes.card)
-                                    .background(LumaTheme.colors.surfaceRaised)
-                                    .then(remember(facts, index, px) { preview(index, px) }),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (index == shown - 1 && count > shown) {
-                                    Box(
-                                        Modifier.size(edge).background(LumaTheme.colors.surface.copy(alpha = .85f)),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        LumaText("+${numbers.format(count - shown + 1)}", style = LumaTheme.typography.controlSmall)
-                                    }
+            val shown = minOf(previewCount, count)
+            if (!locked && shown > 0) {
+                val shape = LumaTheme.shapes.card
+                val editable = count > 1 && onRemovePreview != null
+                val edge = if (shown == 1) 128.dp else 96.dp
+                val px = with(LocalDensity.current) { edge.roundToPx() }
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(shown) { index ->
+                        val active = focused == index
+                        val description = stringResource(R.string.luma_share_preview, index + 1, count)
+                        Box(
+                            Modifier.size(edge)
+                                .clip(shape)
+                                .background(LumaTheme.colors.surface)
+                                .then(remember(facts, index, px) { preview(index, px) })
+                                .then(
+                                    if (active) Modifier.border(3.dp, LumaTheme.colors.accent, shape)
+                                    else Modifier
+                                )
+                                .semantics {
+                                    contentDescription = description
+                                    if (editable) selected = active
                                 }
-                            }
-                        }
-                        if (inline) {
-                            Row(Modifier.weight(1f).align(Alignment.CenterVertically)) {
-                                ShareSize(locked, facts.bytes)
-                            }
-                        }
+                                .then(
+                                    if (editable) {
+                                        Modifier.lumaClickable(shape = shape, enabled = !refreshing) {
+                                            focused = if (active) null else index
+                                        }
+                                    } else Modifier
+                                )
+                        )
                     }
-                    if (!inline) {
-                        // Render the summary below the strip when the selection fills the row.
-                        Box(Modifier.padding(top = edge + 12.dp)) { ShareSize(locked, facts.bytes) }
+                    if (count > shown) {
+                        item {
+                            Box(Modifier.size(edge).clip(shape).background(LumaTheme.colors.surface),
+                                contentAlignment = Alignment.Center) {
+                                LumaText("+${numbers.format(count - shown)}", style = LumaTheme.typography.control)
+                            }
+                        }
                     }
                 }
-            } else if (count > 0) {
+                val index = focused
+                if (editable && index != null && index in 0 until shown && onRemovePreview != null) {
+                    LumaButton(
+                        text = stringResource(R.string.luma_share_exclude, index + 1),
+                        leadingIcon = LumaIcons.Minus,
+                        onClick = { revise { onRemovePreview(index) } },
+                        style = LumaButtonStyle.Secondary,
+                        enabled = !refreshing,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else if (editable) {
+                    LumaText(
+                        stringResource(
+                            if (shown < count) R.string.luma_share_preview_subset
+                            else R.string.luma_share_preview_hint
+                        ),
+                        style = LumaTheme.typography.caption,
+                        color = LumaTheme.colors.contentSecondary,
+                    )
+                }
+            }
+            if (!locked && onRestoreSelection != null) {
+                LumaButton(
+                    text = stringResource(R.string.luma_share_restore),
+                    leadingIcon = LumaIcons.Undo,
+                    onClick = { revise(onRestoreSelection) },
+                    enabled = !refreshing,
+                    style = LumaButtonStyle.Text,
+                )
+            }
+            if (failed) {
+                LumaText(stringResource(R.string.luma_share_refresh_error), color = LumaTheme.colors.error)
+            }
+            if (count > 0) {
                 ShareSize(locked, facts.bytes)
             } else {
                 LumaText(stringResource(R.string.luma_share_unavailable), style = LumaTheme.typography.body)
@@ -145,8 +219,9 @@ fun LumaShareReceiptSheet(
             )
             LumaButton(
                 text = stringResource(R.string.luma_share_receipt_confirm),
-                onClick = onConfirm,
-                enabled = count > 0,
+                onClick = { if (!refreshing && !failed) onConfirm() },
+                enabled = count > 0 && !refreshing && !failed,
+                loading = refreshing,
                 leadingIcon = LumaIcons.Share,
                 modifier = Modifier.fillMaxWidth(),
             )

@@ -241,10 +241,20 @@ internal class ThumbnailBinding(
     private val nextFrame: suspend () -> Long = { withFrameNanos { it } },
     private val reducedMotion: () -> Boolean,
 ) {
+    private var waitingSince = 0L
+
+    private fun finishWait(outcome: String) {
+        if (waitingSince == 0L) return
+        if (System.nanoTime() - waitingSince >= 100_000_000L) traceSection("Thumb.over100ms") {}
+        waitingSince = 0L
+        traceSection(outcome) {}
+    }
+
     private var generation = 0L
     private var job: Job? = null
 
     fun cancel() {
+        finishWait("Thumb.leftBlank")
         generation++
         job?.cancel()
         job = null
@@ -261,6 +271,13 @@ internal class ThumbnailBinding(
         val token = generation
         val cached = pipeline.peek(key, sizePx, sizePx)
         painter.show(cached, identity = key)
+        if (app.luma.core.common.LumaTrace.tracer.isEnabled && !key.secure) {
+            if (painter.hasImage) traceSection("Thumb.immediate") {}
+            else {
+                traceSection("Thumb.waiting") {}
+                waitingSince = System.nanoTime()
+            }
+        }
         if (cached != null && ThumbnailSizes.isSharpEnough(cached, sizePx)) return
         val request = ThumbnailRequest(key, uri, sizePx, sizePx, LoadPriority.Visible)
         job = scope.launch {
@@ -269,6 +286,7 @@ internal class ThumbnailBinding(
             if (token != generation) return@launch
             when (result) {
                 is ThumbnailResult.Ready -> {
+                    finishWait("Thumb.arrived")
                     val scale = coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
                     if (cached != null || result.fromMemory || reducedMotion() || scale <= 0f) {
                         painter.show(result.bitmap, identity = key)
@@ -287,7 +305,10 @@ internal class ThumbnailBinding(
                         } while (painter.developAlpha < 1f)
                     }
                 }
-                is ThumbnailResult.Failed -> if (cached == null) painter.failure = result.reason
+                is ThumbnailResult.Failed -> {
+                    finishWait("Thumb.failed")
+                    if (cached == null) painter.failure = result.reason
+                }
             }
         }
     }

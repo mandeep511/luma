@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -79,7 +78,7 @@ import app.luma.core.model.PhotoAction
 import app.luma.core.model.PhotoSpace
 import app.luma.core.model.TimelineItem
 import app.luma.core.model.TimelineLayout
-import app.luma.designsystem.component.LumaActionBar
+import app.luma.designsystem.component.LumaSelectionDock
 import app.luma.designsystem.component.LumaButton
 import app.luma.designsystem.component.LumaButtonStyle
 import app.luma.designsystem.component.LumaDialog
@@ -1309,11 +1308,28 @@ fun AllScreen(
         }
 
         shareRequest?.let { request ->
+            suspend fun updatePayload(ids: LongArray) {
+                if (ids.isEmpty() || request.locked) return
+                val facts = vm.shareFacts(ids)
+                // Dismissal or a newer preview must win over slow catalog reads.
+                if (shareRequest === request) {
+                    shareRequest = ShareRequest(ids, facts, false, request.originalIds)
+                }
+            }
             ShareReceiptSheet(
                 visible = true,
                 facts = request.facts,
                 thumbnails = pipeline,
                 locked = request.locked,
+                onRemovePreview =
+                    if (request.locked) null
+                    else { index ->
+                        val removed = request.facts.previews[index].id.value
+                        updatePayload(request.ids.filterNot { it == removed }.toLongArray())
+                    },
+                onRestoreSelection =
+                    if (request.locked || request.ids.size == request.originalIds.size) null
+                    else ({ updatePayload(request.originalIds) }),
                 onConfirm = {
                     shareRequest = null
                     scope.launch {
@@ -1338,12 +1354,7 @@ fun AllScreen(
 @Composable
 private fun BoxScope.PickerChrome(picker: AllPhotoPicker, selection: SelectionState) {
     if (picker.multiple) {
-        LumaActionBar(
-            modifier =
-                Modifier.align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(bottom = 12.dp)
-        ) {
+        LumaSelectionDock(Modifier.align(Alignment.BottomCenter)) {
             LumaButton(
                 text = stringResource(R.string.all_use_photos),
                 onClick = { picker.onSelected(selection.explicitIds().map(::MediaId)) },
@@ -1361,6 +1372,7 @@ private class ShareRequest(
     val ids: LongArray,
     val facts: ShareFacts,
     val locked: Boolean,
+    val originalIds: LongArray = ids,
 )
 
 private enum class ContentMode {

@@ -17,7 +17,10 @@ import app.luma.feature.editor.video.VideoMomentResult
 import app.luma.feature.editor.video.VideoMomentSuggestion
 import app.luma.feature.editor.video.VideoSourceInfo
 import app.luma.feature.editor.video.VideoTrimPlan
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
@@ -364,6 +367,48 @@ class VideoEditorViewModelTest {
     }
 
     @Test
+    fun frameSaveWaitsForCancelledAnalysisToReleaseTheDecoder() = runTest {
+        val release = CompletableDeferred<Unit>()
+        analyzer.beforeResult = { withContext(NonCancellable) { release.await() } }
+        val vm = vm()
+        vm.open(MediaId(1))
+        vm.requestSuggestion()
+        runCurrent()
+        vm.saveFrame(500L)
+        runCurrent()
+        assertTrue(vm.frameSaving)
+        assertNull(vm.frameError)
+        release.complete(Unit)
+        advanceUntilIdle()
+        assertFalse(vm.frameSaving)
+        assertNotNull(vm.frameError)
+        assertNull(vm.suggestion)
+    }
+
+    @Test
+    fun previousClipFrameFailureCannotReplaceNewClipState() = runTest {
+        val release = CompletableDeferred<Unit>()
+        val vm = vm(
+            frameExport = object : app.luma.feature.editor.video.VideoFrameExport {
+                override suspend fun save(id: MediaId, positionMs: Long, rotationDelta: Int) =
+                    withContext(NonCancellable) {
+                        release.await()
+                        Outcome.Failure(LumaError.NotFound)
+                    }
+            }
+        )
+        vm.open(MediaId(1))
+        vm.saveFrame(500L)
+        runCurrent()
+        vm.open(MediaId(2))
+        release.complete(Unit)
+        advanceUntilIdle()
+        assertFalse(vm.frameSaving)
+        assertNull(vm.frameError)
+        assertNull(vm.frameSaved)
+    }
+
+    @Test
     fun suggestionIsOnlyReportedWhenTheAnalyzerFindsOne() = runTest {
         analyzer.result =
             VideoMomentResult.Found(
@@ -458,5 +503,10 @@ private class FakeVideoExporter : VideoExporter {
 private class FakeMomentAnalyzer : VideoMomentAnalyzer {
     var result: VideoMomentResult = VideoMomentResult.None
 
-    override suspend fun analyze(info: VideoSourceInfo): VideoMomentResult = result
+    var beforeResult: suspend () -> Unit = {}
+
+    override suspend fun analyze(info: VideoSourceInfo): VideoMomentResult {
+        beforeResult()
+        return result
+    }
 }

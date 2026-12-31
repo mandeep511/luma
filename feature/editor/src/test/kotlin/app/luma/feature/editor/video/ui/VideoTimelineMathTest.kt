@@ -8,6 +8,31 @@ import org.junit.Test
 
 class VideoTimelineMathTest {
     @Test
+    fun fineDragChangesGainWithoutMovingTheGrabbedHandle() {
+        fun step(at: Double, dx: Float, lift: Float) =
+            VideoTimelineMath.advance(at, dx, 300f, 30_000L, lift, 2f)
+        val start = 12_345.0
+        assertEquals(start, step(start, 0f, 120f), 0.0001)
+        assertEquals(start + 1000, step(start, 10f, 10f), 0.0001)
+        val fine = step(start, 10f, 96f)
+        assertEquals(start + 10, fine, 0.0001)
+        assertEquals(fine, step(fine, 0f, 0f), 0.0001)
+        assertEquals(start, step(fine, -10f, 96f), 0.0001)
+        assertTrue(step(start, 10f, 60f) in fine..(start + 1000))
+    }
+
+    @Test
+    fun fineDragAccumulatesFractionalMovementAndReversesAtBoundaries() {
+        fun step(at: Double, dx: Float) =
+            VideoTimelineMath.advance(at, dx, 500f, 1_000L, 120f, 1f)
+        var cursor = step(1.0, -100f)
+        assertEquals(0.0, cursor, 0.0001)
+        repeat(4) { cursor = step(cursor, 1f) }
+        assertEquals(1.0, cursor, 0.0001)
+        assertEquals(1000.0, step(999.0, 100f), 0.0001)
+    }
+
+    @Test
     fun positionMapsBothWays() {
         assertEquals(0f, VideoTimelineMath.xFor(0L, 300f, 30_000L), 0.001f)
         assertEquals(150f, VideoTimelineMath.xFor(15_000L, 300f, 30_000L), 0.001f)

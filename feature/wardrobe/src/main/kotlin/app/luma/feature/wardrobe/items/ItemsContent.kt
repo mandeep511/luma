@@ -231,7 +231,7 @@ private fun ItemGrid(
             ),
         horizontalArrangement = Arrangement.spacedBy(spec.gutter),
         verticalArrangement = Arrangement.spacedBy(spec.gutter),
-        modifier = Modifier.fillMaxSize().lumaScrollIndicator(grid),
+        modifier = Modifier.fillMaxSize().lumaScrollIndicator(grid, labelAt = { items.getOrNull(it)?.name }),
     ) {
         items(items, key = { it.id.value }, contentType = { "item" }) { item ->
             val selected = selection != null && item.id in selection
@@ -294,7 +294,7 @@ private fun OutfitGrid(
             ),
         horizontalArrangement = Arrangement.spacedBy(spec.gutter),
         verticalArrangement = Arrangement.spacedBy(spec.gutter),
-        modifier = Modifier.fillMaxSize().lumaScrollIndicator(grid),
+        modifier = Modifier.fillMaxSize().lumaScrollIndicator(grid, labelAt = { outfits.getOrNull(it)?.name }),
     ) {
         items(outfits, key = { it.id.value }, contentType = { "outfit" }) { o ->
             val selected = selection != null && o.id in selection

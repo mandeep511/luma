@@ -14,6 +14,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateRotation
 import androidx.compose.foundation.gestures.calculateZoom
@@ -596,7 +597,8 @@ internal fun CollageCanvas(
                         radiusDp = with(density) { radiusPx.toDp() },
                         onOpenControls = { onOpenPhoto(index) },
                         onFrameStart = {
-                            onOpenPhoto(index)
+                            // A pinch must never raise the tray across the second finger.
+                            session.focus(index)
                             session.beginFrameEdit()
                         },
                         onFrameEnd = session::endFrameEdit,
@@ -643,8 +645,8 @@ internal fun CollageCanvas(
                                 }
                             }
                         },
-                        onDragEnd = {
-                            if (dragFrom >= 0 && dragHover >= 0 && dragHover != dragFrom) {
+                        onDragEnd = { dropped ->
+                            if (dropped && dragFrom >= 0 && dragHover >= 0 && dragHover != dragFrom) {
                                 session.swap(dragFrom, dragHover)
                                 haptics.perform(view, LumaHapticEvent.SelectionOn)
                             }
@@ -740,7 +742,7 @@ private fun CollageCell(
     isDragActive: () -> Boolean,
     onDragStart: (Offset) -> Unit,
     onDragTo: (Offset) -> Unit,
-    onDragEnd: () -> Unit,
+    onDragEnd: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // Read inside the cell so only this tile recomposes when its own preview lands.
@@ -798,8 +800,8 @@ private fun CollageCell(
                         onDragTo(change.position)
                         change.consume()
                     },
-                    onDragEnd = { onDragEnd() },
-                    onDragCancel = { onDragEnd() },
+                    onDragEnd = { onDragEnd(true) },
+                    onDragCancel = { onDragEnd(false) },
                 )
             }
             .pointerInput(frame, index, bitmap) {
@@ -811,6 +813,7 @@ private fun CollageCell(
                     var accumulated = Offset.Zero
                     // A tick only when an axis *engages*, never on every frame and never when the
                     // photo was already centred or straight before the finger arrived.
+                    val motion = CollageMotion(frame)
                     var wasX = CollageSnap.centre(frame.offsetX) != null
                     var wasY = CollageSnap.centre(frame.offsetY) != null
                     var wasAngle = CollageSnap.rightAngle(frame.rotation) != null
@@ -838,14 +841,16 @@ private fun CollageCell(
                                 started = true
                                 onFrameStart()
                             }
+                            val width = size.width.coerceAtLeast(1).toFloat()
+                            val height = size.height.coerceAtLeast(1).toFloat()
+                            val previousAngle = frame.rotation
+                            val previousScale = frame.scale
                             if (zoom != 1f) {
                                 frame.scale = (frame.scale * zoom).coerceIn(1f, 4f)
                             }
                             if (spin != 0f) {
-                                val next = CollageSnap.normalize(frame.rotation + spin)
-                                val snapped = CollageSnap.rightAngle(next)
-                                frame.rotation = snapped ?: next
-                                val isAngle = snapped != null
+                                frame.rotation = motion.turn(spin)
+                                val isAngle = CollageSnap.rightAngle(frame.rotation) != null
                                 if (isAngle && !wasAngle) {
                                     haptics.perform(view, LumaHapticEvent.Detent)
                                 }
@@ -869,22 +874,26 @@ private fun CollageCell(
                                     effectiveScale = max(frame.scale, cover),
                                     rotationDegrees = frame.rotation,
                                 )
-                            val rawX =
-                                (frame.offsetX + pan.x / size.width.coerceAtLeast(1)).coerceIn(
-                                    -limits.x,
-                                    limits.x,
-                                )
-                            val rawY =
-                                (frame.offsetY + pan.y / size.height.coerceAtLeast(1)).coerceIn(
-                                    -limits.y,
-                                    limits.y,
-                                )
-                            val snapX = CollageSnap.centre(rawX)
-                            val snapY = CollageSnap.centre(rawY)
-                            frame.offsetX = snapX ?: rawX
-                            frame.offsetY = snapY ?: rawY
-                            val isX = snapX != null
-                            val isY = snapY != null
+                            var dx = pan.x
+                            var dy = pan.y
+                            // Anchor the photo under the fingers even for an off-centre pinch.
+                            if (previousScale != frame.scale || previousAngle != frame.rotation) {
+                                val pivot = event.calculateCentroid(useCurrent = false)
+                                if (pivot != Offset.Unspecified) {
+                                    val oldCover = CollageExportMath.minScaleForRotation(previousAngle, width, height)
+                                    val ratio = max(frame.scale, cover) / max(previousScale, oldCover)
+                                    val radians = Math.toRadians((frame.rotation - previousAngle).toDouble())
+                                    val c = kotlin.math.cos(radians).toFloat() * ratio
+                                    val sin = kotlin.math.sin(radians).toFloat() * ratio
+                                    val px = pivot.x - (0.5f + frame.offsetX) * width
+                                    val py = pivot.y - (0.5f + frame.offsetY) * height
+                                    dx += (1f - c) * px + sin * py
+                                    dy += (1f - c) * py - sin * px
+                                }
+                            }
+                            motion.move(frame, dx / width, dy / height, limits)
+                            val isX = frame.offsetX == 0f
+                            val isY = frame.offsetY == 0f
                             if ((isX && !wasX) || (isY && !wasY)) {
                                 haptics.perform(view, LumaHapticEvent.Detent)
                             }
@@ -1297,10 +1306,22 @@ private fun LayoutTools(
     // previews instead of recomposing them.
     val gap = remember(session) { { session.options.borderFraction } }
     val radius = remember(session) { { session.options.radiusFraction } }
+    val activeIndex = styles.indexOf(chosen).coerceAtLeast(0)
+    val strip = androidx.compose.foundation.lazy.rememberLazyListState(activeIndex)
+    LaunchedEffect(activeIndex, count) {
+        val layout = strip.layoutInfo
+        val tile = layout.visibleItemsInfo.firstOrNull { it.index == activeIndex }
+        if (tile == null || tile.offset < layout.viewportStartOffset ||
+            tile.offset + tile.size > layout.viewportEndOffset
+        ) {
+            strip.scrollToItem(activeIndex)
+        }
+    }
     // The template strip owns the full width: it is the primary decision here, and squeezing it
     // beside two buttons is what made this row feel crowded. Commands move to their own row.
     LazyRow(
         Modifier.fillMaxWidth(),
+        state = strip,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(end = 8.dp),
     ) {
@@ -1312,7 +1333,7 @@ private fun LayoutTools(
                 gapFraction = gap,
                 radiusFraction = radius,
                 previews = previews,
-                photos = session.order,
+                session = session,
                 onClick = { session.change { it.copy(template = template) } },
             )
         }
@@ -1391,7 +1412,7 @@ private fun TemplateTile(
     gapFraction: () -> Float,
     radiusFraction: () -> Float,
     previews: CollagePreviews,
-    photos: List<Long>,
+    session: CollageSession,
     onClick: () -> Unit,
 ) {
     val colors = LumaTheme.colors
@@ -1402,6 +1423,8 @@ private fun TemplateTile(
     // constructions per tile on every preview arrival (19 draw passes per open); built once, the
     // steady-state draw is a clip plus a bitmap blit per slot.
     val cache = remember(template, count) { TilePathCache() }
+    val matrix = remember { android.graphics.Matrix() }
+    val aspect = session.options.aspect.ratio
     Column(
         Modifier.width(80.dp)
             .selectable(
@@ -1428,13 +1451,13 @@ private fun TemplateTile(
                     if (selected) colors.accent else colors.divider,
                     LumaTheme.shapes.card,
                 )
-                .padding(7.dp)
+                .padding(5.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-                // The tile is a true preview: the same slot math, gap fraction and corner radius
-                // the
-                // canvas and the export use. A thumbnail that lies about the gap is worse than
-                // none.
+            androidx.compose.foundation.Canvas(
+                Modifier.size(54.dp * min(1f, aspect), 54.dp / max(1f, aspect))
+            ) {
+                drawRect(Color(session.options.background.argb))
                 // Both fractions are read here, in the draw phase, so a slider drag repaints the
                 // tile without recomposing it.
                 val w = size.width
@@ -1451,11 +1474,10 @@ private fun TemplateTile(
                 }
                 slots.forEachIndexed { index, _ ->
                     val dst = cache.rects[index]
-                    val photo =
-                        if (photos.isEmpty()) null
-                        else previews[photos[index % photos.size]]?.takeIf { !it.isRecycled }
+                    val frame = session.frameAt(index)
+                    val photo = frame?.let { previews[it.mediaId.value] }?.takeIf { !it.isRecycled }
                     native.save()
-                    if (photo == null) {
+                    if (photo == null || frame == null) {
                         drawRoundRect(
                             color = if (selected) colors.accent else colors.contentSecondary,
                             topLeft = androidx.compose.ui.geometry.Offset(dst.left, dst.top),
@@ -1468,7 +1490,11 @@ private fun TemplateTile(
                         )
                     } else {
                         native.clipPath(cache.paths[index])
-                        native.drawBitmap(photo, null, dst, paint)
+                        CollageExportMath.frameMatrix(
+                            matrix, dst, photo.width, photo.height, frame.scale,
+                            frame.offsetX, frame.offsetY, frame.rotation,
+                        )
+                        native.drawBitmap(photo, matrix, paint)
                     }
                     native.restore()
                 }

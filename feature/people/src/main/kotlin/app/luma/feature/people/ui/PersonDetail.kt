@@ -57,7 +57,7 @@ import app.luma.core.imageloading.LoadPriority
 import app.luma.core.imageloading.ThumbnailKey
 import app.luma.core.imageloading.ThumbnailPipeline
 import app.luma.core.imageloading.ThumbnailRequest
-import app.luma.core.imageloading.ViewportPrefetch
+import app.luma.core.imageloading.prefetchThumbnails
 import app.luma.core.imageloading.compose.ThumbnailPainter
 import app.luma.core.imageloading.compose.thumbnail
 import app.luma.core.model.MediaId
@@ -676,6 +676,18 @@ internal fun PersonDetailBody(
                         ),
                     locked = false,
                     previewCount = facts.previews.size,
+                    onRemovePreview = { index ->
+                        val removed = facts.previews[index].id.value
+                        val ids = request.ids.filterNot { it == removed }.toLongArray()
+                        val updated = media.shareFacts(ids)
+                        if (shareRequest === request) shareRequest = ShareRequest(ids, updated, request.originalIds)
+                    },
+                    onRestoreSelection =
+                        if (request.ids.size == request.originalIds.size) null
+                        else ({
+                            val updated = media.shareFacts(request.originalIds)
+                            if (shareRequest === request) shareRequest = ShareRequest(request.originalIds, updated)
+                        }),
                     preview = { index, px -> thumbnails.originalPreview(facts.previews[index], px) },
                     onConfirm = {
                         shareRequest = null
@@ -752,9 +764,9 @@ private fun PhotoGrid(
         val latestOnOpen by rememberUpdatedState(onOpen)
         val nearbyPhotoLabel = stringResource(R.string.people_nearby_photo)
         val openInViewerLabel = stringResource(R.string.people_open_in_viewer)
-        LaunchedEffect(grid, spec.columns, cellPx, thumbnails) {
+        LaunchedEffect(grid, spec.columns, cellPx, thumbnails, photos, headerCount) {
             if (cellPx <= 0) return@LaunchedEffect
-            val prefetch = ViewportPrefetch(thumbnails, spec.columns) { gridIndex ->
+            grid.prefetchThumbnails(thumbnails, spec.columns) { gridIndex ->
                 currentPhotos.getOrNull(gridIndex - currentHeaderCount)?.item?.let { item ->
                     ThumbnailRequest(
                         ThumbnailKey(item.id, item.revision, 0),
@@ -764,19 +776,6 @@ private fun PhotoGrid(
                         LoadPriority.Prefetch,
                     )
                 }
-            }
-            try {
-                snapshotFlow { grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
-                    .distinctUntilChanged()
-                    .collect { last ->
-                        prefetch.update(
-                            grid.firstVisibleItemIndex,
-                            last,
-                            currentHeaderCount + currentPhotos.size,
-                        )
-                    }
-            } finally {
-                prefetch.cancel()
             }
         }
         val contentPadding =
@@ -1125,7 +1124,11 @@ internal fun personCollageSelection(selection: Set<Long>, allSelected: Boolean):
 }
 
 /** The ids and receipt facts pinned when Share was tapped, before the chooser opens. */
-private class ShareRequest(val ids: LongArray, val facts: ShareFacts)
+private class ShareRequest(
+    val ids: LongArray,
+    val facts: ShareFacts,
+    val originalIds: LongArray = ids,
+)
 
 /** The library's share chooser. One attachment uses SEND; several use SEND_MULTIPLE. */
 private fun android.content.Context.share(uris: List<String>) {

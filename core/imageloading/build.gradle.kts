@@ -12,6 +12,7 @@ dependencies {
     implementation(libs.androidx.exifinterface)
     implementation(platform(libs.androidx.compose.bom))
     api(libs.androidx.compose.ui)
+    implementation(libs.androidx.compose.foundation)
     implementation(libs.kotlinx.coroutines.android)
 
     testImplementation(libs.robolectric)

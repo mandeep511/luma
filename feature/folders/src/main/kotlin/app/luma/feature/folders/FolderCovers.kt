@@ -3,7 +3,10 @@ package app.luma.feature.folders
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import app.luma.core.imageloading.LoadPriority
+import app.luma.core.imageloading.ThumbnailKey
 import app.luma.core.imageloading.ThumbnailPipeline
+import app.luma.core.imageloading.ThumbnailRequest
 import app.luma.core.imageloading.compose.ThumbnailPainter
 import app.luma.core.imageloading.compose.thumbnail
 import app.luma.core.model.CoverImage
@@ -36,4 +39,13 @@ internal fun Modifier.coverThumbnail(
         rotationDegrees = cover?.rotationDegrees ?: 0,
         uri = cover?.uri.orEmpty(),
         sizePx = sizePx,
+    )
+
+internal fun CoverImage.prefetchRequest(sizePx: Int) =
+    ThumbnailRequest(
+        ThumbnailKey(mediaId, revision, rotationDegrees),
+        uri,
+        sizePx,
+        sizePx,
+        LoadPriority.Prefetch,
     )

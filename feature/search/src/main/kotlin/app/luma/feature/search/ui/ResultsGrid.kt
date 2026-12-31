@@ -33,7 +33,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -55,7 +54,7 @@ import app.luma.core.imageloading.ThumbnailPipeline
 import app.luma.core.imageloading.LoadPriority
 import app.luma.core.imageloading.ThumbnailKey
 import app.luma.core.imageloading.ThumbnailRequest
-import app.luma.core.imageloading.ViewportPrefetch
+import app.luma.core.imageloading.prefetchThumbnails
 import app.luma.core.imageloading.ThumbnailResult
 import app.luma.core.imageloading.compose.ThumbnailPainter
 import app.luma.core.imageloading.compose.thumbnail
@@ -92,7 +91,6 @@ import app.luma.feature.search.state.PersonMatch
 import app.luma.feature.search.state.ResultsEnd
 import app.luma.feature.search.state.SearchController
 import app.luma.feature.search.state.resultsEnd
-import kotlinx.coroutines.flow.distinctUntilChanged
 
 /**
  * Behaviour shared by every result cell: one instance per screen, never per item. Click handlers
@@ -182,7 +180,7 @@ internal fun ResultsGrid(
     val headerCount = if (showPeople) 1 else 0
     LaunchedEffect(state, hits, headerCount, grid.columns, cellPx, actions.pipeline) {
         if (cellPx <= 0) return@LaunchedEffect
-        val prefetch = ViewportPrefetch(actions.pipeline, grid.columns) { gridIndex ->
+        state.prefetchThumbnails(actions.pipeline, grid.columns) { gridIndex ->
             // Search hits already carry media refs; do not resolve covers or query extra rows here.
             hits.getOrNull(gridIndex - headerCount)?.takeIf { it.uri.isNotBlank() }?.let { hit ->
                 ThumbnailRequest(
@@ -193,15 +191,6 @@ internal fun ResultsGrid(
                     LoadPriority.Prefetch,
                 )
             }
-        }
-        try {
-            snapshotFlow { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
-                .distinctUntilChanged()
-                .collect { last ->
-                    prefetch.update(state.firstVisibleItemIndex, last, headerCount + hits.size)
-                }
-        } finally {
-            prefetch.cancel()
         }
     }
     // The viewer's shared-element hand-off for this result set. The holder belongs to this search

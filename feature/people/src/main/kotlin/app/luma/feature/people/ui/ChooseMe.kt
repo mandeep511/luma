@@ -109,8 +109,10 @@ internal fun ChooseMeContent(
                         placement = LumaStatePlacement.LowerStart,
                         modifier = Modifier.fillMaxSize(),
                     )
-                else ->
+                else -> {
+                    PrefetchFaceCovers(grid, list.people, 1, images, coverPx, spec.columns)
                     LazyVerticalGrid(
+                        state = grid,
                         columns = GridCells.Fixed(spec.columns),
                         modifier =
                             Modifier.fillMaxSize()
@@ -152,6 +154,7 @@ internal fun ChooseMeContent(
                             )
                         }
                     }
+                }
             }
         }
         if (consent == FaceGroupingConsent.Granted && list.people.isNotEmpty()) {

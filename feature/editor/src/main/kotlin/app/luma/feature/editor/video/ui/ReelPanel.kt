@@ -10,6 +10,7 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -31,7 +32,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.LayoutDirection
+import app.luma.designsystem.theme.LumaHapticEvent
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.luma.designsystem.component.LumaAdjustmentSlider
@@ -242,10 +249,70 @@ internal fun ReelPanel(
                         "$ordinal:$cut"
                     }
                 }
-            LaunchedEffect(selected) { list.scrollToItem(selected) }
+            val haptics = LumaTheme.haptics
+            val view = LocalView.current
+            val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+            var lifted by remember(reel) { mutableStateOf<Int?>(null) }
+            var destination by remember(reel) { mutableStateOf<Int?>(null) }
+            LaunchedEffect(selected, clipKeys) {
+                val layout = list.layoutInfo
+                val target = layout.visibleItemsInfo.firstOrNull { it.index == selected }
+                if (target == null || target.offset < 0 ||
+                    target.offset + target.size > layout.viewportEndOffset
+                ) {
+                    if (layout.totalItemsCount == 0) list.scrollToItem(selected)
+                    else list.animateScrollToItem(selected)
+                }
+            }
+            val fullLength = treatment.playbackDuration(session.history.present.selectionMs) + reel.extraMs
+            Caption(
+                destination?.let { "Move clip ${lifted?.plus(1)} to position ${it + 1}" }
+                    ?: "${clipKeys.size} clips · ${VideoTimelineMath.precise(fullLength)} · Hold and drag to reorder"
+            )
             LazyRow(
                 state = list,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                    .pointerInput(reel, rtl) {
+                        fun hit(x: Float): Int? {
+                            val position = if (rtl) size.width - x else x
+                            return list.layoutInfo.visibleItemsInfo.firstOrNull {
+                                position >= it.offset && position < it.offset + it.size
+                            }?.index
+                        }
+                        // Preview the destination, then commit exactly one reorder on release.
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = { point ->
+                                hit(point.x)?.let {
+                                    onPause()
+                                    lifted = it
+                                    destination = it
+                                    haptics.perform(view, LumaHapticEvent.SelectionStart)
+                                }
+                            },
+                            onDragCancel = {
+                                lifted = null
+                                destination = null
+                            },
+                            onDragEnd = {
+                                val from = lifted
+                                val to = destination
+                                lifted = null
+                                destination = null
+                                if (from != null && to != null && from != to) {
+                                    applyReel(reel.move(from, to))
+                                    selection = to
+                                }
+                            },
+                        ) { change, _ ->
+                            if (lifted != null) {
+                                val to = hit(change.position.x)
+                                if (to != null && to != destination) {
+                                    destination = to
+                                    haptics.perform(view, LumaHapticEvent.Detent)
+                                }
+                            }
+                        }
+                    },
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(
@@ -261,8 +328,11 @@ internal fun ReelPanel(
                     val label = if (clip == null) "Main" else clip.name.take(14)
                     LumaFilterChip(
                         "${index + 1}  $label · ${VideoTimelineMath.precise(duration)}",
-                        selected == index,
+                        (destination ?: selected) == index,
                         { selection = index },
+                        modifier = Modifier.graphicsLayer {
+                            alpha = if (lifted == index && destination != index) 0.55f else 1f
+                        },
                     )
                 }
             }
@@ -276,17 +346,24 @@ internal fun ReelPanel(
             var showWaveform by remember(track.uri) { mutableStateOf(false) }
             val playback = if (track.loop) "Loops to fit" else "Plays once"
             Caption("${track.name} · ${VideoTimelineMath.precise(track.durationMs)} · $playback")
-            ReelRow {
-                listOf(10, 25, 50, 75, 100).forEach { level ->
-                    LumaFilterChip(
-                        "$level%",
-                        track.level == level,
-                        {
-                            applyReel(reel.copy(music = track.copy(level = level)))
-                        },
-                    )
-                }
-            }
+            var gain by remember(track) { mutableStateOf(track.level) }
+            LumaAdjustmentSlider(
+                value = { gain.toFloat() },
+                onValueChange = { gain = it.roundToInt().coerceIn(1, 100) },
+                label = "Track volume",
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                valueRange = 1f..100f,
+                neutral = if (track.loop) 25f else 100f,
+                onValueChangeStarted = onPause,
+                onValueChangeFinished = {
+                    val current = session.history.present.treatment.reel
+                    if (current.music == track && gain != track.level) {
+                        applyReel(current.copy(music = track.copy(level = gain)))
+                    }
+                },
+                valueText = { "${it.roundToInt()}%" },
+            )
+            if (showWaveform) ReelWaveform(track, level = { gain })
             ReelRow {
                 LumaFilterChip(
                     "Loop audio",
@@ -298,7 +375,6 @@ internal fun ReelPanel(
                 LumaFilterChip("Waveform", showWaveform, { showWaveform = it })
                 Action("Remove audio") { applyReel(reel.copy(music = null)) }
             }
-            if (showWaveform) ReelWaveform(track)
             Caption("Adding music or a voiceover replaces this track.")
         }
     }

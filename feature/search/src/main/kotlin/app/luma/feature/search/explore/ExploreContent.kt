@@ -167,6 +167,13 @@ internal fun ExploreContent(
                 Modifier.fillMaxSize()
                     .lumaScrollIndicator(
                         state = list,
+                        labelAt = { index ->
+                            when (val row = rows.getOrNull(index - 1)) {
+                                is ExploreRow.Full -> row.space.title
+                                is ExploreRow.Twin -> row.first.title
+                                null -> null
+                            }
+                        },
                         insetStart = insets.statusBar + 12.dp,
                         insetEnd = padding.calculateBottomPadding().coerceAtLeast(12.dp),
                     )

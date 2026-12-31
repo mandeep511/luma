@@ -6,8 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import app.luma.designsystem.component.lumaVerticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -86,7 +85,7 @@ private fun PresetDialog(session: EditorSession, close: () -> Unit) {
             Column(
                 Modifier.fillMaxWidth()
                     .semantics { paneTitle = "My presets" }
-                    .verticalScroll(rememberScrollState())
+                    .lumaVerticalScroll()
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {

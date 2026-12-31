@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.luma.core.imageloading.LoadPriority
 import app.luma.core.imageloading.PrefetchHandle
+import app.luma.core.imageloading.ScrollPrediction
 import app.luma.core.imageloading.ThumbnailKey
 import app.luma.core.imageloading.ThumbnailPipeline
 import app.luma.core.imageloading.ThumbnailRequest
@@ -397,7 +398,7 @@ private const val HEADER_KEY_BASE = Long.MIN_VALUE / 2
 
 /**
  * Warms what the user is about to see: keeps window blocks resident a little beyond the viewport
- * and asks the pipeline for the next [PREFETCH_ROWS] rows of thumbnails in the scroll direction at
+ * and asks the pipeline for a speed-dependent window of thumbnails in the scroll direction at
  * [LoadPriority.Prefetch]. Runs per row change (not per frame); every new window cancels the
  * previous one, so a fling never queues work for rows it already passed.
  */
@@ -413,16 +414,20 @@ internal fun PrefetchEffect(
     LaunchedEffect(grid, window, pipeline, columns, cellPx, secure) {
         if (cellPx <= 0) return@LaunchedEffect
         var handle: PrefetchHandle? = null
+        val prediction = ScrollPrediction(columns, baseRows = 3)
         var last = grid.firstVisibleItemIndex
         try {
             snapshotFlow { window.layout to grid.firstVisibleItemIndex }
                 .collectLatest { (layout, first) ->
-                    handle?.cancel()
-                    handle = null
                     val forward = first >= last
                     last = first
                     val visible = grid.layoutInfo.visibleItemsInfo
-                    if (visible.isEmpty() || layout.mediaCount == 0) return@collectLatest
+                    if (visible.isEmpty() || layout.mediaCount == 0) {
+                        handle?.cancel()
+                        handle = null
+                        prediction.reset()
+                        return@collectLatest
+                    }
                     val edge =
                         (if (forward) visible.last().index else visible.first().index) -
                             AllViewModel.FIRST_TIMELINE_INDEX
@@ -431,18 +436,22 @@ internal fun PrefetchEffect(
                         layout.mediaOrdinalAt(i).let {
                             if (it >= 0) it else layout.mediaStart(layout.dayIndexAtItem(i))
                         }
-                    val span = PREFETCH_ROWS * columns
+                    val span = prediction.sample(first, forward)
                     val from = if (forward) o + 1 else (o - span).coerceAtLeast(0)
                     val to = if (forward) (o + span).coerceAtMost(layout.mediaCount - 1) else o - 1
-                    if (to < from) return@collectLatest
-                    window.awaitLoaded(
-                        from - TimelineWindow.BLOCK / 4,
-                        to + TimelineWindow.BLOCK / 4,
-                    )
+                    if (to < from) {
+                        handle?.cancel()
+                        handle = null
+                        return@collectLatest
+                    }
+                    window.ensureLoaded(from - TimelineWindow.BLOCK / 4, to + TimelineWindow.BLOCK / 4)
+                    window.awaitLoaded(from, to)
                     if (window.layout !== layout) return@collectLatest
                     val requests = ArrayList<ThumbnailRequest>(to - from + 1)
-                    val ahead = if (forward) from..to else to downTo from
-                    for (ordinal in ahead) {
+                    for (slot in 0 until span) {
+                        val offset = prediction.offset(slot)
+                        val ordinal = if (forward) from + offset else to - offset
+                        if (ordinal !in from..to) continue
                         val item = window.peek(ordinal) ?: continue
                         requests +=
                             ThumbnailRequest(
@@ -453,12 +462,12 @@ internal fun PrefetchEffect(
                                 LoadPriority.Prefetch,
                             )
                     }
+                    val old = handle
                     handle = pipeline.prefetch(requests)
+                    old?.cancel()
                 }
         } finally {
             handle?.cancel()
         }
     }
 }
-
-private const val PREFETCH_ROWS = 3

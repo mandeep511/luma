@@ -682,6 +682,7 @@ private fun PeopleGrid(
         (if (scopeOff) 1 else 0) +
             (if (showStatus && stages.value != PeopleStage.Nothing) 1 else 0) +
             (if (showReview) 1 else 0)
+    PrefetchFaceCovers(grid, shown, headerCount, images, coverPx, spec.columns)
     Box(Modifier.fillMaxSize()) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(spec.columns),

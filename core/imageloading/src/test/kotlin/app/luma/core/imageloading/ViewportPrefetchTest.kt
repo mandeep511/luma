@@ -27,6 +27,41 @@ class ViewportPrefetchTest {
     )
 
     @Test
+    fun speedExpandsTheWindowUntilReversalOrPause() {
+        val plan = ScrollPrediction(3)
+        assertEquals(6, plan.sample(0, true, 0))
+        val medium = plan.sample(3, true, 100_000_000)
+        assertTrue(medium > 6)
+        val fast = plan.sample(9, true, 150_000_000)
+        assertTrue(fast > medium)
+        assertEquals(listOf(0, 1, 2), (0..2).map(plan::offset))
+        assertTrue(plan.offset(3) > 3)
+        assertEquals(6, plan.sample(6, false, 180_000_000))
+        assertEquals(6, plan.sample(3, false, 900_000_000))
+    }
+
+    @Test
+    fun predictedRowsNeverDuplicateOrExceedBudget() {
+        for (columns in 1..40) {
+            val plan = ScrollPrediction(columns)
+            plan.sample(0, true, 0)
+            val count = plan.sample(columns, true, 18_000_000)
+            assertTrue(count <= 32)
+            assertEquals((0 until count).toList(), (0 until count).map(plan::offset).sorted())
+        }
+    }
+
+    @Test
+    fun reversingOnlyTheLeadingEdgeSwitchesTheWarmRows() {
+        val pipeline = Pipeline()
+        val prefetch = ViewportPrefetch(pipeline, 2, ::request)
+        prefetch.update(10, 19, 50)
+        prefetch.update(8, 19, 50)
+        assertEquals(listOf(7, 6, 5, 4), pipeline.indices())
+        prefetch.cancel()
+    }
+
+    @Test
     fun forwardAndReverseWarmTheNearestTwoRowsFirst() {
         val pipeline = Pipeline()
         val prefetch = ViewportPrefetch(pipeline, 3, ::request)

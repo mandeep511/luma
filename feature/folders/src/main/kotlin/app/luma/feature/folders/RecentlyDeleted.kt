@@ -40,6 +40,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.luma.core.data.api.TrashRepository
+import app.luma.core.imageloading.LoadPriority
+import app.luma.core.imageloading.ThumbnailKey
+import app.luma.core.imageloading.ThumbnailRequest
+import app.luma.core.imageloading.prefetchThumbnails
 import app.luma.core.imageloading.ThumbnailPipeline
 import app.luma.core.imageloading.compose.ThumbnailPainter
 import app.luma.core.imageloading.compose.thumbnail
@@ -199,7 +203,11 @@ public fun RecentlyDeletedScreen(
     val pipeline = vm.thumbnails
     val grid = rememberLazyGridState()
     LaunchedEffect(grid, pipeline) {
-        snapshotFlow { grid.isScrollInProgress }.collect { pipeline.setInteracting(it) }
+        try {
+            snapshotFlow { grid.isScrollInProgress }.collect { pipeline.setInteracting(it) }
+        } finally {
+            pipeline.setInteracting(false)
+        }
     }
 
     val density = LocalDensity.current
@@ -216,6 +224,17 @@ public fun RecentlyDeletedScreen(
                         .roundToInt()
             }
         }
+    LaunchedEffect(grid, pipeline, state.rows, geometry.columns, cellPx) {
+        if (cellPx <= 0) return@LaunchedEffect
+        grid.prefetchThumbnails(pipeline, geometry.columns) { index ->
+            (state.rows.getOrNull(index) as? TrashRow.Entry)?.item?.let { item ->
+                ThumbnailRequest(
+                    ThumbnailKey(item.mediaId, item.revision, 0),
+                    item.uri, cellPx, cellPx, LoadPriority.Prefetch,
+                )
+            }
+        }
+    }
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val padding =
         remember(geometry, navBottom) {

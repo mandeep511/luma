@@ -199,25 +199,26 @@ internal fun VideoOrientPanel(info: VideoSourceInfo, session: VideoEditSession) 
     val width = VideoPreviewMath.displayWidth(info.widthPx, info.heightPx, rotation)
     val height = VideoPreviewMath.displayHeight(info.widthPx, info.heightPx, rotation)
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        LumaText("Orient", style = LumaTheme.typography.headline)
         LumaText(
-            orientationLabel(rotation),
+            "Rotation · ${orientationLabel(rotation)}",
             style = LumaTheme.typography.body,
             color = LumaTheme.colors.contentSecondary,
             modifier = Modifier.padding(top = 4.dp),
         )
         Row(
-            Modifier.fillMaxWidth().padding(top = 12.dp),
+            Modifier.fillMaxWidth().padding(top = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             LumaButton(
                 "Rotate left",
                 onClick = { session.rotateBy(-90) },
+                modifier = Modifier.weight(1f),
                 style = LumaButtonStyle.Secondary,
             )
             LumaButton(
                 "Rotate right",
                 onClick = { session.rotateBy(90) },
+                modifier = Modifier.weight(1f),
                 style = LumaButtonStyle.Secondary,
             )
         }

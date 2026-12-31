@@ -118,7 +118,7 @@
         <item quantity="one">%1$d photo</item>
         <item quantity="other">%1$d photos</item>
     </plurals>
-    <string name="create_collage_supporting">Turn 2–9 photos into one image</string>
+    <string name="create_collage_ready">Arrange %1$d photos in one image</string>
     <string name="create_collage_unavailable">Choose 2–9 photos for a collage</string>
     <string name="create_collage_too_many">9 photos at most</string>
     <string name="create_collage_select_individually">Select photos individually</string>

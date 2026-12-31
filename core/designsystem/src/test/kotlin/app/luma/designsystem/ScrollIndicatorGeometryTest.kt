@@ -2,6 +2,7 @@ package app.luma.designsystem
 
 import app.luma.designsystem.component.LumaScrollSpring
 import app.luma.designsystem.component.computeScrollIndicatorGeometry
+import app.luma.designsystem.component.scrubTarget
 import app.luma.designsystem.component.intraItemFraction
 import app.luma.designsystem.component.isScrollIndicatorVisible
 import app.luma.designsystem.component.lazyScrollFraction
@@ -230,5 +231,14 @@ class ScrollIndicatorGeometryTest {
         repeat(120) { spring.advance(target = 1f, dtSeconds = 1f / 60f) }
         assertEquals(1f, spring.value, 0.002f)
         assertTrue(spring.isSettled)
+    }
+
+    @Test
+    fun dragUsesFullExtentAndStopsAtLoadedEdge() {
+        assertEquals(150, scrubTarget(0.15f, 200, 1001))
+        assertEquals(150, scrubTarget(0.15f, 400, 1001))
+        assertEquals(199, scrubTarget(0.9f, 200, 1001))
+        assertEquals(999, scrubTarget(1f, 1000, 500))
+        assertEquals(-1, scrubTarget(0f, 0, 1001))
     }
 }

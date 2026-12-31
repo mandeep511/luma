@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -156,6 +155,7 @@ private fun VideoEditorContent(
 ) {
     val info = ui.info
     val session = ui.session
+    var reviewing by rememberSaveable { mutableStateOf(false) }
     var previewReel by remember { mutableStateOf(false) }
     var tool by rememberSaveable { mutableIntStateOf(0) }
     if (previewReel) {
@@ -183,10 +183,10 @@ private fun VideoEditorContent(
         remember(trimmed, muted, rotated, treatment) {
             listOf(
                 LumaTool("Trim", VideoGlyphs.Trim, badge = trimmed),
-                LumaTool("Frame", LumaIcons.Image),
+                LumaTool("Frame", VideoGlyphs.Frame),
                 LumaTool(
-                    "Orient",
-                    LumaIcons.Rotate90,
+                    "Crop",
+                    LumaIcons.Crop,
                     badge = rotated || treatment.mirror || treatment.crop.ratio != 0f,
                 ),
                 LumaTool("Sound", VideoGlyphs.Sound, badge = muted || treatment.level != 100),
@@ -195,10 +195,10 @@ private fun VideoEditorContent(
                     LumaIcons.Filter,
                     badge = treatment.look.ordinal != 0 || treatment.fadeIn || treatment.fadeOut,
                 ),
-                LumaTool("Speed", LumaIcons.Adjust, badge = treatment.speed != 1f),
-                LumaTool("Text", LumaIcons.Markup, badge = treatment.title.isNotEmpty()),
-                LumaTool("Captions", LumaIcons.TextSelect, badge = treatment.captions.isNotEmpty()),
-                LumaTool("Reel", LumaIcons.Collection, badge = treatment.reel.active),
+                LumaTool("Speed", VideoGlyphs.Speed, badge = treatment.speed != 1f),
+                LumaTool("Text", VideoGlyphs.Text, badge = treatment.title.isNotEmpty()),
+                LumaTool("Captions", VideoGlyphs.Captions, badge = treatment.captions.isNotEmpty()),
+                LumaTool("Reel", VideoGlyphs.Reel, badge = treatment.reel.active),
                 LumaTool("Motion", VideoGlyphs.Motion, badge = treatment.motion.isNotEmpty()),
             )
         }
@@ -237,6 +237,7 @@ private fun VideoEditorContent(
 
     fun cancel() {
         when {
+            reviewing -> reviewing = false
             viewModel.export is VideoExportUi.Running -> confirmCancelExport = true
             viewModel.hasUnsavedChanges -> confirmDiscard = true
             else -> viewModel.discard(onExit)
@@ -279,6 +280,11 @@ private fun VideoEditorContent(
 
     val topBar: @Composable (Boolean) -> Unit = { insets ->
         VideoTopBar(
+            reviewing = reviewing,
+            onReview = {
+                reviewing = !reviewing
+                if (reviewing) viewModel.cancelSuggestion()
+            },
             canUndo = session.canUndo,
             canRedo = session.canRedo,
             onCancel = ::cancel,
@@ -378,11 +384,11 @@ private fun VideoEditorContent(
                 }
             VideoTool.Orient ->
                 Column {
-                    VideoFormatPanel(session)
+                    VideoFormatPanel(session, poster)
                     VideoOrientPanel(info, session)
                 }
             VideoTool.Sound -> VideoSoundPanel(info, session)
-            VideoTool.Look -> VideoLookPanel(session)
+            VideoTool.Look -> VideoLookPanel(session, poster)
             VideoTool.Speed -> VideoSpeedPanel(session)
             VideoTool.Title -> VideoTitlePanel(session)
             VideoTool.Captions -> VideoCaptionsPanel(session) { player.positionMs }
@@ -402,11 +408,24 @@ private fun VideoEditorContent(
         }
     }
 
+    // Scroll positions belong to tools, not the viewport. Returning from preview,
+    // switching tools or rotating must not strand a user back at the first control.
+    val toolScrollStates = rememberSaveable(
+        saver = androidx.compose.runtime.saveable.listSaver<List<androidx.compose.foundation.ScrollState>, Int>(
+            save = { states -> states.map { it.value } },
+            restore = { offsets ->
+                VideoTool.entries.map { androidx.compose.foundation.ScrollState(offsets.getOrNull(it.ordinal) ?: 0) }
+            },
+        )
+    ) { VideoTool.entries.map { androidx.compose.foundation.ScrollState(0) } }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val stageHeight = maxHeight
-        val wide = maxWidth > maxHeight && maxWidth >= 600.dp
+        val wide = maxWidth > maxHeight && maxWidth >= 560.dp
+        // Keep the player node and playback clock alive while reviewing. Removing its
+        // siblings rather than replacing the preview avoids a second bind and seek.
+
         if (wide) {
-            val panel = if (maxWidth >= 840.dp) 380.dp else 320.dp
+            val panel = if (maxWidth >= 840.dp) 380.dp else 296.dp
             Row(Modifier.fillMaxSize()) {
                 VideoPreview(
                     info = info,
@@ -418,7 +437,7 @@ private fun VideoEditorContent(
                             .fillMaxHeight()
                             .windowInsetsPadding(WindowInsets.statusBars),
                 )
-                LumaSurface(
+                if (!reviewing) LumaSurface(
                     Modifier.width(panel).fillMaxHeight(),
                     color = LumaTheme.colors.surface,
                 ) {
@@ -431,8 +450,7 @@ private fun VideoEditorContent(
                         topBar(false)
                         rail(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
                         toolRail(false)
-                        val toolsScroll =
-                            androidx.compose.runtime.key(tool) { rememberScrollState() }
+                        val toolsScroll = toolScrollStates[tool.coerceIn(toolScrollStates.indices)]
                         Column(
                             Modifier.fillMaxWidth()
                                 .weight(1f)
@@ -452,22 +470,21 @@ private fun VideoEditorContent(
                     session = session,
                     player = player,
                     poster = poster,
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    modifier = Modifier.weight(1f).fillMaxWidth()
+                        .then(if (reviewing) Modifier.navigationBarsPadding() else Modifier),
                 )
-                LumaSurface(
+                if (!reviewing) LumaSurface(
                     Modifier.fillMaxWidth(),
-                    shape = LumaTheme.shapes.sheet,
                     color = LumaTheme.colors.surface,
                 ) {
                     Column(
                         Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars)
                     ) {
-                        rail(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp))
-                        val toolsScroll =
-                            androidx.compose.runtime.key(tool) { rememberScrollState() }
+                        rail(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp))
+                        val toolsScroll = toolScrollStates[tool.coerceIn(toolScrollStates.indices)]
                         if (expanded) Column(
                             Modifier.fillMaxWidth()
-                                .heightIn(max = (stageHeight * 0.24f).coerceAtMost(208.dp))
+                                .height((stageHeight * 0.22f).coerceIn(88.dp, 192.dp))
                                 .verticalScroll(toolsScroll)
                                 .lumaScrollIndicator(toolsScroll)
                         ) {
@@ -478,6 +495,16 @@ private fun VideoEditorContent(
                         Spacer(Modifier.height(8.dp))
                     }
                 }
+            }
+        }
+        if (wide && reviewing) {
+            Box(
+                Modifier.align(Alignment.TopEnd)
+                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .padding(8.dp)
+                    .background(LumaTheme.colors.surface, LumaTheme.shapes.pill)
+            ) {
+                LumaIconButton(LumaIcons.Close, "Return to editing", onClick = { reviewing = false })
             }
         }
         LumaSnackbarHost(
@@ -599,6 +626,8 @@ private fun VideoEditorContent(
 /** Close / title / undo / redo. Save copy lives in the strip header, within thumb reach. */
 @Composable
 private fun VideoTopBar(
+    reviewing: Boolean,
+    onReview: () -> Unit,
     canUndo: Boolean,
     canRedo: Boolean,
     onCancel: () -> Unit,
@@ -609,20 +638,29 @@ private fun VideoTopBar(
     Row(
         Modifier.fillMaxWidth()
             .then(if (insets) Modifier.windowInsetsPadding(WindowInsets.statusBars) else Modifier)
-            .heightIn(min = 60.dp)
+            .heightIn(min = 52.dp)
             .padding(horizontal = if (insets) 4.dp else 0.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        LumaIconButton(LumaIcons.Close, "Close video editor", onClick = onCancel)
+        LumaIconButton(
+            LumaIcons.Close,
+            if (reviewing) "Return to editing" else "Close video editor",
+            onClick = onCancel,
+        )
         LumaText(
-            "Video",
+            if (reviewing) "Preview" else "Video",
             style = LumaTheme.typography.headline,
             textAlign = TextAlign.Center,
             modifier = Modifier.weight(1f).semantics { heading() },
             maxLines = 1,
         )
-        LumaIconButton(LumaIcons.Undo, "Undo", onClick = onUndo, enabled = canUndo)
-        LumaIconButton(LumaIcons.Redo, "Redo", onClick = onRedo, enabled = canRedo)
+        if (!reviewing) {
+            LumaIconButton(LumaIcons.Undo, "Undo", onClick = onUndo, enabled = canUndo)
+            LumaIconButton(LumaIcons.Redo, "Redo", onClick = onRedo, enabled = canRedo)
+            LumaIconButton(LumaIcons.FitScreen, "Preview without tools", onClick = onReview)
+        } else {
+            Spacer(Modifier.width(48.dp))
+        }
         if (insets) Spacer(Modifier.width(8.dp))
     }
 }

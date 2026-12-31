@@ -5,6 +5,8 @@ import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -57,6 +59,13 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
+
+/** For short panels without a hoisted state, keep the thumb on the stationary viewport. */
+@Composable
+fun Modifier.lumaVerticalScroll(): Modifier {
+    val state = rememberScrollState()
+    return lumaScrollIndicator(state).verticalScroll(state)
+}
 
 /**
  * A quiet scroll position instrument: one thin thumb that can be **grabbed**.
@@ -470,6 +479,12 @@ internal fun lazyScrollFraction(
     }
         .coerceIn(0f, 1f)
 
+/** Drag and draw use the same denominator, including pages yet to arrive. */
+internal fun scrubTarget(fraction: Float, loaded: Int, expected: Int): Int =
+    if (loaded <= 0) -1
+    else (fraction.coerceIn(0f, 1f) * (maxOf(expected, loaded) - 1))
+        .roundToInt().coerceAtMost(loaded - 1)
+
 /** A lazy list reader. */
 private class LazyListMetricsReader(
     private val state: LazyListState,
@@ -583,7 +598,11 @@ private class LazyGridMetricsReader(
         val fraction =
             lazyScrollFraction(
                 firstIndex = first.index,
-                intra = intraItemFraction(state.firstVisibleItemScrollOffset, first.size.height),
+                // A single vertical step advances a whole row, including on wide grids.
+                intra = intraItemFraction(
+                    state.firstVisibleItemScrollOffset,
+                    first.size.height + info.mainAxisItemSpacing,
+                ) * (items.indexOfFirst { it.row != first.row }.takeIf { it > 0 } ?: 1),
                 loaded = loaded,
                 expected = expected,
                 canScrollBackward = canScrollBackward,
@@ -808,6 +827,7 @@ private fun Modifier.lumaScrollIndicator(
     var measuredLabel: String? = null
     var measuredLabelWidth: Float = -1f
     var labelLayout: TextLayoutResult? = null
+    var measuredBubbleWidth = -1
     var measuredBubble: String? = null
     var bubbleLayout: TextLayoutResult? = null
     // The page label is looked up by index. Cache it so a date or name is formatted once per
@@ -822,13 +842,14 @@ private fun Modifier.lumaScrollIndicator(
         .pointerInput(reader, minScreens) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
+                if (reveal.value < 0.5f) return@awaitEachGesture
                 reader.read(size.height.toFloat(), metrics)
                 val screens =
                     if (metrics.visibleShare > 0f) 1f / metrics.visibleShare else 0f
                 // Match the draw ramp: the strip is not a target until the thumb is at least
                 // half revealed. Otherwise a tap could grab an invisible control.
                 val presence = ((screens - minScreens) / RAMP_SCREENS).coerceIn(0f, 1f)
-                val longEnough = presence >= 0.5f
+                val longEnough = presence * reveal.value >= 0.5f
                 val onStrip =
                     if (rtl) down.position.x <= hitWidthPx
                     else down.position.x >= size.width - hitWidthPx
@@ -849,23 +870,28 @@ private fun Modifier.lumaScrollIndicator(
                 val shown =
                     shownFraction.floatValue.takeIf { it.isFinite() } ?: geometry.fraction
                 val thumbCenter = top + (bottom - top) * shown
-                val onThumb = abs(down.position.y - thumbCenter) <= grabSlopPx
-                if (!longEnough || !onStrip || !onThumb || reveal.value < 0.5f) {
+                val drawnHalf = (shownLength.floatValue.takeIf { it.isFinite() }
+                    ?: geometry.thumbLength) / 2f
+                val onThumb = abs(down.position.y - thumbCenter) <= maxOf(grabSlopPx, drawnHalf)
+                if (!longEnough || !onStrip || !onThumb) {
                     waitForUpOrCancellation()
                     return@awaitEachGesture
                 }
                 down.consume()
+                scrubFraction = shown
+                scrubIndex = reader.currentIndex
                 scrubbing = true
                 haptics.perform(view, LumaHapticEvent.ScrubEnter)
                 // Keep the point of the thumb the finger actually grabbed. Without this the list
                 // teleports so the thumb centre meets the finger, which feels like a jump.
                 val grabOffset =
-                    (down.position.y - thumbCenter).coerceIn(-thumbHalf, thumbHalf)
+                    down.position.y - thumbCenter
                 val tracker = VelocityTracker()
                 tracker.resetTracking()
                 tracker.addPosition(down.uptimeMillis, down.position)
                 var lastIndex = -1
-                var lastLabel: String? = null
+                var lastLabel = currentLabelAt.value?.invoke(scrubIndex)
+                var lastTick = down.uptimeMillis
                 try {
                     while (true) {
                         val event = awaitPointerEvent()
@@ -886,14 +912,8 @@ private fun Modifier.lumaScrollIndicator(
                                 .coerceAtMost(1f)
                         scrubFraction = fraction
                         if (reader.itemCount > 0) {
-                            val index = (fraction * (reader.itemCount - 1)).roundToInt()
-                            if (raw > reachable) {
-                                // The finger is asking for content that is not loaded yet. Keep
-                                // the request at the last loaded item so the page effect fetches
-                                // the next page; the thumb waits at the elastic stop meanwhile.
-                                reader.scrollToIndex(reader.itemCount - 1)
-                                lastIndex = reader.itemCount - 1
-                            } else if (index != lastIndex) {
+                            val index = scrubTarget(raw, reader.itemCount, reader.positionCount)
+                            if (index != lastIndex) {
                                 reader.scrollToIndex(index)
                                 lastIndex = index
                             }
@@ -905,7 +925,10 @@ private fun Modifier.lumaScrollIndicator(
                         if (labelAt != null) {
                             val text = labelAt(scrubIndex)
                             if (text != null && text != lastLabel) {
-                                haptics.perform(view, LumaHapticEvent.MonthCross)
+                                if (change.uptimeMillis - lastTick >= 60L) {
+                                    haptics.perform(view, LumaHapticEvent.MonthCross)
+                                    lastTick = change.uptimeMillis
+                                }
                                 lastLabel = text
                             }
                         }
@@ -918,6 +941,7 @@ private fun Modifier.lumaScrollIndicator(
         }
         .drawWithContent {
             drawContent()
+            if (reveal.value <= REVEAL_EPSILON) return@drawWithContent
             reader.read(size.height, metrics)
             computeScrollIndicatorGeometry(
                 viewportLength = metrics.viewport,
@@ -1004,7 +1028,7 @@ private fun Modifier.lumaScrollIndicator(
                     val y =
                         (cy - hLabel / 2f).coerceIn(
                             4.dp.toPx(),
-                            size.height - hLabel - 4.dp.toPx(),
+                            (size.height - hLabel - 4.dp.toPx()).coerceAtLeast(4.dp.toPx()),
                         )
                     drawRoundRect(
                         color = colors.surfaceRaised,
@@ -1022,20 +1046,23 @@ private fun Modifier.lumaScrollIndicator(
             }
 
             if (scrubbing) {
-                // When the page knows its full size but only some pages are loaded, the pill
-                // should name the place under the finger on that scale, not the loaded index.
-                val pillIndex =
-                    if (reader.positionCount > reader.itemCount)
-                        (scrubFraction.coerceIn(0f, 1f) * (reader.positionCount - 1))
-                            .roundToInt()
-                    else scrubIndex
+                val pillIndex = scrubIndex
                 val text =
                     currentLabel?.takeIf { it.isNotBlank() }
                         ?: reader.positionLabel(pillIndex)
                 if (text.isNotBlank()) {
-                    if (text != measuredBubble) {
+                    val maxWidth = (size.width - edgeInsetPx - thumbActivePx - 38.dp.toPx())
+                        .roundToInt().coerceAtLeast(1)
+                    if (text != measuredBubble || maxWidth != measuredBubbleWidth) {
                         measuredBubble = text
-                        bubbleLayout = measurer?.measure(text, bubbleStyle)
+                        measuredBubbleWidth = maxWidth
+                        bubbleLayout = measurer?.measure(
+                            text = text,
+                            style = bubbleStyle,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            constraints = Constraints(maxWidth = maxWidth),
+                        )
                     }
                     bubbleLayout?.let { layout ->
                         val padH = 10.dp.toPx()
@@ -1048,7 +1075,7 @@ private fun Modifier.lumaScrollIndicator(
                         val y =
                             (cy - bh / 2f).coerceIn(
                                 8.dp.toPx(),
-                                size.height - bh - 8.dp.toPx(),
+                                (size.height - bh - 8.dp.toPx()).coerceAtLeast(8.dp.toPx()),
                             )
                         drawRoundRect(
                             color = colors.accentContainer,

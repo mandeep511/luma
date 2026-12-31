@@ -15,6 +15,30 @@ import org.junit.Test
 
 /** Pure partitioning logic: no Android, no coroutines. */
 class FoldersModelsTest {
+    @Test
+    fun coverAndThumbLookupSkipNoticesAndGridSections() {
+        val pinned = folderSummary(1, "Camera", pinned = true)
+        val other = folderSummary(2, "Trips")
+        val state = FoldersUiState(
+            loaded = true,
+            foldersFailed = true,
+            pinned = listOf(pinned),
+            folders = listOf(other),
+            unavailableCount = 1,
+        )
+        assertEquals(
+            listOf(null, null, null, pinned, null, other, null),
+            (0..6).map { state.folderAt(it, sectionTitles = true) },
+        )
+        assertEquals(
+            listOf(null, null, pinned, other, null),
+            (0..4).map { state.folderAt(it, sectionTitles = false) },
+        )
+        val plain = FoldersUiState(loaded = true, folders = listOf(other))
+        assertEquals(other, plain.folderAt(0, true))
+        assertEquals(other, plain.folderAt(1, true, unavailableSources = 1))
+    }
+
     private val now = 1_800_000_000_000L
 
     /**

@@ -152,6 +152,23 @@ class LumaScrollIndicatorTest {
         )
     }
 
+    @Test
+    fun aSmallDownwardDragOnAPartialPageCannotSendTheListBackwards() {
+        show(rows = 100, expectedItemCount = 200)
+        rule.runOnIdle { scope.launch { listState.animateScrollToItem(50) } }
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.onNodeWithTag(HOST).performTouchInput {
+            down(Offset(width - 10f, 92f))
+            moveTo(Offset(width - 10f, 115f))
+            up()
+        }
+        rule.mainClock.advanceTimeBy(200)
+        rule.runOnIdle {
+            assertTrue("expected row 70, got ${listState.firstVisibleItemIndex}",
+                listState.firstVisibleItemIndex in 68..72)
+        }
+    }
+
     /**
      * The page-append complaint, pinned end to end: 100 loaded rows inside a 200-row surface,
      * scrolled to row 40, then the second page lands. With the page's real total the thumb's

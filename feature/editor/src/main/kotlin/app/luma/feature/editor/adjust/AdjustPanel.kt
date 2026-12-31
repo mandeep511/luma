@@ -1,6 +1,14 @@
 package app.luma.feature.editor.adjust
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
@@ -49,6 +57,11 @@ private val ParamsByGroup: Map<AdjustGroup, List<AdjustParam>> =
     AdjustParam.entries.groupBy { it.group }
 
 private val MixerBands = ParamsByGroup.getValue(AdjustGroup.Mixer).chunked(3)
+// The six adjustment anchors of the HSL interpolation, in hue order.
+private val MixerColours = listOf(
+    Color(0xFFE95153), Color(0xFFFFD352), Color(0xFF58BF72),
+    Color(0xFF45C8D6), Color(0xFF5287EE), Color(0xFFDE62BE),
+)
 private val MixerControls = listOf("Hue", "Saturation", "Lightness")
 
 /**
@@ -64,9 +77,14 @@ private val MixerControls = listOf("Hue", "Saturation", "Lightness")
 fun AdjustPanel(session: EditorSession, modifier: Modifier = Modifier) {
     val spacing = LumaTheme.spacing
     var groupIndex by rememberSaveable { mutableIntStateOf(0) }
-    var paramOrdinal by rememberSaveable { mutableIntStateOf(AdjustParam.Exposure.ordinal) }
     val group = Groups[groupIndex]
     val params = ParamsByGroup.getValue(group)
+    // Returning from another group restores the last parameter and the rail's scroll offset.
+    val selected = Groups.map { g ->
+        rememberSaveable { mutableIntStateOf(ParamsByGroup.getValue(g).first().ordinal) }
+    }
+    val scrolls = Groups.map { rememberScrollState() }
+    var paramOrdinal by selected[groupIndex]
     val param = AdjustParam.entries[paramOrdinal].takeIf { it.group == group } ?: params.first()
     val open = remember(session) { BooleanArray(1) }
     // Leaving composition mid-drag (mode switch) still commits the edit.
@@ -80,8 +98,8 @@ fun AdjustPanel(session: EditorSession, modifier: Modifier = Modifier) {
     }
 
     Column(
-        modifier.fillMaxWidth().padding(horizontal = spacing.l, vertical = spacing.m),
-        verticalArrangement = Arrangement.spacedBy(spacing.m),
+        modifier.fillMaxWidth().padding(horizontal = spacing.l, vertical = spacing.xs),
+        verticalArrangement = Arrangement.spacedBy(spacing.xs),
     ) {
         LumaSegmentedControl(
             labels = GroupLabels,
@@ -89,7 +107,6 @@ fun AdjustPanel(session: EditorSession, modifier: Modifier = Modifier) {
             onSelect = { i ->
                 if (i != groupIndex) {
                     groupIndex = i
-                    paramOrdinal = ParamsByGroup.getValue(Groups[i]).first().ordinal
                 }
             },
             modifier = Modifier.fillMaxWidth(),
@@ -98,22 +115,36 @@ fun AdjustPanel(session: EditorSession, modifier: Modifier = Modifier) {
             val index = params.indexOf(param)
             val channel = index % 3
             val band = index / 3
+            val ink = LumaTheme.colors.content
+            val surface = LumaTheme.colors.surface
             Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(spacing.s),
+                Modifier.fillMaxWidth().horizontalScroll(scrolls[groupIndex]).selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
             ) {
                 MixerBands.forEachIndexed { i, controls ->
-                    val edited by
-                        remember(session, controls) {
-                            derivedStateOf { controls.any { session.adjust(it) != 0f } }
-                        }
+                    val edited by remember(session, controls) {
+                        derivedStateOf { controls.any { session.adjust(it) != 0f } }
+                    }
                     val label = controls.first().label.substringBefore(' ')
-                    LumaFilterChip(
-                        label = if (edited) "$label •" else label,
-                        selected = i == band,
-                        onSelectedChange = { paramOrdinal = controls[channel].ordinal },
-                        modifier = Modifier.semantics { if (edited) stateDescription = "Edited" },
-                    )
+                    val active = i == band
+                    Canvas(
+                        Modifier.size(48.dp)
+                            .selectable(active, role = Role.RadioButton) {
+                                paramOrdinal = controls[channel].ordinal
+                            }
+                            .semantics {
+                                contentDescription = label
+                                if (edited) stateDescription = "Edited"
+                            }
+                    ) {
+                        drawCircle(MixerColours[i], 14.dp.toPx())
+                        drawCircle(ink.copy(alpha = 0.22f), 14.dp.toPx(), style = Stroke(1.dp.toPx()))
+                        if (active) drawCircle(ink, 18.dp.toPx(), style = Stroke(2.dp.toPx()))
+                        if (edited) {
+                            drawCircle(surface, 4.dp.toPx())
+                            drawCircle(ink, 2.5.dp.toPx())
+                        }
+                    }
                 }
             }
             LumaSegmentedControl(
@@ -125,7 +156,7 @@ fun AdjustPanel(session: EditorSession, modifier: Modifier = Modifier) {
         } else {
             key(group) {
                 Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    Modifier.fillMaxWidth().horizontalScroll(scrolls[groupIndex]),
                     horizontalArrangement = Arrangement.spacedBy(spacing.s),
                 ) {
                     for (p in params) {
@@ -139,7 +170,7 @@ fun AdjustPanel(session: EditorSession, modifier: Modifier = Modifier) {
                 }
             }
             if (param in AdjustParam.CurveLow..AdjustParam.CurveHigh) {
-                CurveGraph(session, param)
+                CurveGraph(session, param) { paramOrdinal = it.ordinal }
             }
         }
         key(param) { ParamSlider(session, param, open) }
@@ -148,17 +179,66 @@ fun AdjustPanel(session: EditorSession, modifier: Modifier = Modifier) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(spacing.xs),
         ) {
-            ResetButtons(session, param)
             StepButton(session, param, -1)
             StepButton(session, param, 1)
+            ResetButtons(session, param)
         }
     }
 }
 
+private val CurveAnchors = listOf(AdjustParam.CurveLow, AdjustParam.CurveMid, AdjustParam.CurveHigh)
+
 @Composable
-private fun CurveGraph(session: EditorSession, param: AdjustParam) {
+private fun CurveGraph(session: EditorSession, param: AdjustParam, select: (AdjustParam) -> Unit) {
     val accent = LumaTheme.colors.accent
-    Canvas(Modifier.fillMaxWidth().height(64.dp).padding(6.dp)) {
+    val grid = LumaTheme.colors.divider
+    val surface = LumaTheme.colors.surface
+    val gainPx = with(LocalDensity.current) { 72.dp.toPx() }
+    val latestSelect by androidx.compose.runtime.rememberUpdatedState(select)
+    Canvas(
+        Modifier.fillMaxWidth().height(88.dp).clipToBounds()
+            .pointerInput(session, gainPx) {
+                awaitEachGesture {
+                    val start = awaitFirstDown()
+                    val slot = (4f * start.position.x / size.width.coerceAtLeast(1)).roundToInt()
+                    if (slot !in 1..3) return@awaitEachGesture
+                    val anchor = CurveAnchors[slot - 1]
+                    val initial = session.adjust(anchor)
+                    val y = size.height * (1f - slot / 4f - AdjustMath.CURVE_GAIN * initial)
+                    // Drags away from the actual point still scroll the inspector.
+                    if (abs(start.position.y - y) > 24.dp.toPx()) return@awaitEachGesture
+                    start.consume()
+                    latestSelect(anchor)
+                    session.comparing = false
+                    var dragging = false
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.singleOrNull() ?: break
+                            if (change.id != start.id || !change.pressed || change.isConsumed) break
+                            val dy = start.position.y - change.position.y
+                            if (!dragging && abs(dy) > viewConfiguration.touchSlop) {
+                                session.beginManipulation()
+                                dragging = true
+                            }
+                            change.consume()
+                            if (dragging) {
+                                val travel = (abs(dy) - viewConfiguration.touchSlop).coerceAtLeast(0f) * kotlin.math.sign(dy)
+                                session.setAdjust(anchor, initial + travel / gainPx)
+                            }
+                        }
+                    } finally {
+                        if (dragging) session.endManipulation()
+                    }
+                }
+            }
+    ) {
+        for (tick in 1..3) {
+            val x = size.width * tick / 4f
+            val y = size.height * tick / 4f
+            drawLine(grid, Offset(x, 0f), Offset(x, size.height), 1f)
+            drawLine(grid, Offset(0f, y), Offset(size.width, y), 1f)
+        }
         val low = session.adjust(AdjustParam.CurveLow)
         val mid = session.adjust(AdjustParam.CurveMid)
         val high = session.adjust(AdjustParam.CurveHigh)
@@ -169,11 +249,15 @@ private fun CurveGraph(session: EditorSession, param: AdjustParam) {
             val y = x + AdjustMath.curveDelta(x, low, mid, high)
             val point = Offset(size.width * x, size.height * (1f - y))
             drawLine(accent, last, point, 2f * density)
-            if (i % 32 == 0 && i < 128) {
-                val selected = i / 32 == param.ordinal - AdjustParam.CurveLow.ordinal + 1
-                drawCircle(accent, (if (selected) 5f else 3f) * density, point)
-            }
             last = point
+        }
+        CurveAnchors.forEachIndexed { index, anchor ->
+            val x = (index + 1) / 4f
+            val y = x + AdjustMath.CURVE_GAIN * session.adjust(anchor)
+            val point = Offset(x * size.width, (1f - y) * size.height)
+            if (anchor == param) drawCircle(accent.copy(alpha = 0.2f), 12.dp.toPx(), point)
+            drawCircle(accent, 6.dp.toPx(), point)
+            if (anchor != param) drawCircle(surface, 4.dp.toPx(), point)
         }
     }
 }

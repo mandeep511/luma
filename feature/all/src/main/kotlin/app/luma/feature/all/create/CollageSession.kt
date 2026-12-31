@@ -145,6 +145,30 @@ object CollageSnap {
     }
 }
 
+/** One gesture owns its unsnapped coordinates. Slow moves must escape a detent too. */
+internal class CollageMotion(frame: CollageFrame) {
+    private var x = frame.offsetX
+    private var y = frame.offsetY
+    private var angle = frame.rotation
+
+    fun turn(delta: Float): Float {
+        angle = CollageSnap.normalize(angle + delta)
+        return CollageSnap.rightAngle(angle) ?: angle
+    }
+
+    fun move(
+        target: CollageFrame,
+        dx: Float,
+        dy: Float,
+        limit: PanLimit,
+    ) {
+        x = (x + dx).coerceIn(-limit.x, limit.x)
+        y = (y + dy).coerceIn(-limit.y, limit.y)
+        target.offsetX = CollageSnap.centre(x) ?: x
+        target.offsetY = CollageSnap.centre(y) ?: y
+    }
+}
+
 private class CollageUndo(
     val options: CollageOptions,
     val order: List<Long>,
@@ -199,8 +223,9 @@ class CollageSession(
     var focusedSlot by mutableIntStateOf(-1)
         private set
 
-    private val past = ArrayDeque<CollageUndo>()
-    private val future = ArrayDeque<CollageUndo>()
+    private val past = androidx.compose.runtime.mutableStateListOf<CollageUndo>()
+    private val future = androidx.compose.runtime.mutableStateListOf<CollageUndo>()
+    private var frameStart: CollageUndo? = null
 
     val canUndo: Boolean
         get() = past.isNotEmpty()
@@ -258,8 +283,8 @@ class CollageSession(
 
     fun commitLive(before: CollageOptions) {
         if (options == before) return
-        past.addLast(CollageUndo(before, orderState.toList(), frames, frameTransforms()))
-        while (past.size > HISTORY_LIMIT) past.removeFirst()
+        past.add(CollageUndo(before, orderState.toList(), frames, frameTransforms()))
+        while (past.size > HISTORY_LIMIT) past.removeAt(0)
         future.clear()
     }
 
@@ -350,13 +375,13 @@ class CollageSession(
 
     fun undo() {
         val previous = past.removeLastOrNull() ?: return
-        future.addLast(snapshot())
+        future.add(snapshot())
         restore(previous)
     }
 
     fun redo() {
         val next = future.removeLastOrNull() ?: return
-        past.addLast(snapshot())
+        past.add(snapshot())
         restore(next)
     }
 
@@ -390,18 +415,22 @@ class CollageSession(
      * [endFrameEdit] when the finger lifts so an unchanged gesture does not leave a dead step.
      */
     fun beginFrameEdit() {
-        pushUndo()
+        frameStart = snapshot()
     }
 
     fun endFrameEdit() {
-        val top = past.lastOrNull() ?: return
+        val top = frameStart ?: return
+        frameStart = null
         if (
             top.options == options &&
                 top.order == orderState.toList() &&
                 top.transforms == frameTransforms()
         ) {
-            past.removeLast()
+            return
         }
+        past.add(top)
+        while (past.size > HISTORY_LIMIT) past.removeAt(0)
+        future.clear()
     }
 
     /**
@@ -415,8 +444,8 @@ class CollageSession(
         if (frame.transform == before) return false
         val transforms = frameTransforms().toMutableMap()
         transforms[frame.mediaId.value] = before
-        past.addLast(CollageUndo(options, orderState.toList(), frames, transforms))
-        while (past.size > HISTORY_LIMIT) past.removeFirst()
+        past.add(CollageUndo(options, orderState.toList(), frames, transforms))
+        while (past.size > HISTORY_LIMIT) past.removeAt(0)
         future.clear()
         return true
     }
@@ -428,8 +457,8 @@ class CollageSession(
         CollageUndo(options, orderState.toList(), frames, frameTransforms())
 
     private fun pushUndo() {
-        past.addLast(snapshot())
-        while (past.size > HISTORY_LIMIT) past.removeFirst()
+        past.add(snapshot())
+        while (past.size > HISTORY_LIMIT) past.removeAt(0)
         future.clear()
     }
 

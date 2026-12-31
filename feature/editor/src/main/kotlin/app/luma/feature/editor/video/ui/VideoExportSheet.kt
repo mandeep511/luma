@@ -57,9 +57,9 @@ internal fun VideoExportSheet(
         onDismissRequest = onDismiss,
         title = if (exportState is VideoExportUi.Done) "Video saved" else "Save a copy",
     ) {
-        when {
-            exportState is VideoExportUi.Done -> {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+            when {
+                exportState is VideoExportUi.Done -> {
                     LumaText(exportState.displayName, style = LumaTheme.typography.body)
                     LumaText(
                         "Your original is unchanged.",
@@ -79,114 +79,114 @@ internal fun VideoExportSheet(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-            }
-            exportState is VideoExportUi.Running -> {
-                LumaText(exportState.stage, color = LumaTheme.colors.contentSecondary)
-                Spacer(Modifier.height(16.dp))
-                LumaLinearProgress(
-                    progress = { exportState.fraction },
-                    contentDescription =
-                        "Saving, ${(exportState.fraction * 100).roundToInt()} percent",
-                )
-                Spacer(Modifier.height(8.dp))
-                LumaText(
-                    "Keep Gallery open until the copy is saved.",
-                    style = LumaTheme.typography.caption,
-                    color = LumaTheme.colors.contentSecondary,
-                )
-                Spacer(Modifier.height(12.dp))
-                LumaButton(
-                    "Cancel saving",
-                    onClick = onCancelExport,
-                    style = LumaButtonStyle.Secondary,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            planLoading -> {
-                Row(
-                    Modifier.fillMaxWidth().padding(vertical = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    LumaProgressRing(progress = null, size = 22.dp, strokeWidth = 2.dp)
-                    LumaText(
-                        "Checking the selected clip…",
-                        color = LumaTheme.colors.contentSecondary,
+                exportState is VideoExportUi.Running -> {
+                    LumaText(exportState.stage, color = LumaTheme.colors.contentSecondary)
+                    Spacer(Modifier.height(16.dp))
+                    LumaLinearProgress(
+                        progress = { exportState.fraction },
+                        contentDescription =
+                            "Saving, ${(exportState.fraction * 100).roundToInt()} percent",
                     )
-                }
-            }
-            plan == null -> {
-                LumaText(
-                    planError ?: "The clip couldn't be checked.",
-                    color = LumaTheme.colors.error,
-                )
-                Spacer(Modifier.height(16.dp))
-                LumaButton("Try again", onClick = onRequestPlan, modifier = Modifier.fillMaxWidth())
-            }
-            else -> {
-                LumaText("Your original is unchanged.", color = LumaTheme.colors.contentSecondary)
-                Spacer(Modifier.height(8.dp))
-                LumaListRow(
-                    title = "${VideoTimelineMath.precise(plan.durationMs)} video",
-                    supporting =
-                        "${plan.widthPx} × ${plan.heightPx} · " +
-                            when {
-                                plan.treatment.reel.music != null -> "Music mix"
-                                plan.treatment.reel.active && plan.audioIncluded -> "Clip audio"
-                                !plan.hasAudio -> "No audio track"
-                                plan.audioIncluded && plan.treatment.level != 100 ->
-                                    "Sound at ${plan.treatment.level}%"
-                                plan.audioIncluded ->
-                                    if (plan.treatment.speed == 1f) "Original sound"
-                                    else "Sound at ${plan.treatment.speed}×"
-                                else -> "Muted"
-                            },
-                    leading = { LumaIcon(VideoGlyphs.Trim, null) },
-                )
-                LumaListRow(
-                    title = VideoExportMath.relativePath(info.relativePath).trimEnd('/'),
-                    supporting =
-                        if (plan.treatment.requiresRender) "MP4 · Re-encoded for your edits"
-                        else
-                            plan.estimatedBytes?.let {
-                                "About ${formatBytes(it)} · Original quality"
-                            } ?: "Original quality",
-                    leading = { LumaIcon(LumaIcons.Folder, null) },
-                )
-                if (plan.keyframeShiftMs >= 50L) {
+                    Spacer(Modifier.height(8.dp))
                     LumaText(
-                        "Starts ${VideoTimelineMath.precise(plan.keyframeShiftMs)} earlier to preserve original quality.",
+                        "Keep Gallery open until the copy is saved.",
                         style = LumaTheme.typography.caption,
                         color = LumaTheme.colors.contentSecondary,
-                        modifier = Modifier.padding(vertical = 8.dp),
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    LumaButton(
+                        "Cancel saving",
+                        onClick = onCancelExport,
+                        style = LumaButtonStyle.Secondary,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                // Google Photos warns before a video save when the destination volume is tight
-                // (photos_videoeditor_lowstoragedialog_impl_*). The estimate can be conservative,
-                // so the copy stays possible; the warning names both sides of the comparison.
-                val shortfall = plan.storageShortfallBytes
-                if (shortfall != null) {
+                planLoading -> {
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        LumaProgressRing(progress = null, size = 22.dp, strokeWidth = 2.dp)
+                        LumaText(
+                            "Checking the selected clip…",
+                            color = LumaTheme.colors.contentSecondary,
+                        )
+                    }
+                }
+                plan == null -> {
                     LumaText(
-                        "Only ${formatBytes(plan.availableBytes ?: 0L)} free here. " +
-                            "This copy needs about ${formatBytes(plan.estimatedBytes ?: 0L)} — " +
-                            "free up ${formatBytes(shortfall)} if the save fails.",
-                        style = LumaTheme.typography.caption,
+                        planError ?: "The clip couldn't be checked.",
                         color = LumaTheme.colors.error,
-                        modifier = Modifier.padding(vertical = 8.dp),
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    LumaButton("Try again", onClick = onRequestPlan, modifier = Modifier.fillMaxWidth())
+                }
+                else -> {
+                    LumaText("Your original is unchanged.", color = LumaTheme.colors.contentSecondary)
+                    Spacer(Modifier.height(8.dp))
+                    LumaListRow(
+                        title = "${VideoTimelineMath.precise(plan.durationMs)} video",
+                        supporting =
+                            "${plan.widthPx} × ${plan.heightPx} · " +
+                                when {
+                                    plan.treatment.reel.music != null -> "Music mix"
+                                    plan.treatment.reel.active && plan.audioIncluded -> "Clip audio"
+                                    !plan.hasAudio -> "No audio track"
+                                    plan.audioIncluded && plan.treatment.level != 100 ->
+                                        "Sound at ${plan.treatment.level}%"
+                                    plan.audioIncluded ->
+                                        if (plan.treatment.speed == 1f) "Original sound"
+                                        else "Sound at ${plan.treatment.speed}×"
+                                    else -> "Muted"
+                                },
+                        leading = { LumaIcon(VideoGlyphs.Trim, null) },
+                    )
+                    LumaListRow(
+                        title = VideoExportMath.relativePath(info.relativePath).trimEnd('/'),
+                        supporting =
+                            if (plan.treatment.requiresRender) "MP4 · Re-encoded for your edits"
+                            else
+                                plan.estimatedBytes?.let {
+                                    "About ${formatBytes(it)} · Original quality"
+                                } ?: "Original quality",
+                        leading = { LumaIcon(LumaIcons.Folder, null) },
+                    )
+                    if (plan.keyframeShiftMs >= 50L) {
+                        LumaText(
+                            "Starts ${VideoTimelineMath.precise(plan.keyframeShiftMs)} earlier to preserve original quality.",
+                            style = LumaTheme.typography.caption,
+                            color = LumaTheme.colors.contentSecondary,
+                            modifier = Modifier.padding(vertical = 8.dp),
+                        )
+                    }
+                    // Google Photos warns before a video save when the destination volume is tight
+                    // (photos_videoeditor_lowstoragedialog_impl_*). The estimate can be conservative,
+                    // so the copy stays possible; the warning names both sides of the comparison.
+                    val shortfall = plan.storageShortfallBytes
+                    if (shortfall != null) {
+                        LumaText(
+                            "Only ${formatBytes(plan.availableBytes ?: 0L)} free here. " +
+                                "This copy needs about ${formatBytes(plan.estimatedBytes ?: 0L)} — " +
+                                "free up ${formatBytes(shortfall)} if the save fails.",
+                            style = LumaTheme.typography.caption,
+                            color = LumaTheme.colors.error,
+                            modifier = Modifier.padding(vertical = 8.dp),
+                        )
+                    }
+                    if (exportState is VideoExportUi.Failed) {
+                        LumaText(
+                            exportState.reason,
+                            color = LumaTheme.colors.error,
+                            modifier = Modifier.padding(vertical = 8.dp),
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    LumaButton(
+                        if (exportState is VideoExportUi.Failed) "Try saving again" else "Save copy",
+                        onClick = onExport,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                if (exportState is VideoExportUi.Failed) {
-                    LumaText(
-                        exportState.reason,
-                        color = LumaTheme.colors.error,
-                        modifier = Modifier.padding(vertical = 8.dp),
-                    )
-                }
-                Spacer(Modifier.height(12.dp))
-                LumaButton(
-                    if (exportState is VideoExportUi.Failed) "Try saving again" else "Save copy",
-                    onClick = onExport,
-                    modifier = Modifier.fillMaxWidth(),
-                )
             }
         }
         Spacer(Modifier.height(8.dp))

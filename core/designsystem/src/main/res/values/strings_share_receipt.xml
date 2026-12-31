@@ -26,4 +26,10 @@
     <string name="luma_share_originals_size">Original files · %s</string>
     <string name="luma_share_copy_size">Outside Locked · %s</string>
     <string name="luma_share_unavailable">These items are no longer available.</string>
+    <string name="luma_share_preview">Item %1$d of %2$d</string>
+    <string name="luma_share_preview_hint">Tap a preview to leave it out of this share.</string>
+    <string name="luma_share_preview_subset">Tap a preview to leave it out. Return to the grid to review all items.</string>
+    <string name="luma_share_exclude">Leave item %1$d out of this share</string>
+    <string name="luma_share_restore">Restore selection</string>
+    <string name="luma_share_refresh_error">Couldn’t update the selection. Try again or cancel.</string>
 </resources>

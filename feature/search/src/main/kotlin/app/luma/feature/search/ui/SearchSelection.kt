@@ -215,6 +215,18 @@ internal fun androidx.compose.foundation.layout.BoxScope.SearchSelectionLayer(
                 ),
             locked = false,
             previewCount = facts.previews.size,
+            onRemovePreview = { index ->
+                val removed = facts.previews[index].id.value
+                val ids = request.ids.filterNot { it == removed }.toLongArray()
+                val updated = requireNotNull(media).shareFacts(ids)
+                if (shareRequest === request) shareRequest = ShareRequest(ids, updated, request.originalIds)
+            },
+            onRestoreSelection =
+                if (request.ids.size == request.originalIds.size) null
+                else ({
+                    val updated = requireNotNull(media).shareFacts(request.originalIds)
+                    if (shareRequest === request) shareRequest = ShareRequest(request.originalIds, updated)
+                }),
             preview = { index, px -> thumbnails.originalPreview(facts.previews[index], px) },
             onConfirm = {
                 shareRequest = null
@@ -229,7 +241,11 @@ internal fun androidx.compose.foundation.layout.BoxScope.SearchSelectionLayer(
 }
 
 /** The ids and receipt facts pinned when Share was tapped, before the chooser opens. */
-private class ShareRequest(val ids: LongArray, val facts: ShareFacts)
+private class ShareRequest(
+    val ids: LongArray,
+    val facts: ShareFacts,
+    val originalIds: LongArray = ids,
+)
 
 /** The library's share chooser. One attachment uses SEND; several use SEND_MULTIPLE. */
 private fun Context.share(uris: List<String>) {
